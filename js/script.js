@@ -1366,8 +1366,12 @@ function renderWorkspace() {
   const mobSharedEl = document.getElementById("mob-shared-count");
   const mobTrashEl = document.getElementById("mob-trash-count");
   const profActiveEl = document.getElementById("profile-active-count");
+  const profPinnedEl = document.getElementById("profile-pinned-count");
+  const profSharedEl = document.getElementById("profile-shared-count");
   const profTrashEl = document.getElementById("profile-trash-count");
   const profCatEl = document.getElementById("profile-cat-count");
+
+  const pinnedCount = activeList.filter((n) => isNotePinned(n)).length;
 
   if (deskActiveEl) deskActiveEl.textContent = String(activeList.length);
   if (deskSharedEl) deskSharedEl.textContent = String(sharedWithMe.length);
@@ -1376,6 +1380,8 @@ function renderWorkspace() {
   if (mobSharedEl) mobSharedEl.textContent = String(sharedWithMe.length);
   if (mobTrashEl) mobTrashEl.textContent = String(trashedList.length);
   if (profActiveEl) profActiveEl.textContent = String(activeList.length);
+  if (profPinnedEl) profPinnedEl.textContent = String(pinnedCount);
+  if (profSharedEl) profSharedEl.textContent = String(sharedWithMe.length);
   if (profTrashEl) profTrashEl.textContent = String(trashedList.length);
   if (profCatEl) profCatEl.textContent = String(catSet.size);
 

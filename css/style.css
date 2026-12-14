@@ -200,11 +200,12 @@ html.light-mode [class*="hover:bg-white/"]:hover {
   color: #0f172a !important;
 }
 
-/* Light Mode Profile Hero Banner */
+/* Light Mode Profile Identity Header */
 html.light-mode #profile-hero-banner {
-  background-image: linear-gradient(135deg, #ffffff 0%, #eef2ff 58%, #f5f3ff 100%) !important;
-  border-color: rgba(99, 102, 241, 0.28) !important;
-  box-shadow: 0 10px 28px -12px rgba(79, 70, 229, 0.18) !important;
+  background-color: #ffffff !important;
+  background-image: none !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.09) !important;
 }
 
 html.light-mode #profile-edit-btn {
@@ -218,8 +219,14 @@ html.light-mode #profile-edit-btn:hover {
   border-color: #818cf8 !important;
 }
 
+html.light-mode #profile-view input:not([readonly]) {
+  background-color: #ffffff !important;
+  border-color: #6366f1 !important;
+}
+
 /* Crisp Borders & Dividers in Light Mode */
-html.light-mode [class*="border-white/"] {
+html.light-mode [class*="border-white/"],
+html.light-mode [class*="divide-white/"] > :not([hidden]) ~ :not([hidden]) {
   border-color: #e2e8f0 !important;
 }
 
