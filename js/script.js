@@ -143,6 +143,7 @@ function formatIST(date) {
 function startISTClock() {
   const deskEl = document.getElementById("ist-clock-desktop");
   const mobEl = document.getElementById("ist-clock-mobile");
+  if (!deskEl && !mobEl) return;
   const tick = () => {
     const full = formatIST(new Date());
     if (deskEl) deskEl.textContent = full;
@@ -446,7 +447,8 @@ function syncProfileIdentityUI() {
   document.getElementById("profile-avatar").textContent = initials;
   document.getElementById("profile-fullname").textContent = displayName;
   document.getElementById("profile-email").textContent = session.email || "";
-  document.getElementById("profile-userid").textContent = session.userId || "";
+  const profileUserIdEl = document.getElementById("profile-userid");
+  if (profileUserIdEl) profileUserIdEl.textContent = session.userId || "";
 
   const nameField = document.getElementById("profile-field-name");
   const uidField = document.getElementById("profile-field-userid");
@@ -1341,7 +1343,8 @@ document.getElementById("reset-category-btn").addEventListener("click", () => {
 });
 
 document.getElementById("manual-sync-btn").addEventListener("click", () => syncFromSheets(false, true));
-document.getElementById("profile-sync-btn").addEventListener("click", () => syncFromSheets(false, true));
+const profileSyncBtn = document.getElementById("profile-sync-btn");
+if (profileSyncBtn) profileSyncBtn.addEventListener("click", () => syncFromSheets(false, true));
 
 // Desktop & Mobile Search Wiring + Cmd/Ctrl+K Shortcut
 document.getElementById("search-input").addEventListener("input", (e) => {
@@ -1691,29 +1694,35 @@ function triggerFileDownload(filename, content, mimeType) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-document.getElementById("export-csv-btn").addEventListener("click", () => {
-  if (!notes.length) {
-    notify("info", "Nothing to Export", "Create at least one note before exporting.");
-    return;
-  }
-  const csv = window.SheetKeepUtils ? window.SheetKeepUtils.buildNotesCsv(notes) : "";
-  const stamp = new Date().toISOString().slice(0, 10);
-  triggerFileDownload("sheetkeep-notes-" + stamp + ".csv", csv, "text/csv;charset=utf-8;");
-  notify("success", "CSV Exported", "Downloaded " + notes.length + " note(s) as CSV.");
-});
+const exportCsvBtn = document.getElementById("export-csv-btn");
+if (exportCsvBtn) {
+  exportCsvBtn.addEventListener("click", () => {
+    if (!notes.length) {
+      notify("info", "Nothing to Export", "Create at least one note before exporting.");
+      return;
+    }
+    const csv = window.SheetKeepUtils ? window.SheetKeepUtils.buildNotesCsv(notes) : "";
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload("sheetkeep-notes-" + stamp + ".csv", csv, "text/csv;charset=utf-8;");
+    notify("success", "CSV Exported", "Downloaded " + notes.length + " note(s) as CSV.");
+  });
+}
 
-document.getElementById("export-json-btn").addEventListener("click", () => {
-  if (!notes.length) {
-    notify("info", "Nothing to Export", "Create at least one note before exporting.");
-    return;
-  }
-  const json = window.SheetKeepUtils
-    ? window.SheetKeepUtils.buildNotesJson(notes, { userId: session ? session.userId : "" })
-    : JSON.stringify(notes, null, 2);
-  const stamp = new Date().toISOString().slice(0, 10);
-  triggerFileDownload("sheetkeep-notes-" + stamp + ".json", json, "application/json;charset=utf-8;");
-  notify("success", "JSON Exported", "Downloaded " + notes.length + " note(s) as JSON.");
-});
+const exportJsonBtn = document.getElementById("export-json-btn");
+if (exportJsonBtn) {
+  exportJsonBtn.addEventListener("click", () => {
+    if (!notes.length) {
+      notify("info", "Nothing to Export", "Create at least one note before exporting.");
+      return;
+    }
+    const json = window.SheetKeepUtils
+      ? window.SheetKeepUtils.buildNotesJson(notes, { userId: session ? session.userId : "" })
+      : JSON.stringify(notes, null, 2);
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload("sheetkeep-notes-" + stamp + ".json", json, "application/json;charset=utf-8;");
+    notify("success", "JSON Exported", "Downloaded " + notes.length + " note(s) as JSON.");
+  });
+}
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
