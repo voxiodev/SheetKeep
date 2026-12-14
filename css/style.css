@@ -422,3 +422,18 @@ html.light-mode ::-webkit-scrollbar-thumb {
 html.light-mode ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.5);
 }
+
+#category-filters {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+  scroll-behavior: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+#category-filters::-webkit-scrollbar {
+  height: 5px;
+}
+
+html.light-mode #category-filters {
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+}

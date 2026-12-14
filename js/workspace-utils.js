@@ -288,6 +288,23 @@
     );
   }
 
+  function computeHorizontalWheelDelta(eventLike, containerClientWidth) {
+    if (!eventLike || typeof eventLike !== "object") return 0;
+    const dx = Number(eventLike.deltaX) || 0;
+    const dy = Number(eventLike.deltaY) || 0;
+    if (dy === 0 || Math.abs(dy) < Math.abs(dx)) {
+      return 0;
+    }
+    const mode = Number(eventLike.deltaMode) || 0;
+    let multiplier = 1;
+    if (mode === 1) {
+      multiplier = 16;
+    } else if (mode === 2) {
+      multiplier = Math.max(100, Number(containerClientWidth) || 300);
+    }
+    return dy * multiplier;
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -303,6 +320,7 @@
     resolveAppBaseUrl: resolveAppBaseUrl,
     buildPublicShareLink: buildPublicShareLink,
     generateClientShareToken: generateClientShareToken,
+    computeHorizontalWheelDelta: computeHorizontalWheelDelta,
     buildGasGetOptions: buildGasGetOptions,
     buildGasPostOptions: buildGasPostOptions,
     buildGasFormPostOptions: buildGasFormPostOptions,

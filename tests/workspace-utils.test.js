@@ -15,6 +15,7 @@ const {
   resolveAppBaseUrl,
   buildPublicShareLink,
   generateClientShareToken,
+  computeHorizontalWheelDelta,
   buildGasGetOptions,
   buildGasPostOptions,
   buildGasFormPostOptions,
@@ -248,4 +249,13 @@ test("generateClientShareToken creates URL-safe unique tokens of sufficient leng
   assert.match(a, /^[A-Za-z0-9_-]{16,80}$/);
   assert.match(b, /^[A-Za-z0-9_-]{16,80}$/);
   assert.notEqual(a, b);
+});
+
+test("computeHorizontalWheelDelta maps vertical mouse wheel deltas to horizontal scroll", () => {
+  assert.equal(computeHorizontalWheelDelta({ deltaX: 0, deltaY: 120, deltaMode: 0 }, 360), 120);
+  assert.equal(computeHorizontalWheelDelta({ deltaX: 0, deltaY: -80, deltaMode: 0 }, 360), -80);
+  assert.equal(computeHorizontalWheelDelta({ deltaX: 0, deltaY: 3, deltaMode: 1 }, 360), 48);
+  assert.equal(computeHorizontalWheelDelta({ deltaX: 0, deltaY: 1, deltaMode: 2 }, 400), 400);
+  assert.equal(computeHorizontalWheelDelta({ deltaX: 60, deltaY: 10, deltaMode: 0 }, 360), 0);
+  assert.equal(computeHorizontalWheelDelta({ deltaX: 0, deltaY: 0, deltaMode: 0 }, 360), 0);
 });

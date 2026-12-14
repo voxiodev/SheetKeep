@@ -3578,6 +3578,78 @@ const pwaController = window.SheetKeepPWA
     })
   : null;
 
+// Horizontal scrolling on #category-filters via mouse wheel up/down or mouse drag
+(function initCategoryFiltersHorizontalScroll() {
+  const catFiltersEl = document.getElementById("category-filters");
+  if (!catFiltersEl) return;
+
+  catFiltersEl.addEventListener(
+    "wheel",
+    (e) => {
+      if (catFiltersEl.scrollWidth <= catFiltersEl.clientWidth) return;
+      const delta =
+        window.SheetKeepUtils &&
+        typeof window.SheetKeepUtils.computeHorizontalWheelDelta === "function"
+          ? window.SheetKeepUtils.computeHorizontalWheelDelta(e, catFiltersEl.clientWidth)
+          : e.deltaY && Math.abs(e.deltaY) >= Math.abs(e.deltaX || 0)
+            ? e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Math.max(100, catFiltersEl.clientWidth) : 1)
+            : 0;
+      if (delta !== 0) {
+        e.preventDefault();
+        catFiltersEl.scrollLeft += delta;
+      }
+    },
+    { passive: false }
+  );
+
+  let isDragging = false;
+  let dragMoved = false;
+  let startX = 0;
+  let startScrollLeft = 0;
+
+  catFiltersEl.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    if (catFiltersEl.scrollWidth <= catFiltersEl.clientWidth) return;
+    isDragging = true;
+    dragMoved = false;
+    startX = e.clientX;
+    startScrollLeft = catFiltersEl.scrollLeft;
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) > 5) {
+      dragMoved = true;
+      catFiltersEl.classList.add("cursor-grabbing");
+      catFiltersEl.scrollLeft = startScrollLeft - dx;
+    }
+  });
+
+  window.addEventListener("pointerup", () => {
+    if (!isDragging) return;
+    isDragging = false;
+    catFiltersEl.classList.remove("cursor-grabbing");
+    if (dragMoved) {
+      setTimeout(() => {
+        dragMoved = false;
+      }, 0);
+    }
+  });
+
+  catFiltersEl.addEventListener(
+    "click",
+    (e) => {
+      if (dragMoved) {
+        e.preventDefault();
+        e.stopPropagation();
+        dragMoved = false;
+      }
+    },
+    true
+  );
+})();
+
 // Init
 const pickComposerColor = (k) => {
   selectedColor = k;
