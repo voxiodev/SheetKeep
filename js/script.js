@@ -234,6 +234,7 @@ let sortableInstance = null;
 let reorderTimer = null;
 let syncMessage = "Ready";
 let isEditingProfile = false;
+let isComposerExpanded = false;
 let currentTheme = "dark";
 
 async function apiGet(params) {
@@ -617,10 +618,15 @@ function setWorkspaceTab(tab) {
   if (deskSearch) deskSearch.placeholder = searchPlaceholder;
   if (mobSearch) mobSearch.placeholder = searchPlaceholder;
 
+  if (isTrash || isProfile) {
+    setComposerExpanded(false);
+  }
+
   const headerNewBtn = document.getElementById("header-new-note-btn");
   const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   if (headerNewBtn) {
-    headerNewBtn.classList.toggle("sm:inline-flex", !isTrash);
+    headerNewBtn.classList.toggle("hidden", isTrash);
+    headerNewBtn.classList.toggle("inline-flex", !isTrash);
   }
   if (headerEmptyBtn) {
     headerEmptyBtn.classList.toggle("sm:inline-flex", isTrash);
@@ -722,7 +728,12 @@ async function logoutUser(options) {
   document.getElementById("header-search-wrap").classList.remove("lg:flex");
   document.getElementById("header-signedin-actions").classList.add("hidden");
   document.getElementById("header-empty-bin-btn").classList.remove("sm:inline-flex");
-  document.getElementById("header-new-note-btn").classList.add("sm:inline-flex");
+  const headerNewBtn = document.getElementById("header-new-note-btn");
+  if (headerNewBtn) {
+    headerNewBtn.classList.remove("hidden");
+    headerNewBtn.classList.add("inline-flex");
+  }
+  setComposerExpanded(false);
   document.getElementById("mobile-search-bar").classList.add("hidden");
   document.getElementById("app-screen").classList.add("hidden");
   document.getElementById("mobile-bottom-nav").classList.add("hidden");
@@ -884,7 +895,16 @@ function renderWorkspace() {
     resetCatBtn.classList.toggle("hidden", selectedCategory === "All");
   }
 
-  document.getElementById("composer-form").classList.toggle("hidden", isTrash);
+  const composerForm = document.getElementById("composer-form");
+  if (composerForm) {
+    if (isTrash) {
+      composerForm.classList.add("hidden");
+      composerForm.classList.remove("lg:block");
+    } else {
+      composerForm.classList.add("lg:block");
+      composerForm.classList.toggle("hidden", !isComposerExpanded);
+    }
+  }
 
   // Mobile/Tablet Category Filter Chips
   const catWrap = document.getElementById("category-filters");
@@ -1397,26 +1417,47 @@ window.addEventListener("keydown", (e) => {
 
 // Expandable Composer & Header + New Note Action
 function setComposerExpanded(expanded) {
+  isComposerExpanded = Boolean(expanded);
+  const composerForm = document.getElementById("composer-form");
   const collapsed = document.getElementById("composer-collapsed");
   const expandedBox = document.getElementById("composer-expanded");
-  if (expanded) {
-    collapsed.classList.add("hidden");
-    expandedBox.classList.remove("hidden");
-    document.getElementById("note-title").focus();
+  const titleInput = document.getElementById("note-title");
+  if (collapsed) collapsed.classList.add("hidden");
+
+  if (isComposerExpanded) {
+    if (composerForm && activeTab === "notes") {
+      composerForm.classList.remove("hidden");
+      composerForm.classList.add("lg:block");
+    }
+    if (expandedBox) expandedBox.classList.remove("hidden");
+    if (titleInput) titleInput.focus();
   } else {
-    collapsed.classList.remove("hidden");
-    expandedBox.classList.add("hidden");
+    if (composerForm) {
+      composerForm.classList.add("hidden");
+      composerForm.classList.toggle("lg:block", activeTab === "notes");
+    }
+    if (expandedBox) {
+      expandedBox.classList.add("hidden");
+      expandedBox.classList.add("lg:block");
+    }
   }
 }
 
-document.getElementById("composer-expand-text").addEventListener("click", () => setComposerExpanded(true));
-document.getElementById("composer-expand-btn").addEventListener("click", () => setComposerExpanded(true));
-document.getElementById("composer-cancel-btn").addEventListener("click", () => setComposerExpanded(false));
-document.getElementById("header-new-note-btn").addEventListener("click", () => {
-  if (activeTab !== "notes") setWorkspaceTab("notes");
-  setComposerExpanded(true);
-  document.getElementById("composer-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
-});
+const composerExpandText = document.getElementById("composer-expand-text");
+if (composerExpandText) composerExpandText.addEventListener("click", () => setComposerExpanded(true));
+const composerExpandBtn = document.getElementById("composer-expand-btn");
+if (composerExpandBtn) composerExpandBtn.addEventListener("click", () => setComposerExpanded(true));
+const composerCancelBtn = document.getElementById("composer-cancel-btn");
+if (composerCancelBtn) composerCancelBtn.addEventListener("click", () => setComposerExpanded(false));
+const headerNewNoteBtn = document.getElementById("header-new-note-btn");
+if (headerNewNoteBtn) {
+  headerNewNoteBtn.addEventListener("click", () => {
+    if (activeTab !== "notes") setWorkspaceTab("notes");
+    setComposerExpanded(true);
+    const formEl = document.getElementById("composer-form");
+    if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+}
 
 document.getElementById("composer-form").addEventListener("submit", async (e) => {
   e.preventDefault();
