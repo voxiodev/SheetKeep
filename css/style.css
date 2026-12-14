@@ -29,20 +29,24 @@ h4,
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle dark scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+/* Hide visual scrollbars site-wide while preserving native wheel & touch scrolling */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
+
+::-webkit-scrollbar-track,
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.36);
+  background: transparent;
 }
 
 /* Note card subtle lift and SortableJS states */
@@ -312,7 +316,6 @@ html.light-mode .from-\[\#5E5CE6\],
 html.light-mode .from-\[\#4F46E5\],
 html.light-mode .from-red-600,
 html.light-mode #sidebar-avatar,
-html.light-mode #mobile-header-avatar,
 html.light-mode #profile-avatar {
   color: #ffffff !important;
 }
@@ -416,24 +419,15 @@ header {
   }
 }
 
-html.light-mode ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.3);
-}
-html.light-mode ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.5);
-}
-
 #category-filters {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   scroll-behavior: auto;
   -webkit-overflow-scrolling: touch;
 }
 
 #category-filters::-webkit-scrollbar {
-  height: 5px;
-}
-
-html.light-mode #category-filters {
-  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+  display: none;
+  width: 0;
+  height: 0;
 }

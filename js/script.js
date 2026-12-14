@@ -653,7 +653,6 @@ function syncProfileIdentityUI() {
 
   const initials = getInitials(displayName);
   document.getElementById("sidebar-avatar").textContent = initials;
-  document.getElementById("mobile-header-avatar").textContent = initials;
   document.getElementById("sidebar-fullname").textContent = displayName;
   document.getElementById("sidebar-email").textContent = session.email || "";
   document.getElementById("profile-avatar").textContent = initials;
@@ -2764,7 +2763,6 @@ if (deskNavShared) deskNavShared.addEventListener("click", () => setWorkspaceTab
 document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("desk-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("sidebar-profile-card").addEventListener("click", () => setWorkspaceTab("profile"));
-document.getElementById("mobile-header-avatar").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("mob-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
 const mobNavShared = document.getElementById("mob-nav-shared");
 if (mobNavShared) mobNavShared.addEventListener("click", () => setWorkspaceTab("shared"));

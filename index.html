@@ -44,7 +44,7 @@
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=14" />
+  <link rel="stylesheet" href="./css/style.css?v=16" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Navigation Bar -->
@@ -87,7 +87,7 @@
         </div>
       </div>
 
-      <!-- Zone 3B: Signed-In Actions (Refresh + Install App + New Note + Sign Out / Mobile Avatar) -->
+      <!-- Zone 3B: Signed-In Actions (Refresh + Install App + New Note + Sign Out) -->
       <div id="header-signedin-actions" class="hidden flex items-center gap-1 sm:gap-2.5 shrink-0">
 
         <!-- Mobile Search Toggle -->
@@ -131,11 +131,6 @@
           </svg>
           <span class="hidden sm:inline">Empty Bin</span>
           <span class="sm:hidden">Empty</span>
-        </button>
-
-        <!-- Mobile Profile Avatar Button -->
-        <button id="mobile-header-avatar" type="button" aria-label="Open My Profile" class="lg:hidden h-9 w-9 rounded-full bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] text-white font-display text-xs font-bold flex items-center justify-center shadow-md shadow-[#5E5CE6]/30 shrink-0">
-          U
         </button>
 
         <!-- Desktop Sign Out Icon Button -->
@@ -1011,10 +1006,10 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=14"></script>
-  <script src="./js/pwa.js?v=14"></script>
-  <script src="./js/workspace-utils.js?v=14"></script>
-  <script src="./js/script.js?v=14"></script>
+  <script src="./js/auth-session.js?v=16"></script>
+  <script src="./js/pwa.js?v=16"></script>
+  <script src="./js/workspace-utils.js?v=16"></script>
+  <script src="./js/script.js?v=16"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
