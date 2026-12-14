@@ -246,6 +246,48 @@
     return unsynced.concat(server);
   }
 
+  function buildPublicShareLink(locationLike, token) {
+    const cleanToken = String(token || "").trim();
+    if (!cleanToken) return "";
+    const loc =
+      locationLike ||
+      (typeof window !== "undefined" && window.location ? window.location : null);
+    if (!loc || !loc.origin || loc.origin === "null") {
+      return "?share=" + encodeURIComponent(cleanToken);
+    }
+    const rawPath = String(loc.pathname || "/");
+    const isNormalizedDir =
+      rawPath.endsWith("/") && !/\/share\/[A-Za-z0-9_-]{12,128}\/?$/.test(rawPath);
+    let basePath = rawPath;
+    if (!isNormalizedDir) {
+      const baseUrl = resolveAppBaseUrl(loc);
+      try {
+        basePath = new URL(baseUrl).pathname;
+      } catch (_) {
+        basePath = "/";
+      }
+    }
+    return loc.origin + basePath + "?share=" + encodeURIComponent(cleanToken);
+  }
+
+  function generateClientShareToken() {
+    if (
+      typeof globalThis !== "undefined" &&
+      globalThis.crypto &&
+      typeof globalThis.crypto.randomUUID === "function"
+    ) {
+      return (
+        globalThis.crypto.randomUUID().replace(/-/g, "") +
+        Math.random().toString(36).slice(2, 10)
+      );
+    }
+    return (
+      Date.now().toString(36) +
+      Math.random().toString(36).slice(2, 14) +
+      Math.random().toString(36).slice(2, 14)
+    );
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -259,6 +301,8 @@
     mergePinOverrides: mergePinOverrides,
     buildSharePayload: buildSharePayload,
     resolveAppBaseUrl: resolveAppBaseUrl,
+    buildPublicShareLink: buildPublicShareLink,
+    generateClientShareToken: generateClientShareToken,
     buildGasGetOptions: buildGasGetOptions,
     buildGasPostOptions: buildGasPostOptions,
     buildGasFormPostOptions: buildGasFormPostOptions,

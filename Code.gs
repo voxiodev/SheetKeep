@@ -32,6 +32,7 @@ var SCHEMA_CONFIG = {
   DATE_FORMAT: "dd-MM-yyyy hh:mm:ss a",
   TRASH_RETENTION_DAYS: 30,
   LOCK_TIMEOUT_MS: 15000,
+  MAX_COLLABORATORS: 25,
   ALLOWED_COLORS: ["white", "yellow", "mint", "sky", "lavender", "peach"],
   ALLOWED_THEMES: ["dark", "light"],
   SHEETS: {
@@ -63,6 +64,32 @@ var SCHEMA_CONFIG = {
       "Token",
       "User_ID",
       "Created_At"
+    ],
+    Shared_Notes: [
+      "Share_ID",
+      "Note_ID",
+      "Owner_ID",
+      "Owner_Name",
+      "Owner_Email",
+      "Public_Enabled",
+      "Public_Permission",
+      "Public_Token",
+      "Note_Title",
+      "Note_Category",
+      "Note_Content",
+      "Note_Color",
+      "Note_Updated_At",
+      "Version",
+      "Last_Edited_By",
+      "Updated_At"
+    ],
+    Note_Collaborators: [
+      "Collab_ID",
+      "Note_ID",
+      "Owner_ID",
+      "Collaborator_Email",
+      "Permission",
+      "Added_At"
     ]
   }
 };
@@ -146,6 +173,18 @@ function doGet(e) {
       return handleFetchNotes_(params);
     }
 
+    if (action === "get_public_share") {
+      return handleGetPublicShare_(params);
+    }
+
+    if (action === "get_note_share") {
+      return handleGetNoteShare_(params);
+    }
+
+    if (action === "list_shares") {
+      return handleListShares_(params);
+    }
+
     return jsonResponse_({
       success: false,
       message: "Unsupported GET action: " + action
@@ -180,6 +219,12 @@ function doPost(e) {
         });
       case "fetch":
         return handleFetchNotes_(params);
+      case "get_public_share":
+        return handleGetPublicShare_(params);
+      case "get_note_share":
+        return handleGetNoteShare_(params);
+      case "list_shares":
+        return handleListShares_(params);
       case "signup":
         return handleSignup_(params);
       case "login":
@@ -204,6 +249,18 @@ function doPost(e) {
         return handleReorderNotes_(params);
       case "pin":
         return handlePinNote_(params);
+      case "update_share":
+        return handleUpdateShare_(params);
+      case "add_collaborator":
+        return handleAddCollaborator_(params);
+      case "remove_collaborator":
+        return handleRemoveCollaborator_(params);
+      case "edit_public_share":
+        return handleEditPublicShare_(params);
+      case "edit_collaborator_note":
+        return handleEditCollaboratorNote_(params);
+      case "delete_share":
+        return handleDeleteShare_(params);
       default:
         return jsonResponse_({
           success: false,
@@ -934,22 +991,26 @@ function handleEditNote_(params) {
       }
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
 
+      var updatedNoteObj = {
+        Note_ID: noteId,
+        User_ID: userId,
+        Date_Time: String(data[r][h.Date_Time]),
+        Updated_At: istNow,
+        Title: String(data[r][h.Title]),
+        Category: String(data[r][h.Category]),
+        Content: data[r][h.Content] === SCHEMA_CONFIG.DEFAULT_VALUE ? "" : String(data[r][h.Content]),
+        Color: normalizeColor_(data[r][h.Color]),
+        Status: String(data[r][h.Status]) === "Trashed" ? "Trashed" : "Active",
+        Trashed_At: String(data[r][h.Trashed_At]),
+        Sort_Order: parseInt(data[r][h.Sort_Order], 10) || 0,
+        Pinned: h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false
+      };
+
+      syncShareNoteSnapshot_(ss, noteId, userId, updatedNoteObj, istNow);
+
       return jsonResponse_({
         success: true,
-        data: {
-          Note_ID: noteId,
-          User_ID: userId,
-          Date_Time: String(data[r][h.Date_Time]),
-          Updated_At: istNow,
-          Title: String(data[r][h.Title]),
-          Category: String(data[r][h.Category]),
-          Content: data[r][h.Content] === SCHEMA_CONFIG.DEFAULT_VALUE ? "" : String(data[r][h.Content]),
-          Color: normalizeColor_(data[r][h.Color]),
-          Status: String(data[r][h.Status]) === "Trashed" ? "Trashed" : "Active",
-          Trashed_At: String(data[r][h.Trashed_At]),
-          Sort_Order: parseInt(data[r][h.Sort_Order], 10) || 0,
-          Pinned: h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false
-        }
+        data: updatedNoteObj
       });
     }
   }
@@ -1079,6 +1140,7 @@ function handleDeleteNoteForever_(params) {
         return jsonResponse_({ success: false, message: "Forbidden: Access denied." });
       }
       notesSheet.deleteRow(r + 1);
+      cleanupSharesForNote_(ss, noteId, userId);
       return jsonResponse_({ success: true, message: "Note permanently deleted." });
     }
   }
@@ -1123,7 +1185,913 @@ function handleReorderNotes_(params) {
 }
 
 /* ============================================================================
- * 7. JSON RESPONSE HELPER
+ * 7. PUBLIC LINK SHARING & COLLABORATORS (100% Google Sheets Persistence)
+ * ========================================================================== */
+
+function normalizeSharePermission_(perm) {
+  return String(perm || "").trim().toLowerCase() === "edit" ? "edit" : "view";
+}
+
+function normalizeShareTokenInput_(token) {
+  var t = String(token || "").trim();
+  return /^[A-Za-z0-9_-]{16,80}$/.test(t) ? t : "";
+}
+
+function generateShareToken_() {
+  return (
+    Utilities.getUuid().replace(/-/g, "") +
+    Utilities.getUuid().replace(/-/g, "").substring(0, 8)
+  );
+}
+
+function cleanSheetText_(val, fallback) {
+  if (val === undefined || val === null || val === "" || val === SCHEMA_CONFIG.DEFAULT_VALUE) {
+    return fallback !== undefined ? fallback : "";
+  }
+  return String(val);
+}
+
+function findNoteByIdAndOwner_(ss, noteId, ownerId) {
+  var notesSheet = ss.getSheetByName("Notes_Data");
+  if (!notesSheet) return null;
+  var nh = getHeaderMap_(notesSheet);
+  var data = notesSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    var rowNoteId = String(data[r][nh.Note_ID] || "").trim();
+    var rowOwnerId = String(data[r][nh.User_ID] || "").trim();
+    if (rowNoteId === noteId && (!ownerId || rowOwnerId === ownerId)) {
+      var status = String(data[r][nh.Status] || "Active").trim() === "Trashed" ? "Trashed" : "Active";
+      return {
+        sheet: notesSheet,
+        headerMap: nh,
+        rowIndex: r + 1,
+        rowData: data[r],
+        ownerId: rowOwnerId,
+        status: status,
+        note: {
+          Title: cleanSheetText_(data[r][nh.Title], "Untitled Note"),
+          Content: cleanSheetText_(data[r][nh.Content], ""),
+          Category: cleanSheetText_(data[r][nh.Category], "General"),
+          Color: normalizeColor_(data[r][nh.Color]),
+          Updated_At: cleanSheetText_(data[r][nh.Updated_At], "")
+        }
+      };
+    }
+  }
+  return null;
+}
+
+function findShareRowByNote_(ss, noteId, ownerId) {
+  var shareSheet = ss.getSheetByName("Shared_Notes");
+  if (!shareSheet) return null;
+  var sh = getHeaderMap_(shareSheet);
+  var data = shareSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    if (
+      String(data[r][sh.Note_ID] || "").trim() === noteId &&
+      String(data[r][sh.Owner_ID] || "").trim() === ownerId
+    ) {
+      return {
+        sheet: shareSheet,
+        headerMap: sh,
+        rowIndex: r + 1,
+        rowData: data[r]
+      };
+    }
+  }
+  return null;
+}
+
+function isShareTokenInUse_(ss, token, excludeNoteId) {
+  if (!token) return false;
+  var shareSheet = ss.getSheetByName("Shared_Notes");
+  if (!shareSheet) return false;
+  var sh = getHeaderMap_(shareSheet);
+  var data = shareSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    var rowTok = cleanSheetText_(data[r][sh.Public_Token], "").trim();
+    var rowNoteId = String(data[r][sh.Note_ID] || "").trim();
+    if (rowTok && rowNoteId !== excludeNoteId && timingSafeEquals_(rowTok, token)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getCollaboratorsForNote_(ss, noteId, ownerId) {
+  var collabSheet = ss.getSheetByName("Note_Collaborators");
+  if (!collabSheet) return [];
+  var ch = getHeaderMap_(collabSheet);
+  var data = collabSheet.getDataRange().getValues();
+  var list = [];
+  for (var r = 1; r < data.length; r++) {
+    if (
+      String(data[r][ch.Note_ID] || "").trim() === noteId &&
+      String(data[r][ch.Owner_ID] || "").trim() === ownerId
+    ) {
+      var email = cleanSheetText_(data[r][ch.Collaborator_Email], "").trim().toLowerCase();
+      if (!email) continue;
+      list.push({
+        email: email,
+        permission: normalizeSharePermission_(data[r][ch.Permission]),
+        addedAt: cleanSheetText_(data[r][ch.Added_At], "")
+      });
+    }
+  }
+  return list;
+}
+
+function buildShareNoteSnapshotFromRow_(rowData, sh) {
+  return {
+    Title: cleanSheetText_(rowData[sh.Note_Title], "Untitled Note"),
+    Content: cleanSheetText_(rowData[sh.Note_Content], ""),
+    Category: cleanSheetText_(rowData[sh.Note_Category], "General"),
+    Color: normalizeColor_(rowData[sh.Note_Color]),
+    Updated_At: cleanSheetText_(rowData[sh.Note_Updated_At], "")
+  };
+}
+
+function formatShareRecord_(ss, rowData, sh, liveNoteMatch, collaborators) {
+  var noteId = String(rowData[sh.Note_ID] || "").trim();
+  var ownerId = String(rowData[sh.Owner_ID] || "").trim();
+  var publicEnabled = normalizePinned_(rowData[sh.Public_Enabled]);
+  var publicPermission = normalizeSharePermission_(rowData[sh.Public_Permission]);
+  var publicToken = cleanSheetText_(rowData[sh.Public_Token], "").trim();
+  var versionNum = parseInt(rowData[sh.Version], 10);
+  var noteObj = liveNoteMatch && liveNoteMatch.note
+    ? liveNoteMatch.note
+    : buildShareNoteSnapshotFromRow_(rowData, sh);
+
+  return {
+    noteId: noteId,
+    ownerId: ownerId,
+    ownerName: cleanSheetText_(rowData[sh.Owner_Name], "SheetKeep User"),
+    ownerEmail: cleanSheetText_(rowData[sh.Owner_Email], ""),
+    publicEnabled: publicEnabled,
+    publicPermission: publicPermission,
+    publicToken: publicToken,
+    collaborators: Array.isArray(collaborators) ? collaborators : getCollaboratorsForNote_(ss, noteId, ownerId),
+    note: noteObj,
+    version: isNaN(versionNum) || versionNum < 1 ? 1 : versionNum,
+    lastEditedBy: cleanSheetText_(rowData[sh.Last_Edited_By], ""),
+    updatedAt: cleanSheetText_(rowData[sh.Updated_At], "")
+  };
+}
+
+function syncShareNoteSnapshot_(ss, noteId, ownerId, noteObj, istNow) {
+  var shareMatch = findShareRowByNote_(ss, noteId, ownerId);
+  if (!shareMatch || !noteObj) return;
+  var sSheet = shareMatch.sheet;
+  var sh = shareMatch.headerMap;
+  var rIdx = shareMatch.rowIndex;
+
+  if (sh.Note_Title !== undefined) {
+    sSheet.getRange(rIdx, sh.Note_Title + 1).setNumberFormat("@").setValue(noteObj.Title || "Untitled Note");
+  }
+  if (sh.Note_Category !== undefined) {
+    sSheet.getRange(rIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(noteObj.Category || "General");
+  }
+  if (sh.Note_Content !== undefined) {
+    sSheet.getRange(rIdx, sh.Note_Content + 1).setNumberFormat("@").setValue(noteObj.Content || SCHEMA_CONFIG.DEFAULT_VALUE);
+  }
+  if (sh.Note_Color !== undefined) {
+    sSheet.getRange(rIdx, sh.Note_Color + 1).setNumberFormat("@").setValue(normalizeColor_(noteObj.Color));
+  }
+  if (sh.Note_Updated_At !== undefined) {
+    sSheet.getRange(rIdx, sh.Note_Updated_At + 1).setNumberFormat("@").setValue(noteObj.Updated_At || istNow || getISTNow_());
+  }
+  if (sh.Updated_At !== undefined) {
+    sSheet.getRange(rIdx, sh.Updated_At + 1).setNumberFormat("@").setValue(istNow || getISTNow_());
+  }
+}
+
+function cleanupSharesForNote_(ss, noteId, ownerId) {
+  var shareSheet = ss.getSheetByName("Shared_Notes");
+  if (shareSheet) {
+    var sh = getHeaderMap_(shareSheet);
+    var sData = shareSheet.getDataRange().getValues();
+    for (var r = sData.length - 1; r >= 1; r--) {
+      if (
+        String(sData[r][sh.Note_ID] || "").trim() === noteId &&
+        String(sData[r][sh.Owner_ID] || "").trim() === ownerId
+      ) {
+        shareSheet.deleteRow(r + 1);
+      }
+    }
+  }
+  var collabSheet = ss.getSheetByName("Note_Collaborators");
+  if (collabSheet) {
+    var ch = getHeaderMap_(collabSheet);
+    var cData = collabSheet.getDataRange().getValues();
+    for (var c = cData.length - 1; c >= 1; c--) {
+      if (
+        String(cData[c][ch.Note_ID] || "").trim() === noteId &&
+        String(cData[c][ch.Owner_ID] || "").trim() === ownerId
+      ) {
+        collabSheet.deleteRow(c + 1);
+      }
+    }
+  }
+}
+
+function upsertShareRowForNote_(ss, auth, noteId, params) {
+  var ownerId = String(auth.rowData[auth.headerMap.User_ID] || "").trim();
+  var ownerName = String(params.ownerName || "").trim() || cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "SheetKeep User");
+  var ownerEmail = String(params.ownerEmail || "").trim().toLowerCase() || cleanSheetText_(auth.rowData[auth.headerMap.Email], "").toLowerCase();
+
+  var liveNoteMatch = findNoteByIdAndOwner_(ss, noteId, ownerId);
+  if (liveNoteMatch && liveNoteMatch.status === "Trashed") {
+    return { error: "Restore this note from Recycle Bin before sharing." };
+  }
+
+  var noteObj = liveNoteMatch && liveNoteMatch.note
+    ? liveNoteMatch.note
+    : {
+        Title: String(params.title || "").trim() || "Untitled Note",
+        Category: String(params.category || "").trim() || "General",
+        Content: String(params.content || "").trim(),
+        Color: normalizeColor_(params.color),
+        Updated_At: String(params.updatedAt || "").trim() || getISTNow_()
+      };
+
+  var existing = findShareRowByNote_(ss, noteId, ownerId);
+  var istNow = getISTNow_();
+  var shareSheet = ss.getSheetByName("Shared_Notes");
+  var sh = getHeaderMap_(shareSheet);
+
+  if (!existing) {
+    var initPublicEnabled = params.publicEnabled !== undefined ? normalizePinned_(params.publicEnabled) : false;
+    var initPerm = normalizeSharePermission_(params.publicPermission);
+    var initToken = "";
+    if (initPublicEnabled) {
+      var candidate = normalizeShareTokenInput_(params.publicToken);
+      initToken = candidate && !isShareTokenInUse_(ss, candidate, noteId) ? candidate : generateShareToken_();
+    }
+    var shareId = "SHR_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
+    var newRow = buildRowFromObject_(sh, {
+      Share_ID: shareId,
+      Note_ID: noteId,
+      Owner_ID: ownerId,
+      Owner_Name: ownerName,
+      Owner_Email: ownerEmail,
+      Public_Enabled: initPublicEnabled ? "true" : "false",
+      Public_Permission: initPerm,
+      Public_Token: initToken || SCHEMA_CONFIG.DEFAULT_VALUE,
+      Note_Title: noteObj.Title,
+      Note_Category: noteObj.Category,
+      Note_Content: noteObj.Content || SCHEMA_CONFIG.DEFAULT_VALUE,
+      Note_Color: noteObj.Color,
+      Note_Updated_At: noteObj.Updated_At || istNow,
+      Version: "1",
+      Last_Edited_By: SCHEMA_CONFIG.DEFAULT_VALUE,
+      Updated_At: istNow
+    });
+    appendPlainTextRow_(shareSheet, newRow);
+    return {
+      record: formatShareRecord_(ss, newRow, sh, liveNoteMatch, null)
+    };
+  }
+
+  var rIdx = existing.rowIndex;
+  var rowData = existing.rowData.slice();
+  var curEnabled = normalizePinned_(rowData[sh.Public_Enabled]);
+  var curPerm = normalizeSharePermission_(rowData[sh.Public_Permission]);
+  var curToken = cleanSheetText_(rowData[sh.Public_Token], "").trim();
+
+  var nextEnabled = params.publicEnabled !== undefined ? normalizePinned_(params.publicEnabled) : curEnabled;
+  var nextPerm = params.publicPermission !== undefined ? normalizeSharePermission_(params.publicPermission) : curPerm;
+  var rotateToken = normalizePinned_(params.rotateToken);
+  var nextToken = curToken;
+
+  if (nextEnabled && (!nextToken || rotateToken)) {
+    var requestedTok = normalizeShareTokenInput_(params.publicToken);
+    if (requestedTok && (!rotateToken || requestedTok !== curToken) && !isShareTokenInUse_(ss, requestedTok, noteId)) {
+      nextToken = requestedTok;
+    } else {
+      nextToken = generateShareToken_();
+    }
+  }
+
+  var updates = {
+    Owner_Name: ownerName,
+    Owner_Email: ownerEmail,
+    Public_Enabled: nextEnabled ? "true" : "false",
+    Public_Permission: nextPerm,
+    Public_Token: nextToken || SCHEMA_CONFIG.DEFAULT_VALUE,
+    Note_Title: noteObj.Title,
+    Note_Category: noteObj.Category,
+    Note_Content: noteObj.Content || SCHEMA_CONFIG.DEFAULT_VALUE,
+    Note_Color: noteObj.Color,
+    Note_Updated_At: noteObj.Updated_At || istNow,
+    Updated_At: istNow
+  };
+
+  var uKeys = Object.keys(updates);
+  for (var k = 0; k < uKeys.length; k++) {
+    var colName = uKeys[k];
+    if (sh[colName] !== undefined) {
+      shareSheet.getRange(rIdx, sh[colName] + 1).setNumberFormat("@").setValue(updates[colName]);
+      rowData[sh[colName]] = updates[colName];
+    }
+  }
+
+  return {
+    record: formatShareRecord_(ss, rowData, sh, liveNoteMatch, null)
+  };
+}
+
+function handleGetPublicShare_(params) {
+  var lock = LockService.getScriptLock();
+  var lockAcquired = false;
+
+  try {
+    lock.waitLock(SCHEMA_CONFIG.LOCK_TIMEOUT_MS);
+    lockAcquired = true;
+
+    var ss = ensureSchema_();
+    var token = String(params.token || "").trim();
+    if (!token || token === SCHEMA_CONFIG.DEFAULT_VALUE) {
+      return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+    }
+
+    var shareSheet = ss.getSheetByName("Shared_Notes");
+    var sh = getHeaderMap_(shareSheet);
+    var data = shareSheet.getDataRange().getValues();
+
+    for (var r = 1; r < data.length; r++) {
+      var enabled = normalizePinned_(data[r][sh.Public_Enabled]);
+      var rowToken = cleanSheetText_(data[r][sh.Public_Token], "").trim();
+      if (!enabled || !rowToken) continue;
+      if (timingSafeEquals_(rowToken, token)) {
+        var noteId = String(data[r][sh.Note_ID] || "").trim();
+        var ownerId = String(data[r][sh.Owner_ID] || "").trim();
+        var liveMatch = findNoteByIdAndOwner_(ss, noteId, ownerId);
+
+        if (liveMatch && liveMatch.status === "Trashed") {
+          return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+        }
+
+        var noteObj = liveMatch && liveMatch.note
+          ? liveMatch.note
+          : buildShareNoteSnapshotFromRow_(data[r], sh);
+
+        var versionNum = parseInt(data[r][sh.Version], 10);
+        return jsonResponse_({
+          success: true,
+          data: {
+            noteId: noteId,
+            ownerName: cleanSheetText_(data[r][sh.Owner_Name], "SheetKeep User"),
+            permission: normalizeSharePermission_(data[r][sh.Public_Permission]),
+            note: noteObj,
+            version: isNaN(versionNum) || versionNum < 1 ? 1 : versionNum,
+            lastEditedBy: cleanSheetText_(data[r][sh.Last_Edited_By], "")
+          }
+        });
+      }
+    }
+
+    return jsonResponse_({
+      success: false,
+      message: "This shared link is no longer active or could not be found."
+    });
+  } finally {
+    if (lockAcquired) {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
+}
+
+function handleGetNoteShare_(params) {
+  var lock = LockService.getScriptLock();
+  var lockAcquired = false;
+
+  try {
+    lock.waitLock(SCHEMA_CONFIG.LOCK_TIMEOUT_MS);
+    lockAcquired = true;
+
+    var ss = ensureSchema_();
+    var userId = String(params.userId || "").trim();
+    var sessionToken = String(params.sessionToken || "").trim();
+    var noteId = String(params.noteId || "").trim();
+
+    var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+    if (!auth) {
+      return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+    }
+    if (!noteId) {
+      return jsonResponse_({ success: false, message: "Note ID is required." });
+    }
+
+    var match = findShareRowByNote_(ss, noteId, userId);
+    if (!match) {
+      return jsonResponse_({
+        success: true,
+        data: {
+          noteId: noteId,
+          ownerId: userId,
+          ownerName: cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "SheetKeep User"),
+          ownerEmail: cleanSheetText_(auth.rowData[auth.headerMap.Email], "").toLowerCase(),
+          publicEnabled: false,
+          publicPermission: "view",
+          publicToken: "",
+          collaborators: getCollaboratorsForNote_(ss, noteId, userId),
+          version: 1,
+          lastEditedBy: ""
+        }
+      });
+    }
+
+    var liveMatch = findNoteByIdAndOwner_(ss, noteId, userId);
+    return jsonResponse_({
+      success: true,
+      data: formatShareRecord_(ss, match.rowData, match.headerMap, liveMatch, null)
+    });
+  } finally {
+    if (lockAcquired) {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
+}
+
+function handleListShares_(params) {
+  var lock = LockService.getScriptLock();
+  var lockAcquired = false;
+
+  try {
+    lock.waitLock(SCHEMA_CONFIG.LOCK_TIMEOUT_MS);
+    lockAcquired = true;
+
+    var ss = ensureSchema_();
+    var userId = String(params.userId || "").trim();
+    var sessionToken = String(params.sessionToken || "").trim();
+
+    var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+    if (!auth) {
+      return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+    }
+
+    var userEmail = cleanSheetText_(auth.rowData[auth.headerMap.Email], "").trim().toLowerCase();
+
+    var notesSheet = ss.getSheetByName("Notes_Data");
+    var nh = getHeaderMap_(notesSheet);
+    var nData = notesSheet.getDataRange().getValues();
+    var notesMap = {};
+    for (var nr = 1; nr < nData.length; nr++) {
+      var nId = String(nData[nr][nh.Note_ID] || "").trim();
+      var oId = String(nData[nr][nh.User_ID] || "").trim();
+      if (!nId) continue;
+      notesMap[oId + "::" + nId] = {
+        status: String(nData[nr][nh.Status] || "Active").trim() === "Trashed" ? "Trashed" : "Active",
+        note: {
+          Title: cleanSheetText_(nData[nr][nh.Title], "Untitled Note"),
+          Content: cleanSheetText_(nData[nr][nh.Content], ""),
+          Category: cleanSheetText_(nData[nr][nh.Category], "General"),
+          Color: normalizeColor_(nData[nr][nh.Color]),
+          Updated_At: cleanSheetText_(nData[nr][nh.Updated_At], "")
+        }
+      };
+    }
+
+    var collabSheet = ss.getSheetByName("Note_Collaborators");
+    var ch = getHeaderMap_(collabSheet);
+    var cData = collabSheet.getDataRange().getValues();
+    var collabsByKey = {};
+    var sharedWithMeEntries = [];
+    for (var cr = 1; cr < cData.length; cr++) {
+      var cNoteId = String(cData[cr][ch.Note_ID] || "").trim();
+      var cOwnerId = String(cData[cr][ch.Owner_ID] || "").trim();
+      var cEmail = cleanSheetText_(cData[cr][ch.Collaborator_Email], "").trim().toLowerCase();
+      if (!cNoteId || !cOwnerId || !cEmail) continue;
+      var cPerm = normalizeSharePermission_(cData[cr][ch.Permission]);
+      var key = cOwnerId + "::" + cNoteId;
+      if (!collabsByKey[key]) collabsByKey[key] = [];
+      collabsByKey[key].push({
+        email: cEmail,
+        permission: cPerm,
+        addedAt: cleanSheetText_(cData[cr][ch.Added_At], "")
+      });
+      if (userEmail && cEmail === userEmail && cOwnerId !== userId) {
+        sharedWithMeEntries.push({
+          key: key,
+          noteId: cNoteId,
+          ownerId: cOwnerId,
+          permission: cPerm
+        });
+      }
+    }
+
+    var shareSheet = ss.getSheetByName("Shared_Notes");
+    var sh = getHeaderMap_(shareSheet);
+    var sData = shareSheet.getDataRange().getValues();
+    var shareByKey = {};
+    var owned = [];
+
+    for (var sr = 1; sr < sData.length; sr++) {
+      var sNoteId = String(sData[sr][sh.Note_ID] || "").trim();
+      var sOwnerId = String(sData[sr][sh.Owner_ID] || "").trim();
+      if (!sNoteId || !sOwnerId) continue;
+      var sKey = sOwnerId + "::" + sNoteId;
+      var noteMatch = notesMap[sKey] || null;
+      shareByKey[sKey] = { rowData: sData[sr], noteMatch: noteMatch };
+
+      if (sOwnerId === userId) {
+        if (noteMatch && noteMatch.status === "Trashed") continue;
+        owned.push(formatShareRecord_(ss, sData[sr], sh, noteMatch, collabsByKey[sKey] || []));
+      }
+    }
+
+    var sharedWithMe = [];
+    for (var m = 0; m < sharedWithMeEntries.length; m++) {
+      var entry = sharedWithMeEntries[m];
+      var liveInfo = notesMap[entry.key] || null;
+      if (liveInfo && liveInfo.status === "Trashed") continue;
+      var shareInfo = shareByKey[entry.key] || null;
+      if (!liveInfo && !shareInfo) continue;
+
+      var noteObj = liveInfo && liveInfo.note
+        ? liveInfo.note
+        : buildShareNoteSnapshotFromRow_(shareInfo.rowData, sh);
+
+      var sVer = shareInfo ? parseInt(shareInfo.rowData[sh.Version], 10) : 1;
+      sharedWithMe.push({
+        noteId: entry.noteId,
+        ownerId: entry.ownerId,
+        ownerName: shareInfo ? cleanSheetText_(shareInfo.rowData[sh.Owner_Name], "SheetKeep User") : "SheetKeep User",
+        ownerEmail: shareInfo ? cleanSheetText_(shareInfo.rowData[sh.Owner_Email], "") : "",
+        permission: entry.permission,
+        note: noteObj,
+        version: isNaN(sVer) || sVer < 1 ? 1 : sVer,
+        lastEditedBy: shareInfo ? cleanSheetText_(shareInfo.rowData[sh.Last_Edited_By], "") : "",
+        updatedAt: shareInfo ? cleanSheetText_(shareInfo.rowData[sh.Updated_At], "") : (noteObj.Updated_At || "")
+      });
+    }
+
+    return jsonResponse_({
+      success: true,
+      data: {
+        owned: owned,
+        sharedWithMe: sharedWithMe
+      }
+    });
+  } finally {
+    if (lockAcquired) {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
+}
+
+function handleUpdateShare_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!noteId) {
+    return jsonResponse_({ success: false, message: "Note ID is required." });
+  }
+
+  var result = upsertShareRowForNote_(ss, auth, noteId, params);
+  if (result.error) {
+    return jsonResponse_({ success: false, message: result.error });
+  }
+  return jsonResponse_({
+    success: true,
+    message: "Sharing settings updated.",
+    data: result.record
+  });
+}
+
+function handleAddCollaborator_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+  var email = String(params.email || "").trim().toLowerCase();
+  var permission = normalizeSharePermission_(params.permission);
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!noteId) {
+    return jsonResponse_({ success: false, message: "Note ID is required." });
+  }
+  if (!email || email.length < 3 || email.length > 160) {
+    return jsonResponse_({ success: false, message: "Enter a valid email address or username." });
+  }
+
+  var ownerEmail = cleanSheetText_(auth.rowData[auth.headerMap.Email], "").trim().toLowerCase();
+  if (ownerEmail && email === ownerEmail) {
+    return jsonResponse_({ success: false, message: "You already own this note." });
+  }
+
+  var shareEnsure = upsertShareRowForNote_(ss, auth, noteId, params);
+  if (shareEnsure.error) {
+    return jsonResponse_({ success: false, message: shareEnsure.error });
+  }
+
+  var collabSheet = ss.getSheetByName("Note_Collaborators");
+  var ch = getHeaderMap_(collabSheet);
+  var data = collabSheet.getDataRange().getValues();
+  var existingRowIdx = -1;
+  var existingCount = 0;
+
+  for (var r = 1; r < data.length; r++) {
+    if (
+      String(data[r][ch.Note_ID] || "").trim() === noteId &&
+      String(data[r][ch.Owner_ID] || "").trim() === userId
+    ) {
+      existingCount++;
+      if (cleanSheetText_(data[r][ch.Collaborator_Email], "").trim().toLowerCase() === email) {
+        existingRowIdx = r + 1;
+      }
+    }
+  }
+
+  var istNow = getISTNow_();
+  if (existingRowIdx !== -1) {
+    collabSheet.getRange(existingRowIdx, ch.Permission + 1).setNumberFormat("@").setValue(permission);
+  } else {
+    if (existingCount >= SCHEMA_CONFIG.MAX_COLLABORATORS) {
+      return jsonResponse_({ success: false, message: "Collaborator limit reached for this note." });
+    }
+    var collabId = "COL_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
+    var newRow = buildRowFromObject_(ch, {
+      Collab_ID: collabId,
+      Note_ID: noteId,
+      Owner_ID: userId,
+      Collaborator_Email: email,
+      Permission: permission,
+      Added_At: istNow
+    });
+    appendPlainTextRow_(collabSheet, newRow);
+  }
+
+  var refreshed = findShareRowByNote_(ss, noteId, userId);
+  var liveMatch = findNoteByIdAndOwner_(ss, noteId, userId);
+  return jsonResponse_({
+    success: true,
+    data: formatShareRecord_(ss, refreshed.rowData, refreshed.headerMap, liveMatch, null)
+  });
+}
+
+function handleRemoveCollaborator_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+  var email = String(params.email || "").trim().toLowerCase();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!noteId || !email) {
+    return jsonResponse_({ success: false, message: "Note ID and collaborator email are required." });
+  }
+
+  var collabSheet = ss.getSheetByName("Note_Collaborators");
+  var ch = getHeaderMap_(collabSheet);
+  var data = collabSheet.getDataRange().getValues();
+  for (var r = data.length - 1; r >= 1; r--) {
+    if (
+      String(data[r][ch.Note_ID] || "").trim() === noteId &&
+      String(data[r][ch.Owner_ID] || "").trim() === userId &&
+      cleanSheetText_(data[r][ch.Collaborator_Email], "").trim().toLowerCase() === email
+    ) {
+      collabSheet.deleteRow(r + 1);
+    }
+  }
+
+  var shareMatch = findShareRowByNote_(ss, noteId, userId);
+  if (!shareMatch) {
+    return jsonResponse_({
+      success: true,
+      data: {
+        noteId: noteId,
+        ownerId: userId,
+        publicEnabled: false,
+        publicPermission: "view",
+        publicToken: "",
+        collaborators: []
+      }
+    });
+  }
+
+  var liveMatch = findNoteByIdAndOwner_(ss, noteId, userId);
+  return jsonResponse_({
+    success: true,
+    data: formatShareRecord_(ss, shareMatch.rowData, shareMatch.headerMap, liveMatch, null)
+  });
+}
+
+function handleEditPublicShare_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var token = String(params.token || "").trim();
+  if (!token || token === SCHEMA_CONFIG.DEFAULT_VALUE) {
+    return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+  }
+
+  var title = String(params.title || "").trim();
+  var category = String(params.category || "").trim() || "General";
+  var content = String(params.content || "").trim();
+  if (!title && !content) {
+    return jsonResponse_({ success: false, message: "Note must have a title or content." });
+  }
+
+  var shareSheet = ss.getSheetByName("Shared_Notes");
+  var sh = getHeaderMap_(shareSheet);
+  var sData = shareSheet.getDataRange().getValues();
+
+  for (var r = 1; r < sData.length; r++) {
+    var enabled = normalizePinned_(sData[r][sh.Public_Enabled]);
+    var rowToken = cleanSheetText_(sData[r][sh.Public_Token], "").trim();
+    if (!enabled || !rowToken) continue;
+    if (!timingSafeEquals_(rowToken, token)) continue;
+
+    if (normalizeSharePermission_(sData[r][sh.Public_Permission]) !== "edit") {
+      return jsonResponse_({ success: false, message: "This link is view-only." });
+    }
+
+    var noteId = String(sData[r][sh.Note_ID] || "").trim();
+    var ownerId = String(sData[r][sh.Owner_ID] || "").trim();
+    var liveMatch = findNoteByIdAndOwner_(ss, noteId, ownerId);
+    if (liveMatch && liveMatch.status === "Trashed") {
+      return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+    }
+
+    var finalTitle = title || "Untitled Note";
+    var istNow = getISTNow_();
+    var editorName = String(params.editorName || "Shared link editor").trim().slice(0, 60) || "Shared link editor";
+    var nextColor = liveMatch && liveMatch.note ? liveMatch.note.Color : normalizeColor_(sData[r][sh.Note_Color]);
+
+    if (liveMatch) {
+      var nh = liveMatch.headerMap;
+      liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Title + 1).setNumberFormat("@").setValue(finalTitle);
+      liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Category + 1).setNumberFormat("@").setValue(category);
+      liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
+      liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+    }
+
+    var curVer = parseInt(sData[r][sh.Version], 10);
+    var nextVer = (isNaN(curVer) || curVer < 1 ? 1 : curVer) + 1;
+    var sRowIdx = r + 1;
+    shareSheet.getRange(sRowIdx, sh.Note_Title + 1).setNumberFormat("@").setValue(finalTitle);
+    shareSheet.getRange(sRowIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(category);
+    shareSheet.getRange(sRowIdx, sh.Note_Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
+    shareSheet.getRange(sRowIdx, sh.Note_Updated_At + 1).setNumberFormat("@").setValue(istNow);
+    shareSheet.getRange(sRowIdx, sh.Version + 1).setNumberFormat("@").setValue(String(nextVer));
+    shareSheet.getRange(sRowIdx, sh.Last_Edited_By + 1).setNumberFormat("@").setValue(editorName);
+    shareSheet.getRange(sRowIdx, sh.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+
+    return jsonResponse_({
+      success: true,
+      message: "Saved successfully.",
+      data: {
+        noteId: noteId,
+        ownerName: cleanSheetText_(sData[r][sh.Owner_Name], "SheetKeep User"),
+        permission: "edit",
+        note: {
+          Title: finalTitle,
+          Content: content,
+          Category: category,
+          Color: nextColor,
+          Updated_At: istNow
+        },
+        version: nextVer,
+        lastEditedBy: editorName
+      }
+    });
+  }
+
+  return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+}
+
+function handleEditCollaboratorNote_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var ownerId = String(params.ownerId || "").trim();
+  var noteId = String(params.noteId || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!ownerId || !noteId) {
+    return jsonResponse_({ success: false, message: "Owner ID and Note ID are required." });
+  }
+
+  var title = String(params.title || "").trim();
+  var category = String(params.category || "").trim() || "General";
+  var content = String(params.content || "").trim();
+  if (!title && !content) {
+    return jsonResponse_({ success: false, message: "Note must have a title or content." });
+  }
+
+  var userEmail = cleanSheetText_(auth.rowData[auth.headerMap.Email], "").trim().toLowerCase();
+  var userName = cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], userEmail || "Collaborator");
+
+  var collabSheet = ss.getSheetByName("Note_Collaborators");
+  var ch = getHeaderMap_(collabSheet);
+  var cData = collabSheet.getDataRange().getValues();
+  var hasEditPermission = false;
+
+  for (var cr = 1; cr < cData.length; cr++) {
+    if (
+      String(cData[cr][ch.Note_ID] || "").trim() === noteId &&
+      String(cData[cr][ch.Owner_ID] || "").trim() === ownerId &&
+      cleanSheetText_(cData[cr][ch.Collaborator_Email], "").trim().toLowerCase() === userEmail
+    ) {
+      if (normalizeSharePermission_(cData[cr][ch.Permission]) === "edit") {
+        hasEditPermission = true;
+      }
+      break;
+    }
+  }
+
+  if (!hasEditPermission) {
+    return jsonResponse_({ success: false, message: "You do not have edit permission for this note." });
+  }
+
+  var liveMatch = findNoteByIdAndOwner_(ss, noteId, ownerId);
+  if (liveMatch && liveMatch.status === "Trashed") {
+    return jsonResponse_({ success: false, message: "This shared note is no longer available." });
+  }
+
+  var finalTitle = title || "Untitled Note";
+  var istNow = getISTNow_();
+  var nextColor = liveMatch && liveMatch.note ? liveMatch.note.Color : "white";
+
+  if (liveMatch) {
+    var nh = liveMatch.headerMap;
+    liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Title + 1).setNumberFormat("@").setValue(finalTitle);
+    liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Category + 1).setNumberFormat("@").setValue(category);
+    liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
+    liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+  }
+
+  var shareMatch = findShareRowByNote_(ss, noteId, ownerId);
+  var nextVer = 2;
+  if (shareMatch) {
+    var sSheet = shareMatch.sheet;
+    var sh = shareMatch.headerMap;
+    var sRowIdx = shareMatch.rowIndex;
+    var curVer = parseInt(shareMatch.rowData[sh.Version], 10);
+    nextVer = (isNaN(curVer) || curVer < 1 ? 1 : curVer) + 1;
+    if (!liveMatch) nextColor = normalizeColor_(shareMatch.rowData[sh.Note_Color]);
+    sSheet.getRange(sRowIdx, sh.Note_Title + 1).setNumberFormat("@").setValue(finalTitle);
+    sSheet.getRange(sRowIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(category);
+    sSheet.getRange(sRowIdx, sh.Note_Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
+    sSheet.getRange(sRowIdx, sh.Note_Updated_At + 1).setNumberFormat("@").setValue(istNow);
+    sSheet.getRange(sRowIdx, sh.Version + 1).setNumberFormat("@").setValue(String(nextVer));
+    sSheet.getRange(sRowIdx, sh.Last_Edited_By + 1).setNumberFormat("@").setValue(userName);
+    sSheet.getRange(sRowIdx, sh.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+  }
+
+  return jsonResponse_({
+    success: true,
+    message: "Saved successfully.",
+    data: {
+      noteId: noteId,
+      ownerId: ownerId,
+      permission: "edit",
+      note: {
+        Title: finalTitle,
+        Content: content,
+        Category: category,
+        Color: nextColor,
+        Updated_At: istNow
+      },
+      version: nextVer,
+      lastEditedBy: userName
+    }
+  });
+}
+
+function handleDeleteShare_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+
+  if (!validateSession_(ss, userId, sessionToken)) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!noteId) {
+    return jsonResponse_({ success: false, message: "Note ID is required." });
+  }
+
+  cleanupSharesForNote_(ss, noteId, userId);
+  return jsonResponse_({ success: true });
+}
+
+/* ============================================================================
+ * 8. JSON RESPONSE HELPER
  * ========================================================================== */
 
 function jsonResponse_(payload) {

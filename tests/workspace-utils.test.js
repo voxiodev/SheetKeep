@@ -13,6 +13,8 @@ const {
   mergePinOverrides,
   buildSharePayload,
   resolveAppBaseUrl,
+  buildPublicShareLink,
+  generateClientShareToken,
   buildGasGetOptions,
   buildGasPostOptions,
   buildGasFormPostOptions,
@@ -215,4 +217,35 @@ test("mergeNotesWithUnsynced keeps TEMP_ offline notes ahead of fetched server n
     merged.map((n) => n.Note_ID),
     ["TEMP_1", "NOTE_1"]
   );
+});
+
+test("buildPublicShareLink generates ?share=token URLs for GitHub Pages and root hosts", () => {
+  assert.equal(
+    buildPublicShareLink({ origin: "https://voxodev.github.io", pathname: "/SheetKeep/" }, "tok_123456"),
+    "https://voxodev.github.io/SheetKeep/?share=tok_123456"
+  );
+  assert.equal(
+    buildPublicShareLink({ origin: "https://voxodev.github.io", pathname: "/SheetKeep/index.html" }, "tok_123456"),
+    "https://voxodev.github.io/SheetKeep/?share=tok_123456"
+  );
+  assert.equal(
+    buildPublicShareLink({ origin: "https://voxodev.github.io", pathname: "/SheetKeep" }, "tok_123456"),
+    "https://voxodev.github.io/SheetKeep/?share=tok_123456"
+  );
+  assert.equal(
+    buildPublicShareLink({ origin: "http://localhost:3000", pathname: "/" }, "tok_123456"),
+    "http://localhost:3000/?share=tok_123456"
+  );
+  assert.equal(
+    buildPublicShareLink({ origin: "https://voxodev.github.io", pathname: "/SheetKeep/" }, ""),
+    ""
+  );
+});
+
+test("generateClientShareToken creates URL-safe unique tokens of sufficient length", () => {
+  const a = generateClientShareToken();
+  const b = generateClientShareToken();
+  assert.match(a, /^[A-Za-z0-9_-]{16,80}$/);
+  assert.match(b, /^[A-Za-z0-9_-]{16,80}$/);
+  assert.notEqual(a, b);
 });

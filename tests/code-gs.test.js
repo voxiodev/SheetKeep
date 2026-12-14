@@ -1,0 +1,324 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const crypto = require("node:crypto");
+
+function createGasSandbox() {
+  const sheets = new Map();
+
+  function makeSheet(name) {
+    let rows = []; // 0-indexed array of arrays
+
+    function ensureShape(rIdx, cIdx) {
+      while (rows.length <= rIdx) rows.push([]);
+      for (let r = 0; r < rows.length; r++) {
+        while (rows[r].length <= cIdx) rows[r].push("");
+      }
+    }
+
+    const sheetObj = {
+      getName: () => name,
+      getLastRow: () => rows.length,
+      getLastColumn: () => rows.reduce((max, r) => Math.max(max, r.length), 0),
+      setFrozenRows: () => {},
+      insertRowBefore: (row1) => {
+        rows.splice(row1 - 1, 0, []);
+      },
+      deleteRow: (row1) => {
+        rows.splice(row1 - 1, 1);
+      },
+      getDataRange: () => {
+        const lastR = Math.max(1, sheetObj.getLastRow());
+        const lastC = Math.max(1, sheetObj.getLastColumn());
+        return sheetObj.getRange(1, 1, lastR, lastC);
+      },
+      getRange: (row1, col1, numRows = 1, numCols = 1) => {
+        const rangeObj = {
+          setFontWeight: () => rangeObj,
+          setNumberFormat: () => rangeObj,
+          getValues: () => {
+            const out = [];
+            for (let r = 0; r < numRows; r++) {
+              const src = rows[row1 - 1 + r] || [];
+              const slice = [];
+              for (let c = 0; c < numCols; c++) {
+                slice.push(src[col1 - 1 + c] !== undefined ? src[col1 - 1 + c] : "");
+              }
+              out.push(slice);
+            }
+            return out;
+          },
+          setValues: (vals) => {
+            for (let r = 0; r < vals.length; r++) {
+              ensureShape(row1 - 1 + r, col1 - 1 + (vals[r].length - 1));
+              for (let c = 0; c < vals[r].length; c++) {
+                rows[row1 - 1 + r][col1 - 1 + c] = vals[r][c];
+              }
+            }
+            return rangeObj;
+          },
+          setValue: (val) => rangeObj.setValues([[val]])
+        };
+        return rangeObj;
+      }
+    };
+    return sheetObj;
+  }
+
+  const ss = {
+    getSheetByName: (name) => sheets.get(name) || null,
+    insertSheet: (name) => {
+      const s = makeSheet(name);
+      sheets.set(name, s);
+      return s;
+    }
+  };
+
+  const sandbox = {
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ss
+    },
+    LockService: {
+      getScriptLock: () => ({
+        waitLock: () => {},
+        releaseLock: () => {}
+      })
+    },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: "SHA-256" },
+      Charset: { UTF_8: "utf8" },
+      getUuid: () => crypto.randomUUID(),
+      computeDigest: (_alg, str) => Array.from(crypto.createHash("sha256").update(String(str)).digest()),
+      formatDate: () => "14-12-2026 07:30:00 PM"
+    },
+    ContentService: {
+      MimeType: { JSON: "application/json" },
+      createTextOutput: (txt) => ({
+        setMimeType: () => ({
+          getContent: () => txt
+        })
+      })
+    },
+    Date,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Math,
+    JSON,
+    parseInt,
+    isNaN,
+    decodeURIComponent
+  };
+
+  const code = fs.readFileSync(path.join(__dirname, "..", "Code.gs"), "utf8");
+  vm.runInNewContext(code, sandbox, { filename: "Code.gs" });
+
+  function callPost(payload) {
+    const out = sandbox.doPost({
+      parameter: {},
+      postData: { contents: JSON.stringify(payload) }
+    });
+    return JSON.parse(out.getContent());
+  }
+
+  function callGet(params) {
+    const out = sandbox.doGet({ parameter: params });
+    return JSON.parse(out.getContent());
+  }
+
+  return { callPost, callGet, ss };
+}
+
+test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?share= fetch, collaborator access, and delete cleanup", () => {
+  const gas = createGasSandbox();
+
+  // 1. Signup owner & second user
+  const ownerSignup = gas.callPost({
+    action: "signup",
+    fullName: "Alice Owner",
+    email: "alice@example.com",
+    password: "password123",
+    pin: "1234"
+  });
+  assert.equal(ownerSignup.success, true);
+  const owner = ownerSignup.data;
+
+  const bobSignup = gas.callPost({
+    action: "signup",
+    fullName: "Bob Collaborator",
+    email: "bob@example.com",
+    password: "password123",
+    pin: "5678"
+  });
+  assert.equal(bobSignup.success, true);
+  const bob = bobSignup.data;
+
+  // 2. Owner adds a note
+  const addRes = gas.callPost({
+    action: "add",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    title: "Launch Checklist",
+    category: "Work",
+    content: "Initial launch items",
+    color: "sky",
+    pinned: "true"
+  });
+  assert.equal(addRes.success, true);
+  const noteId = addRes.data.Note_ID;
+
+  // 3. Turn ON Public link access (view only) with client token
+  const updateViewRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    ownerName: owner.fullName,
+    ownerEmail: owner.email,
+    publicEnabled: "true",
+    publicPermission: "view",
+    publicToken: "client_share_token_1234567890"
+  });
+  assert.equal(updateViewRes.success, true);
+  assert.equal(updateViewRes.data.publicEnabled, true);
+  assert.equal(updateViewRes.data.publicPermission, "view");
+  assert.equal(updateViewRes.data.publicToken, "client_share_token_1234567890");
+  assert.equal(updateViewRes.data.ownerName, "Alice Owner");
+
+  // 4. Unauthenticated user opens ?share=<token>
+  const pubGet = gas.callGet({
+    action: "get_public_share",
+    token: "client_share_token_1234567890"
+  });
+  assert.equal(pubGet.success, true);
+  assert.equal(pubGet.data.ownerName, "Alice Owner");
+  assert.equal(pubGet.data.permission, "view");
+  assert.equal(pubGet.data.note.Title, "Launch Checklist");
+  assert.equal(pubGet.data.note.Content, "Initial launch items");
+
+  // 5. Reject unauthenticated edit while permission is view-only
+  const blockedEdit = gas.callPost({
+    action: "edit_public_share",
+    token: "client_share_token_1234567890",
+    title: "Hacked",
+    category: "Work",
+    content: "Should not save"
+  });
+  assert.equal(blockedEdit.success, false);
+  assert.match(blockedEdit.message, /view-only/i);
+
+  // 6. Switch public link to Editor and edit anonymously
+  const updateEditRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "true",
+    publicPermission: "edit"
+  });
+  assert.equal(updateEditRes.success, true);
+  assert.equal(updateEditRes.data.publicPermission, "edit");
+  assert.equal(updateEditRes.data.publicToken, "client_share_token_1234567890");
+
+  const pubEdit = gas.callPost({
+    action: "edit_public_share",
+    token: "client_share_token_1234567890",
+    title: "Launch Checklist v2",
+    category: "Work",
+    content: "Updated via public editor link",
+    editorName: "Guest Editor"
+  });
+  assert.equal(pubEdit.success, true);
+  assert.equal(pubEdit.data.note.Title, "Launch Checklist v2");
+  assert.equal(pubEdit.data.lastEditedBy, "Guest Editor");
+
+  // Verify owner fetch sees the public editor's update in Notes_Data!
+  const ownerNotes = gas.callGet({
+    action: "fetch",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken
+  });
+  assert.equal(ownerNotes.success, true);
+  assert.equal(ownerNotes.data[0].Title, "Launch Checklist v2");
+
+  // 7. Invite Bob as collaborator (editor) and list_shares for Bob
+  const addCollab = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "bob@example.com",
+    permission: "edit"
+  });
+  assert.equal(addCollab.success, true);
+  assert.equal(addCollab.data.collaborators.length, 1);
+
+  const bobShares = gas.callGet({
+    action: "list_shares",
+    userId: bob.userId,
+    sessionToken: bob.sessionToken
+  });
+  assert.equal(bobShares.success, true);
+  assert.equal(bobShares.data.sharedWithMe.length, 1);
+  assert.equal(bobShares.data.sharedWithMe[0].note.Title, "Launch Checklist v2");
+
+  // Bob edits via edit_collaborator_note
+  const bobEdit = gas.callPost({
+    action: "edit_collaborator_note",
+    userId: bob.userId,
+    sessionToken: bob.sessionToken,
+    ownerId: owner.userId,
+    noteId,
+    title: "Launch Checklist v3",
+    category: "Work",
+    content: "Updated by Bob"
+  });
+  assert.equal(bobEdit.success, true);
+  assert.equal(bobEdit.data.lastEditedBy, "Bob Collaborator");
+
+  // 8. Turning OFF public access disables ?share= lookup immediately
+  const disablePub = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "false"
+  });
+  assert.equal(disablePub.success, true);
+  assert.equal(disablePub.data.publicEnabled, false);
+
+  const disabledLookup = gas.callGet({
+    action: "get_public_share",
+    token: "client_share_token_1234567890"
+  });
+  assert.equal(disabledLookup.success, false);
+
+  // 9. Re-enable & rotate token, then trash hides share, permanent delete cleans up
+  const rotateRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "true",
+    rotateToken: "true"
+  });
+  assert.equal(rotateRes.success, true);
+  assert.notEqual(rotateRes.data.publicToken, "client_share_token_1234567890");
+  const newToken = rotateRes.data.publicToken;
+
+  gas.callPost({ action: "trash", userId: owner.userId, sessionToken: owner.sessionToken, noteId });
+  const trashedLookup = gas.callGet({ action: "get_public_share", token: newToken });
+  assert.equal(trashedLookup.success, false);
+
+  gas.callPost({ action: "delete", userId: owner.userId, sessionToken: owner.sessionToken, noteId });
+  const afterDelete = gas.callGet({
+    action: "list_shares",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken
+  });
+  assert.equal(afterDelete.data.owned.length, 0);
+});

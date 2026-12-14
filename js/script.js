@@ -225,7 +225,7 @@ function notify(type, title, message, durationMs) {
 // =========================================================================
 let session = null;
 let serverApiToken = "";
-let localApiAvailable = null; // null = unknown, true = Express server present, false = static host (e.g. GitHub Pages)
+let localSessionEndpointAvailable = null;
 let isAuthLoading = true;
 let notes = [];
 let sharedWithMe = [];
@@ -371,12 +371,8 @@ async function apiPost(params) {
 
   // Backwards-compatible fallback if deployed Apps Script hasn't been updated to parse e.postData.contents yet:
   // remember "form" for this session so every subsequent save executes in 1 fast round-trip instead of 2.
-  if (
-    data &&
-    data.success === false &&
-    typeof data.message === "string" &&
-    data.message.toLowerCase().includes("unsupported post action")
-  ) {
+  const errMsg = data && typeof data.message === "string" ? data.message.trim().toLowerCase() : "";
+  if (data && data.success === false && errMsg === "unsupported post action:") {
     gasPostMode = "form";
     const fallbackResult = await fetchJsonWithTimeout(
       SCRIPT_URL,
@@ -731,9 +727,18 @@ function clearLocalSession() {
   }
 }
 
+function isKnownStaticHost() {
+  try {
+    const h = String((window.location && window.location.hostname) || "").toLowerCase();
+    return h.endsWith(".github.io") || h === "github.io";
+  } catch (e) {
+    return false;
+  }
+}
+
 async function persistSessionCookie(authData) {
   if (!authData || !authData.userId || !authData.sessionToken) return "";
-  if (localApiAvailable === false) return "";
+  if (localSessionEndpointAvailable === false || isKnownStaticHost()) return "";
   if (typeof navigator !== "undefined" && navigator.onLine === false) return serverApiToken;
   try {
     const res = await fetchJsonWithTimeout(
@@ -756,11 +761,11 @@ async function persistSessionCookie(authData) {
       5000
     );
     if (res.isHtml || res.status === 404 || res.status === 405) {
-      localApiAvailable = false;
+      localSessionEndpointAvailable = false;
       return "";
     }
     if (res.ok && res.json && res.json.apiToken) {
-      localApiAvailable = true;
+      localSessionEndpointAvailable = true;
       serverApiToken = String(res.json.apiToken);
     }
     return serverApiToken;
@@ -769,61 +774,9 @@ async function persistSessionCookie(authData) {
   }
 }
 
-async function ensureServerApiToken() {
-  if (localApiAvailable === false) return "";
-  if (serverApiToken) return serverApiToken;
-  if (!session) return "";
-  return persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
-}
-
-async function shareApiFetch(url, options) {
-  if (localApiAvailable === false) {
-    return {
-      ok: false,
-      status: 404,
-      staticHost: true,
-      json: { success: false, message: "Shared links are not available on static hosting." }
-    };
-  }
-  const opts = Object.assign({}, options || {});
-  const headers = Object.assign(
-    { "X-Requested-With": "SheetKeep" },
-    opts.headers || {}
-  );
-  if (opts.body && !headers["Content-Type"]) {
-    headers["Content-Type"] = "application/json";
-  }
-  if (opts.requireAuth !== false && session) {
-    const token = await ensureServerApiToken();
-    if (localApiAvailable === false) {
-      return {
-        ok: false,
-        status: 404,
-        staticHost: true,
-        json: { success: false, message: "Shared links are not available on static hosting." }
-      };
-    }
-    if (token) headers.Authorization = "Bearer " + token;
-  } else if (serverApiToken && !headers.Authorization) {
-    headers.Authorization = "Bearer " + serverApiToken;
-  }
-  delete opts.requireAuth;
-  opts.headers = headers;
-  opts.credentials = "same-origin";
-  opts.cache = "no-store";
-  const resolvedUrl = resolveRelativeAppUrl(url);
-  const res = await fetchJsonWithTimeout(resolvedUrl, opts, 10000);
-  if (res.isHtml || res.status === 405) {
-    localApiAvailable = false;
-  } else if (res.ok) {
-    localApiAvailable = true;
-  }
-  return res;
-}
-
 async function clearSessionCookie() {
   serverApiToken = "";
-  if (localApiAvailable === false) return;
+  if (localSessionEndpointAvailable === false) return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   try {
     await fetch(resolveRelativeAppUrl("./api/session"), {
@@ -867,7 +820,7 @@ function showAuthScreenFallback() {
 }
 
 async function fetchServerCookieSession(timeoutMs) {
-  if (localApiAvailable === false) return null;
+  if (localSessionEndpointAvailable === false || isKnownStaticHost()) return null;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return null;
   }
@@ -883,16 +836,16 @@ async function fetchServerCookieSession(timeoutMs) {
     if (controller) fetchOpts.signal = controller.signal;
     const res = await fetch(resolveRelativeAppUrl("./api/session"), fetchOpts);
     if (res.status === 404 || res.status === 405) {
-      localApiAvailable = false;
+      localSessionEndpointAvailable = false;
       return null;
     }
     if (!res.ok) return null;
     const contentType = (res.headers && res.headers.get("content-type")) || "";
     if (!contentType.toLowerCase().includes("application/json")) {
-      localApiAvailable = false;
+      localSessionEndpointAvailable = false;
       return null;
     }
-    localApiAvailable = true;
+    localSessionEndpointAvailable = true;
     const json = await res.json();
     if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
       if (json.apiToken) serverApiToken = String(json.apiToken);
@@ -916,7 +869,6 @@ async function restoreSessionOnLoad() {
         : null;
       if (localAuth) {
         session = Object.assign({}, localAuth);
-        persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
       }
     } catch (e) {}
     openPublicShareScreen(shareToken);
@@ -2025,7 +1977,20 @@ function buildNoteSnapshot(note) {
 
 function buildPublicShareUrl(token) {
   if (!token) return "";
-  return getAppBaseUrl() + "?share=" + encodeURIComponent(token);
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPublicShareLink === "function") {
+    return window.SheetKeepUtils.buildPublicShareLink(window.location, token);
+  }
+  return window.location.origin + window.location.pathname + "?share=" + encodeURIComponent(token);
+}
+
+function generateShareTokenClient() {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.generateClientShareToken === "function") {
+    return window.SheetKeepUtils.generateClientShareToken();
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID().replace(/-/g, "") + Math.random().toString(36).slice(2, 10);
+  }
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 14) + Math.random().toString(36).slice(2, 14);
 }
 
 function loadAppliedShareVersions(userId) {
@@ -2044,81 +2009,85 @@ function saveAppliedShareVersions(userId, map) {
   safeStorage.set("sheetkeep_share_versions_" + userId, JSON.stringify(map || {}));
 }
 
-async function fetchOwnedShares() {
-  if (!session || navigator.onLine === false) return;
-  try {
-    const res = await shareApiFetch("/api/shares/owned", { method: "GET" });
-    if (res.ok && res.json && res.json.success && Array.isArray(res.json.data)) {
-      const nextMap = new Map();
-      const versions = loadAppliedShareVersions(session.userId);
-      let notesUpdated = false;
-      res.json.data.forEach((item) => {
-        if (!item || !item.noteId) return;
-        nextMap.set(item.noteId, item);
-        // Reconcile newer collaborator/public edits into owner's local note
-        const knownVer = Number(versions[item.noteId]) || 1;
-        if (item.lastEditedBy && Number(item.version) > knownVer && item.note) {
-          const idx = notes.findIndex((n) => n.Note_ID === item.noteId && n.Status === "Active");
-          if (idx !== -1) {
-            const target = notes[idx];
-            const changed =
-              target.Title !== item.note.Title ||
-              target.Content !== item.note.Content ||
-              target.Category !== item.note.Category;
-            if (changed) {
-              const updated = Object.assign({}, target, {
-                Title: item.note.Title,
-                Content: item.note.Content,
-                Category: item.note.Category,
-                Updated_At: item.note.Updated_At || formatIST(new Date())
-              });
-              notes[idx] = updated;
-              notesUpdated = true;
-              apiPost({
-                action: "edit",
-                userId: session.userId,
-                sessionToken: session.sessionToken,
-                noteId: updated.Note_ID,
-                title: updated.Title,
-                category: updated.Category,
-                content: updated.Content,
-                color: updated.Color || "white",
-                pinned: String(isNotePinned(updated))
-              }).catch(() => {});
-            }
-          }
-          versions[item.noteId] = Number(item.version);
+function applySharesPayload(data) {
+  if (!session || !data || typeof data !== "object") return;
+  const ownedList = Array.isArray(data.owned) ? data.owned : [];
+  const nextMap = new Map();
+  const versions = loadAppliedShareVersions(session.userId);
+  let notesUpdated = false;
+
+  ownedList.forEach((item) => {
+    if (!item || !item.noteId) return;
+    nextMap.set(item.noteId, item);
+    const knownVer = Number(versions[item.noteId]) || 1;
+    if (item.lastEditedBy && Number(item.version) > knownVer && item.note) {
+      const idx = notes.findIndex((n) => n.Note_ID === item.noteId && n.Status === "Active");
+      if (idx !== -1) {
+        const target = notes[idx];
+        const changed =
+          target.Title !== item.note.Title ||
+          target.Content !== item.note.Content ||
+          target.Category !== item.note.Category;
+        if (changed) {
+          const updated = Object.assign({}, target, {
+            Title: item.note.Title,
+            Content: item.note.Content,
+            Category: item.note.Category,
+            Updated_At: item.note.Updated_At || formatIST(new Date())
+          });
+          notes[idx] = updated;
+          notesUpdated = true;
         }
-      });
-      ownedSharesMap = nextMap;
-      if (notesUpdated) {
-        saveAppliedShareVersions(session.userId, versions);
-        saveCache();
       }
-      renderWorkspace();
+      versions[item.noteId] = Number(item.version);
     }
-  } catch (e) {
-    // Silent background check
+  });
+
+  ownedSharesMap = nextMap;
+  if (Array.isArray(data.sharedWithMe)) {
+    sharedWithMe = data.sharedWithMe;
   }
+  if (notesUpdated) {
+    saveAppliedShareVersions(session.userId, versions);
+    saveCache();
+  }
+  renderWorkspace();
 }
 
-async function fetchSharedWithMe() {
+let shareListInFlight = null;
+async function fetchAllSharesFromBackend() {
   if (!session || navigator.onLine === false) return;
-  try {
-    const res = await shareApiFetch("/api/shares/shared-with-me", { method: "GET" });
-    if (res.ok && res.json && res.json.success && Array.isArray(res.json.data)) {
-      sharedWithMe = res.json.data;
-      renderWorkspace();
+  if (shareListInFlight) return shareListInFlight;
+  shareListInFlight = (async () => {
+    try {
+      const res = await apiGet({
+        action: "list_shares",
+        userId: session.userId,
+        sessionToken: session.sessionToken
+      });
+      if (res && res.success && res.data) {
+        applySharesPayload(res.data);
+      }
+    } catch (e) {
+      // Silent background check
+    } finally {
+      shareListInFlight = null;
     }
-  } catch (e) {
-    // Silent background check
-  }
+  })();
+  return shareListInFlight;
+}
+
+function fetchOwnedShares() {
+  return fetchAllSharesFromBackend();
+}
+
+function fetchSharedWithMe() {
+  return fetchAllSharesFromBackend();
 }
 
 function refreshSharingState() {
   if (!session || navigator.onLine === false) return;
-  fetchOwnedShares();
-  fetchSharedWithMe();
+  fetchAllSharesFromBackend();
 }
 
 function renderShareModalState() {
@@ -2268,10 +2237,15 @@ async function openShareModal(note) {
 
   if (navigator.onLine === false) return;
   try {
-    const res = await shareApiFetch("/api/shares/note/" + encodeURIComponent(activeNote.Note_ID), { method: "GET" });
-    if (res.ok && res.json && res.json.success && res.json.data && shareModalNote && shareModalNote.Note_ID === activeNote.Note_ID) {
-      shareModalData = res.json.data;
-      ownedSharesMap.set(activeNote.Note_ID, res.json.data);
+    const res = await apiGet({
+      action: "get_note_share",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: activeNote.Note_ID
+    });
+    if (res && res.success && res.data && shareModalNote && shareModalNote.Note_ID === activeNote.Note_ID) {
+      shareModalData = res.data;
+      ownedSharesMap.set(activeNote.Note_ID, res.data);
       renderShareModalState();
     }
   } catch (e) {
@@ -2290,49 +2264,120 @@ function closeShareModal() {
   }
 }
 
+function setSharePublicButtonsDisabled(disabled) {
+  ["share-public-toggle", "share-perm-view", "share-perm-edit", "share-reset-link-btn"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = Boolean(disabled);
+  });
+}
+
 async function saveShareSettingsUpdate(patch, toastTitle, toastMessage) {
   if (!session || !shareModalNote) return;
+  const targetNoteId = shareModalNote.Note_ID;
+  const prevData = shareModalData
+    ? Object.assign({}, shareModalData)
+    : {
+        noteId: targetNoteId,
+        publicEnabled: false,
+        publicPermission: "view",
+        publicToken: "",
+        collaborators: []
+      };
+
+  const nextEnabled =
+    patch && patch.publicEnabled !== undefined ? Boolean(patch.publicEnabled) : Boolean(prevData.publicEnabled);
+  const nextPerm =
+    patch && patch.publicPermission ? (patch.publicPermission === "edit" ? "edit" : "view") : (prevData.publicPermission || "view");
+  const rotateToken = Boolean(patch && patch.rotateToken);
+  let nextToken = prevData.publicToken || "";
+  if (nextEnabled && (!nextToken || rotateToken)) {
+    nextToken = generateShareTokenClient();
+  }
+
+  // Optimistically show the generated link immediately while persisting in the background
+  const optimisticData = Object.assign({}, prevData, {
+    publicEnabled: nextEnabled,
+    publicPermission: nextPerm,
+    publicToken: nextToken
+  });
+  shareModalData = optimisticData;
+  renderShareModalState();
+  setSharePublicButtonsDisabled(true);
+
   try {
-    const res = await shareApiFetch("/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID), {
-      method: "POST",
-      body: JSON.stringify(Object.assign({ note: buildNoteSnapshot(shareModalNote) }, patch || {}))
+    const res = await apiPost({
+      action: "update_share",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetNoteId,
+      ownerName: session.fullName || "",
+      ownerEmail: session.email || "",
+      publicEnabled: String(nextEnabled),
+      publicPermission: nextPerm,
+      publicToken: nextToken,
+      rotateToken: String(rotateToken),
+      title: shareModalNote.Title || "Untitled Note",
+      category: shareModalNote.Category || "General",
+      content: shareModalNote.Content || "",
+      color: shareModalNote.Color || "white",
+      updatedAt: shareModalNote.Updated_At || formatIST(new Date())
     });
-    if (res.ok && res.json && res.json.success && res.json.data) {
-      shareModalData = res.json.data;
-      ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
-      renderShareModalState();
+    if (res && res.success && res.data) {
+      if (shareModalNote && shareModalNote.Note_ID === targetNoteId) {
+        shareModalData = res.data;
+        renderShareModalState();
+      }
+      ownedSharesMap.set(targetNoteId, res.data);
       renderWorkspace();
-      if (toastTitle) notify("success", toastTitle, toastMessage || "Sharing settings updated.", 2600);
+      if (toastTitle) notify("success", toastTitle, toastMessage || "Saved successfully.", 2600);
     } else {
-      notify("error", "Sharing Error", (res.json && res.json.message) || "Could not update sharing settings.");
+      if (shareModalNote && shareModalNote.Note_ID === targetNoteId) {
+        shareModalData = prevData;
+        renderShareModalState();
+      }
+      const errMsg = res && res.message ? String(res.message) : "";
+      const friendlyMsg = errMsg.toLowerCase().includes("unsupported post action")
+        ? "Could not save sharing settings. Please deploy the latest script version."
+        : errMsg || "Could not update sharing settings.";
+      notify("error", "Sharing Error", friendlyMsg);
     }
   } catch (e) {
+    if (shareModalNote && shareModalNote.Note_ID === targetNoteId) {
+      shareModalData = prevData;
+      renderShareModalState();
+    }
     notify("error", "Connection Error", "Unable to update sharing settings right now.");
+  } finally {
+    setSharePublicButtonsDisabled(false);
   }
 }
 
 async function updateCollaboratorPermission(email, permission) {
   if (!session || !shareModalNote) return;
   try {
-    const res = await shareApiFetch(
-      "/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID) + "/collaborators",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          email,
-          permission,
-          note: buildNoteSnapshot(shareModalNote)
-        })
-      }
-    );
-    if (res.ok && res.json && res.json.success && res.json.data) {
-      shareModalData = res.json.data;
-      ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
+    const res = await apiPost({
+      action: "add_collaborator",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: shareModalNote.Note_ID,
+      ownerName: session.fullName || "",
+      ownerEmail: session.email || "",
+      email: email,
+      permission: permission,
+      title: shareModalNote.Title || "Untitled Note",
+      category: shareModalNote.Category || "General",
+      content: shareModalNote.Content || "",
+      color: shareModalNote.Color || "white",
+      updatedAt: shareModalNote.Updated_At || formatIST(new Date())
+    });
+    if (res && res.success && res.data) {
+      shareModalData = res.data;
+      ownedSharesMap.set(shareModalNote.Note_ID, res.data);
       renderShareModalState();
       renderWorkspace();
       notify("success", "Permission Updated", email + " is now " + (permission === "edit" ? "an Editor." : "View only."), 2400);
     } else {
-      notify("error", "Update Failed", (res.json && res.json.message) || "Could not update permission.");
+      notify("error", "Update Failed", (res && res.message) || "Could not update permission.");
     }
   } catch (e) {
     notify("error", "Connection Error", "Unable to update permission right now.");
@@ -2342,21 +2387,21 @@ async function updateCollaboratorPermission(email, permission) {
 async function removeCollaboratorAccess(email) {
   if (!session || !shareModalNote) return;
   try {
-    const res = await shareApiFetch(
-      "/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID) + "/collaborators",
-      {
-        method: "DELETE",
-        body: JSON.stringify({ email })
-      }
-    );
-    if (res.ok && res.json && res.json.success && res.json.data) {
-      shareModalData = res.json.data;
-      ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
+    const res = await apiPost({
+      action: "remove_collaborator",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: shareModalNote.Note_ID,
+      email: email
+    });
+    if (res && res.success && res.data) {
+      shareModalData = res.data;
+      ownedSharesMap.set(shareModalNote.Note_ID, res.data);
       renderShareModalState();
       renderWorkspace();
       notify("info", "Access Removed", "Removed " + email + " from this note.", 2400);
     } else {
-      notify("error", "Remove Failed", (res.json && res.json.message) || "Could not remove collaborator.");
+      notify("error", "Remove Failed", (res && res.message) || "Could not remove collaborator.");
     }
   } catch (e) {
     notify("error", "Connection Error", "Unable to remove collaborator right now.");
@@ -2393,19 +2438,19 @@ async function openPublicShareScreen(token) {
   setAuthLoading(false);
 
   try {
-    const res = await shareApiFetch("/api/shares/public/" + encodeURIComponent(publicShareToken), {
-      method: "GET",
-      requireAuth: false
+    const res = await apiGet({
+      action: "get_public_share",
+      token: publicShareToken
     });
     if (loadingBox) loadingBox.classList.add("hidden");
-    if (!res.ok || !res.json || !res.json.success || !res.json.data) {
+    if (!res || !res.success || !res.data) {
       const desc = document.getElementById("shared-error-desc");
-      if (desc) desc.textContent = (res.json && res.json.message) || "This shared link is no longer active or could not be found.";
+      if (desc) desc.textContent = (res && res.message) || "This shared link is no longer active or could not be found.";
       if (errorBox) errorBox.classList.remove("hidden");
       return;
     }
 
-    publicShareData = res.json.data;
+    publicShareData = res.data;
     renderPublicSharedNote();
   } catch (e) {
     if (loadingBox) loadingBox.classList.add("hidden");
@@ -2560,7 +2605,6 @@ async function deleteForever(noteId) {
   notes = notes.filter((n) => n.Note_ID !== noteId);
   if (ownedSharesMap.has(noteId)) {
     ownedSharesMap.delete(noteId);
-    shareApiFetch("/api/shares/note/" + encodeURIComponent(noteId), { method: "DELETE" }).catch(() => {});
   }
   saveCache(); renderWorkspace();
   notify("info", "Deleted Permanently", "Note deleted permanently.");
@@ -2587,7 +2631,6 @@ async function emptyRecycleBin() {
   ids.forEach((id) => {
     if (ownedSharesMap.has(id)) {
       ownedSharesMap.delete(id);
-      shareApiFetch("/api/shares/note/" + encodeURIComponent(id), { method: "DELETE" }).catch(() => {});
     }
   });
   notes = notes.filter((n) => n.Status !== "Trashed");
@@ -3292,26 +3335,30 @@ if (shareCollabForm) {
     }
     if (btn) { btn.disabled = true; btn.textContent = "Inviting..."; }
     try {
-      const res = await shareApiFetch(
-        "/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID) + "/collaborators",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            email,
-            permission,
-            note: buildNoteSnapshot(shareModalNote)
-          })
-        }
-      );
-      if (res.ok && res.json && res.json.success && res.json.data) {
-        shareModalData = res.json.data;
-        ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
+      const res = await apiPost({
+        action: "add_collaborator",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        noteId: shareModalNote.Note_ID,
+        ownerName: session.fullName || "",
+        ownerEmail: session.email || "",
+        email: email,
+        permission: permission,
+        title: shareModalNote.Title || "Untitled Note",
+        category: shareModalNote.Category || "General",
+        content: shareModalNote.Content || "",
+        color: shareModalNote.Color || "white",
+        updatedAt: shareModalNote.Updated_At || formatIST(new Date())
+      });
+      if (res && res.success && res.data) {
+        shareModalData = res.data;
+        ownedSharesMap.set(shareModalNote.Note_ID, res.data);
         if (emailInp) emailInp.value = "";
         renderShareModalState();
         renderWorkspace();
         notify("success", "Collaborator Added", email + " can now " + (permission === "edit" ? "edit this note." : "view this note."), 2800);
       } else {
-        notify("error", "Invite Failed", (res.json && res.json.message) || "Could not add collaborator.");
+        notify("error", "Invite Failed", (res && res.message) || "Could not add collaborator.");
       }
     } catch (err) {
       notify("error", "Connection Error", "Unable to invite collaborator right now.");
@@ -3351,23 +3398,21 @@ if (sharedEditForm) {
     const btn = document.getElementById("shared-edit-save-btn");
     if (btn) { btn.disabled = true; btn.textContent = "Saving..."; }
     try {
-      const res = await shareApiFetch("/api/shares/public/" + encodeURIComponent(publicShareToken), {
-        method: "PUT",
-        requireAuth: false,
-        body: JSON.stringify({
-          title: title || "Untitled Note",
-          category,
-          content,
-          updatedAt: formatIST(new Date()),
-          editorName: (session && session.fullName) || "Shared link editor"
-        })
+      const res = await apiPost({
+        action: "edit_public_share",
+        token: publicShareToken,
+        title: title || "Untitled Note",
+        category,
+        content,
+        updatedAt: formatIST(new Date()),
+        editorName: (session && session.fullName) || "Shared link editor"
       });
-      if (res.ok && res.json && res.json.success && res.json.data) {
-        publicShareData = res.json.data;
+      if (res && res.success && res.data) {
+        publicShareData = res.data;
         renderPublicSharedNote();
         notify("success", "Note Saved", "Saved successfully.");
       } else {
-        notify("error", "Unable to Save", (res.json && res.json.message) || "You do not have edit permission for this note.");
+        notify("error", "Unable to Save", (res && res.message) || "You do not have edit permission for this note.");
       }
     } catch (err) {
       notify("error", "Connection Error", "Unable to save changes right now.");
@@ -3419,29 +3464,28 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
     const saveBtn = document.getElementById("edit-save-btn");
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving..."; }
     try {
-      const res = await shareApiFetch(
-        "/api/shares/collaborator/" + encodeURIComponent(sharedOwnerId) + "/" + encodeURIComponent(noteId),
-        {
-          method: "PUT",
-          body: JSON.stringify({
-            title: title || "Untitled Note",
-            category,
-            content,
-            updatedAt: istNow
-          })
-        }
-      );
-      if (res.ok && res.json && res.json.success && res.json.data) {
+      const res = await apiPost({
+        action: "edit_collaborator_note",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        ownerId: sharedOwnerId,
+        noteId: noteId,
+        title: title || "Untitled Note",
+        category,
+        content,
+        updatedAt: istNow
+      });
+      if (res && res.success && res.data) {
         sharedWithMe = sharedWithMe.map((item) =>
           item.ownerId === sharedOwnerId && item.noteId === noteId
-            ? Object.assign({}, item, { note: res.json.data.note, version: res.json.data.version, lastEditedBy: res.json.data.lastEditedBy })
+            ? Object.assign({}, item, { note: res.data.note, version: res.data.version, lastEditedBy: res.data.lastEditedBy })
             : item
         );
         closeEditModal();
         renderWorkspace();
         notify("success", "Note Saved", "Saved successfully.");
       } else {
-        notify("error", "Update Failed", (res.json && res.json.message) || "Could not update shared note.");
+        notify("error", "Update Failed", (res && res.message) || "Could not update shared note.");
       }
     } catch (err) {
       notify("error", "Update Failed", "Unable to save changes right now.");
@@ -3482,22 +3526,6 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
     return;
   }
   noteId = resolvedId;
-
-  // Keep shared snapshot updated if this note is shared
-  if (ownedSharesMap.has(noteId)) {
-    shareApiFetch("/api/shares/note/" + encodeURIComponent(noteId), {
-      method: "POST",
-      body: JSON.stringify({
-        note: {
-          Title: editSnapshot.Title,
-          Category: editSnapshot.Category,
-          Content: editSnapshot.Content,
-          Color: editSnapshot.Color,
-          Updated_At: istNow
-        }
-      })
-    }).catch(() => {});
-  }
 
   if (navigator.onLine === false) return;
   try {
