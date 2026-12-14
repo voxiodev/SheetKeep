@@ -224,9 +224,12 @@ function notify(type, title, message, durationMs) {
 // STATE & API HELPERS (Persistent localStorage + HttpOnly cookie session)
 // =========================================================================
 let session = null;
+let serverApiToken = "";
 let isAuthLoading = true;
 let notes = [];
-let activeTab = "notes"; // 'notes' | 'trash' | 'profile'
+let sharedWithMe = [];
+let ownedSharesMap = new Map();
+let activeTab = "notes"; // 'notes' | 'shared' | 'trash' | 'profile'
 let selectedCategory = "All";
 let selectedColor = "white";
 let selectedPinned = false;
@@ -234,35 +237,60 @@ let editColor = "white";
 let editPinned = false;
 let sortableInstance = null;
 let reorderTimer = null;
-let syncMessage = "Ready";
 let isEditingProfile = false;
 let isComposerExpanded = false;
 let currentTheme = "dark";
+let shareModalNote = null;
+let shareModalData = null;
+let shareCopyResetTimer = null;
+let publicShareToken = "";
+let publicShareData = null;
+
+async function fetchJsonWithTimeout(url, options, timeoutMs) {
+  const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 15000;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), ms) : null;
+  try {
+    const fetchOpts = Object.assign({}, options || {});
+    if (controller) fetchOpts.signal = controller.signal;
+    const res = await fetch(url, fetchOpts);
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch (parseErr) {
+      json = { success: false, message: "Unexpected response from server." };
+    }
+    return { ok: res.ok, status: res.status, json };
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
+  }
+}
 
 async function apiGet(params) {
   const url = new URL(SCRIPT_URL);
   Object.keys(params).forEach((k) => url.searchParams.set(k, params[k]));
-  const res = await fetch(url.toString(), { method: "GET", redirect: "follow" });
-  return res.json();
+  const result = await fetchJsonWithTimeout(url.toString(), { method: "GET", redirect: "follow" }, 15000);
+  return result.json || { success: false };
 }
 
 async function apiPost(params) {
   const body = new URLSearchParams(params);
-  const res = await fetch(SCRIPT_URL, {
-    method: "POST",
-    redirect: "follow",
-    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-    body: body.toString()
-  });
-  return res.json();
+  const result = await fetchJsonWithTimeout(
+    SCRIPT_URL,
+    {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: body.toString()
+    },
+    15000
+  );
+  return result.json || { success: false };
 }
 
-function setSyncStatus(msg) {
-  syncMessage = msg;
-  const s1 = document.getElementById("sidebar-sync-status");
-  const s2 = document.getElementById("profile-sync-status");
-  if (s1) s1.textContent = msg;
-  if (s2) s2.textContent = msg;
+function setSyncStatus() {
+  // Silent background syncing — no status widget shown in UI
 }
 
 function getInitials(name) {
@@ -490,10 +518,10 @@ function switchAuthTab(tab) {
 
   if (tab === "login") {
     titleEl.textContent = "Sign back in";
-    subEl.innerHTML = '<span class="hidden sm:inline">Access your synced Google Sheets workspace</span><span class="sm:hidden">Access your notes</span>';
+    subEl.innerHTML = '<span class="hidden sm:inline">Access your personal notes workspace</span><span class="sm:hidden">Access your notes</span>';
   } else if (tab === "signup") {
     titleEl.textContent = "Create account";
-    subEl.textContent = "Set up your private synced notes account";
+    subEl.textContent = "Create your personal notes workspace";
   } else {
     titleEl.textContent = "Reset password";
     subEl.textContent = "Verify your 4-digit Security PIN to set a new password";
@@ -604,30 +632,67 @@ function clearLocalSession() {
 }
 
 async function persistSessionCookie(authData) {
-  if (!authData || !authData.userId || !authData.sessionToken) return;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (!authData || !authData.userId || !authData.sessionToken) return "";
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return serverApiToken;
   try {
-    await fetch("/api/session", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Requested-With": "SheetKeep"
+    const res = await fetchJsonWithTimeout(
+      "/api/session",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "SheetKeep"
+        },
+        body: JSON.stringify({
+          userId: authData.userId,
+          fullName: authData.fullName,
+          email: authData.email,
+          sessionToken: authData.sessionToken,
+          theme: authData.theme || currentTheme
+        })
       },
-      body: JSON.stringify({
-        userId: authData.userId,
-        fullName: authData.fullName,
-        email: authData.email,
-        sessionToken: authData.sessionToken,
-        theme: authData.theme || currentTheme
-      })
-    });
+      5000
+    );
+    if (res.ok && res.json && res.json.apiToken) {
+      serverApiToken = String(res.json.apiToken);
+    }
+    return serverApiToken;
   } catch (e) {
-    // Non-fatal on static-only hosting or offline launch
+    return serverApiToken;
   }
 }
 
+async function ensureServerApiToken() {
+  if (serverApiToken) return serverApiToken;
+  if (!session) return "";
+  return persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+}
+
+async function shareApiFetch(url, options) {
+  const opts = Object.assign({}, options || {});
+  const headers = Object.assign(
+    { "X-Requested-With": "SheetKeep" },
+    opts.headers || {}
+  );
+  if (opts.body && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (opts.requireAuth !== false && session) {
+    const token = await ensureServerApiToken();
+    if (token) headers.Authorization = "Bearer " + token;
+  } else if (serverApiToken && !headers.Authorization) {
+    headers.Authorization = "Bearer " + serverApiToken;
+  }
+  delete opts.requireAuth;
+  opts.headers = headers;
+  opts.credentials = "same-origin";
+  opts.cache = "no-store";
+  return fetchJsonWithTimeout(url, opts, 10000);
+}
+
 async function clearSessionCookie() {
+  serverApiToken = "";
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   try {
     await fetch("/api/session", {
@@ -640,13 +705,26 @@ async function clearSessionCookie() {
   }
 }
 
+function getPublicShareTokenFromLocation() {
+  try {
+    const params = new URLSearchParams(window.location.search || "");
+    const fromQuery = String(params.get("share") || "").trim();
+    if (fromQuery) return fromQuery;
+    const match = String(window.location.pathname || "").match(/^\/share\/([A-Za-z0-9_-]{12,128})\/?$/);
+    if (match && match[1]) return match[1];
+  } catch (e) {}
+  return "";
+}
+
 function showAuthScreenFallback() {
   const pill = document.getElementById("header-loggedout-pill");
   const authScreen = document.getElementById("auth-screen");
   const appScreen = document.getElementById("app-screen");
+  const sharedScreen = document.getElementById("shared-note-screen");
   const mobNav = document.getElementById("mobile-bottom-nav");
   const signedInActions = document.getElementById("header-signedin-actions");
   const searchWrap = document.getElementById("header-search-wrap");
+  if (sharedScreen) sharedScreen.classList.add("hidden");
   if (appScreen) appScreen.classList.add("hidden");
   if (mobNav) mobNav.classList.add("hidden");
   if (signedInActions) signedInActions.classList.add("hidden");
@@ -677,6 +755,7 @@ async function fetchServerCookieSession(timeoutMs) {
     if (!contentType.toLowerCase().includes("application/json")) return null;
     const json = await res.json();
     if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
+      if (json.apiToken) serverApiToken = String(json.apiToken);
       return json.data;
     }
     return null;
@@ -688,6 +767,22 @@ async function fetchServerCookieSession(timeoutMs) {
 }
 
 async function restoreSessionOnLoad() {
+  const shareToken = getPublicShareTokenFromLocation();
+  if (shareToken) {
+    // Check locally if user is already signed in so Back button label is contextual
+    try {
+      const localAuth = window.SheetKeepAuth && window.SheetKeepAuth.readPersistedSession
+        ? window.SheetKeepAuth.readPersistedSession(safeStorage)
+        : null;
+      if (localAuth) {
+        session = Object.assign({}, localAuth);
+        persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+      }
+    } catch (e) {}
+    openPublicShareScreen(shareToken);
+    return;
+  }
+
   setAuthLoading(true);
   const hardTimeoutId = setTimeout(() => {
     if (isAuthLoading && !session) {
@@ -707,7 +802,7 @@ async function restoreSessionOnLoad() {
 
     if (result && result.authenticated && result.session) {
       const savedTab = safeStorage.get("sheetkeep_active_tab");
-      const validTab = savedTab === "trash" || savedTab === "profile" ? savedTab : "notes";
+      const validTab = savedTab === "trash" || savedTab === "profile" || savedTab === "shared" ? savedTab : "notes";
       enterWorkspace(result.session, 0, {
         skipPersist: false,
         initialTab: validTab
@@ -715,10 +810,9 @@ async function restoreSessionOnLoad() {
       return;
     }
 
-    // Only show login screen after auth restoration completes with no saved session
     showAuthScreenFallback();
   } catch (err) {
-    clearLocalSession();
+    // Never clear persisted local session on transient UI/runtime errors
     showAuthScreenFallback();
   } finally {
     clearTimeout(hardTimeoutId);
@@ -730,24 +824,28 @@ function setWorkspaceTab(tab) {
   activeTab = tab;
   if (session) safeStorage.set("sheetkeep_active_tab", tab);
   const isNotes = tab === "notes";
+  const isShared = tab === "shared";
   const isTrash = tab === "trash";
   const isProfile = tab === "profile";
 
-  document.getElementById("notes-workspace-view").classList.toggle("hidden", isProfile);
-  document.getElementById("profile-view").classList.toggle("hidden", !isProfile);
+  const notesView = document.getElementById("notes-workspace-view");
+  const profileView = document.getElementById("profile-view");
+  if (notesView) notesView.classList.toggle("hidden", isProfile);
+  if (profileView) profileView.classList.toggle("hidden", !isProfile);
 
-  // Swap contextual search placeholder & primary header CTA (Empty Bin on Recycle Bin, + New Note otherwise)
   const searchPlaceholder = isTrash
     ? "Search deleted notes..."
-    : isProfile
-      ? "Search profile & settings..."
-      : "Search notes, titles, or categories...";
+    : isShared
+      ? "Search shared notes..."
+      : isProfile
+        ? "Search profile & settings..."
+        : "Search notes, titles, or categories...";
   const deskSearch = document.getElementById("search-input");
   const mobSearch = document.getElementById("mobile-search-input");
   if (deskSearch) deskSearch.placeholder = searchPlaceholder;
   if (mobSearch) mobSearch.placeholder = searchPlaceholder;
 
-  if (isTrash || isProfile) {
+  if (!isNotes) {
     setComposerExpanded(false);
   }
 
@@ -763,21 +861,37 @@ function setWorkspaceTab(tab) {
 
   const deskActive = "bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-md shadow-indigo-500/20";
   const deskIdle = "text-slate-300 hover:bg-white/[0.05] hover:text-white";
-  document.getElementById("desk-nav-notes").className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isNotes ? deskActive : deskIdle);
-  document.getElementById("desk-nav-trash").className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isTrash ? deskActive : deskIdle);
-  document.getElementById("desk-nav-profile").className = "w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isProfile ? deskActive : deskIdle);
+  const deskNotes = document.getElementById("desk-nav-notes");
+  const deskShared = document.getElementById("desk-nav-shared");
+  const deskTrash = document.getElementById("desk-nav-trash");
+  const deskProfile = document.getElementById("desk-nav-profile");
+  if (deskNotes) deskNotes.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isNotes ? deskActive : deskIdle);
+  if (deskShared) deskShared.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isShared ? deskActive : deskIdle);
+  if (deskTrash) deskTrash.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isTrash ? deskActive : deskIdle);
+  if (deskProfile) deskProfile.className = "w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isProfile ? deskActive : deskIdle);
 
-  document.getElementById("mob-nav-notes").className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isNotes ? "text-indigo-400" : "text-slate-400");
-  document.getElementById("mob-nav-trash").className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isTrash ? "text-indigo-400" : "text-slate-400");
-  document.getElementById("mob-nav-profile").className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isProfile ? "text-indigo-400" : "text-slate-400");
+  const mobNotes = document.getElementById("mob-nav-notes");
+  const mobShared = document.getElementById("mob-nav-shared");
+  const mobTrash = document.getElementById("mob-nav-trash");
+  const mobProfile = document.getElementById("mob-nav-profile");
+  if (mobNotes) mobNotes.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isNotes ? "text-indigo-400" : "text-slate-400");
+  if (mobShared) mobShared.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isShared ? "text-indigo-400" : "text-slate-400");
+  if (mobTrash) mobTrash.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isTrash ? "text-indigo-400" : "text-slate-400");
+  if (mobProfile) mobProfile.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isProfile ? "text-indigo-400" : "text-slate-400");
 
   renderWorkspace();
+  if (isShared && navigator.onLine !== false) {
+    fetchSharedWithMe();
+  }
 }
 
 function enterWorkspace(authData, purgedCount, options) {
   const opts = options || {};
   session = Object.assign({}, authData);
-  const startTab = opts.initialTab === "trash" || opts.initialTab === "profile" ? opts.initialTab : "notes";
+  const startTab =
+    opts.initialTab === "trash" || opts.initialTab === "profile" || opts.initialTab === "shared"
+      ? opts.initialTab
+      : "notes";
   activeTab = startTab;
   selectedCategory = "All";
   syncSearchInputs("");
@@ -787,18 +901,29 @@ function enterWorkspace(authData, purgedCount, options) {
   }
   const sessionToPersist = Object.assign({}, session, { theme: currentTheme });
   persistLocalSession(sessionToPersist);
-  if (!opts.skipPersist) {
-    persistSessionCookie(sessionToPersist);
-  }
+  const cookiePromise = !opts.skipPersist
+    ? persistSessionCookie(sessionToPersist)
+    : ensureServerApiToken();
 
-  document.getElementById("brand-badge-loggedout").classList.add("hidden");
-  document.getElementById("brand-badge-signedin").classList.remove("hidden");
-  document.getElementById("header-loggedout-pill").classList.add("hidden");
-  document.getElementById("header-search-wrap").classList.add("lg:flex");
-  document.getElementById("header-signedin-actions").classList.remove("hidden");
-  document.getElementById("auth-screen").classList.add("hidden");
-  document.getElementById("app-screen").classList.remove("hidden");
-  document.getElementById("mobile-bottom-nav").classList.remove("hidden");
+  const badgeOut = document.getElementById("brand-badge-loggedout");
+  const badgeIn = document.getElementById("brand-badge-signedin");
+  const pillOut = document.getElementById("header-loggedout-pill");
+  const searchWrap = document.getElementById("header-search-wrap");
+  const signedInActions = document.getElementById("header-signedin-actions");
+  const authScreen = document.getElementById("auth-screen");
+  const sharedScreen = document.getElementById("shared-note-screen");
+  const appScreen = document.getElementById("app-screen");
+  const mobNav = document.getElementById("mobile-bottom-nav");
+
+  if (badgeOut) badgeOut.classList.add("hidden");
+  if (badgeIn) badgeIn.classList.remove("hidden");
+  if (pillOut) pillOut.classList.add("hidden");
+  if (searchWrap) searchWrap.classList.add("lg:flex");
+  if (signedInActions) signedInActions.classList.remove("hidden");
+  if (authScreen) authScreen.classList.add("hidden");
+  if (sharedScreen) sharedScreen.classList.add("hidden");
+  if (appScreen) appScreen.classList.remove("hidden");
+  if (mobNav) mobNav.classList.remove("hidden");
   setAuthLoading(false);
   if (pwaController) pwaController.syncVisibility(true);
 
@@ -807,24 +932,19 @@ function enterWorkspace(authData, purgedCount, options) {
 
   notes = loadCache();
   setWorkspaceTab(startTab);
-  setSyncStatus(
-    navigator.onLine === false
-      ? "Offline — showing cached notes"
-      : notes.length > 0
-        ? "Loaded from cache · Syncing..."
-        : "Syncing with Google Sheets..."
-  );
 
   if (purgedCount && purgedCount > 0) {
-    notify("info", "Recycle Bin Cleaned", "Auto-cleaned " + purgedCount + " note(s) older than 30 days from Recycle Bin.");
+    notify("info", "Recycle Bin Cleaned", "Removed " + purgedCount + " expired note(s) from Recycle Bin.");
   }
   if (navigator.onLine !== false) {
-    syncFromSheets(notes.length > 0, false);
+    Promise.resolve(cookiePromise).finally(() => {
+      syncFromSheets(true, false);
+      refreshSharingState();
+    });
   }
 }
 
 async function logoutUser(options) {
-  // Accept either boolean silentToast or { explicit, silentToast }
   const opts =
     typeof options === "boolean"
       ? { explicit: true, silentToast: options }
@@ -835,10 +955,12 @@ async function logoutUser(options) {
   if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
   const prevSession = session;
   session = null;
+  serverApiToken = "";
   notes = [];
+  sharedWithMe = [];
+  ownedSharesMap = new Map();
   safeStorage.remove("sheetkeep_active_tab");
 
-  // Only clear persistent localStorage & server session cookie on explicit Logout
   if (opts.explicit !== false) {
     clearLocalSession();
     clearSessionCookie();
@@ -847,31 +969,45 @@ async function logoutUser(options) {
     apiPost({ action: "logout", userId: prevSession.userId, sessionToken: prevSession.sessionToken }).catch(() => {});
   }
   closeEditModal();
+  closeShareModal();
   closeEmptyBinModal();
   closeChangePassModal();
   setProfileEditMode(false);
 
-  document.getElementById("brand-badge-loggedout").classList.remove("hidden");
-  document.getElementById("brand-badge-signedin").classList.add("hidden");
-  document.getElementById("header-loggedout-pill").classList.remove("hidden");
-  document.getElementById("header-search-wrap").classList.remove("lg:flex");
-  document.getElementById("header-signedin-actions").classList.add("hidden");
-  document.getElementById("header-empty-bin-btn").classList.remove("sm:inline-flex");
+  const badgeOut = document.getElementById("brand-badge-loggedout");
+  const badgeIn = document.getElementById("brand-badge-signedin");
+  const pillOut = document.getElementById("header-loggedout-pill");
+  const searchWrap = document.getElementById("header-search-wrap");
+  const signedInActions = document.getElementById("header-signedin-actions");
+  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   const headerNewBtn = document.getElementById("header-new-note-btn");
+  const mobileSearchBar = document.getElementById("mobile-search-bar");
+  const appScreen = document.getElementById("app-screen");
+  const sharedScreen = document.getElementById("shared-note-screen");
+  const mobNav = document.getElementById("mobile-bottom-nav");
+  const authScreen = document.getElementById("auth-screen");
+
+  if (badgeOut) badgeOut.classList.remove("hidden");
+  if (badgeIn) badgeIn.classList.add("hidden");
+  if (pillOut) pillOut.classList.remove("hidden");
+  if (searchWrap) searchWrap.classList.remove("lg:flex");
+  if (signedInActions) signedInActions.classList.add("hidden");
+  if (headerEmptyBtn) headerEmptyBtn.classList.remove("sm:inline-flex");
   if (headerNewBtn) {
     headerNewBtn.classList.remove("hidden");
     headerNewBtn.classList.add("inline-flex");
   }
   setComposerExpanded(false);
-  document.getElementById("mobile-search-bar").classList.add("hidden");
-  document.getElementById("app-screen").classList.add("hidden");
-  document.getElementById("mobile-bottom-nav").classList.add("hidden");
-  document.getElementById("auth-screen").classList.remove("hidden");
+  if (mobileSearchBar) mobileSearchBar.classList.add("hidden");
+  if (appScreen) appScreen.classList.add("hidden");
+  if (sharedScreen) sharedScreen.classList.add("hidden");
+  if (mobNav) mobNav.classList.add("hidden");
+  if (authScreen) authScreen.classList.remove("hidden");
   setAuthLoading(false);
   if (pwaController) pwaController.syncVisibility(false);
   switchAuthTab("login");
   if (!opts.silentToast) {
-    notify("info", "Signed Out", "Session ended safely.");
+    notify("info", "Signed Out", "You have been signed out.");
   }
 }
 
@@ -901,27 +1037,22 @@ async function syncFromSheets(silent, notifyOnSuccess) {
           persistSessionCookie(updatedSession);
         }
       }
-      const nowStr = formatIST(new Date());
-      setSyncStatus("Synced " + nowStr + " IST");
       renderWorkspace();
       if (res.purgedCount && res.purgedCount > 0) {
-        notify("info", "Recycle Bin Cleaned", "Recycle Bin cleaned: " + res.purgedCount + " expired note(s) permanently removed.");
+        notify("info", "Recycle Bin Cleaned", "Removed " + res.purgedCount + " expired note(s).");
       } else if (notifyOnSuccess) {
-        notify("success", "Workspace Synced", "Notes synced at " + nowStr + " IST.");
+        notify("success", "Notes Updated", "Your workspace is up to date.");
       }
     } else if (res && res.success === false && String(res.message || "").toLowerCase().includes("unauthorized")) {
-      // Keep the user's local session active until they explicitly click Sign Out
-      setSyncStatus("Sync paused — sign out & sign in to refresh cloud token");
       if (!silent) {
-        notify("info", "Cloud Sync Paused", "Your cloud token changed on another device. Cached notes remain available until you sign out.");
+        notify("info", "Session Refresh Needed", "Please sign out and sign back in to refresh your account.");
       }
-    } else {
-      setSyncStatus((res && res.message) || "Offline — showing cached notes");
-      if (!silent) notify("error", "Sync Unavailable", (res && res.message) || "Could not sync notes.");
+    } else if (!silent) {
+      notify("error", "Unable to Refresh", "Could not refresh notes right now. Please try again.");
     }
+    refreshSharingState();
   } catch (e) {
-    setSyncStatus("Offline — showing cached notes");
-    if (!silent) notify("error", "Sync Unavailable", "Offline — showing cached notes.");
+    if (!silent) notify("error", "Unable to Refresh", "Could not refresh notes right now. Please try again.");
   } finally {
     if (spinA) spinA.classList.remove("animate-spin");
     if (spinB) spinB.classList.remove("animate-spin");
@@ -984,13 +1115,25 @@ function renderWorkspace() {
   const categories = ["All"].concat(Array.from(catSet).sort());
   if (!categories.includes(selectedCategory)) selectedCategory = "All";
 
-  document.getElementById("desk-active-count").textContent = String(activeList.length);
-  document.getElementById("desk-trash-count").textContent = String(trashedList.length);
-  document.getElementById("mob-active-count").textContent = String(activeList.length);
-  document.getElementById("mob-trash-count").textContent = String(trashedList.length);
-  document.getElementById("profile-active-count").textContent = String(activeList.length);
-  document.getElementById("profile-trash-count").textContent = String(trashedList.length);
-  document.getElementById("profile-cat-count").textContent = String(catSet.size);
+  const deskActiveEl = document.getElementById("desk-active-count");
+  const deskSharedEl = document.getElementById("desk-shared-count");
+  const deskTrashEl = document.getElementById("desk-trash-count");
+  const mobActiveEl = document.getElementById("mob-active-count");
+  const mobSharedEl = document.getElementById("mob-shared-count");
+  const mobTrashEl = document.getElementById("mob-trash-count");
+  const profActiveEl = document.getElementById("profile-active-count");
+  const profTrashEl = document.getElementById("profile-trash-count");
+  const profCatEl = document.getElementById("profile-cat-count");
+
+  if (deskActiveEl) deskActiveEl.textContent = String(activeList.length);
+  if (deskSharedEl) deskSharedEl.textContent = String(sharedWithMe.length);
+  if (deskTrashEl) deskTrashEl.textContent = String(trashedList.length);
+  if (mobActiveEl) mobActiveEl.textContent = String(activeList.length);
+  if (mobSharedEl) mobSharedEl.textContent = String(sharedWithMe.length);
+  if (mobTrashEl) mobTrashEl.textContent = String(trashedList.length);
+  if (profActiveEl) profActiveEl.textContent = String(activeList.length);
+  if (profTrashEl) profTrashEl.textContent = String(trashedList.length);
+  if (profCatEl) profCatEl.textContent = String(catSet.size);
 
   // Real computed local workspace storage metrics for Profile KPI card
   const utils = window.SheetKeepUtils;
@@ -1002,7 +1145,6 @@ function renderWorkspace() {
   if (storageUsedEl) storageUsedEl.textContent = storageText;
   if (storageBarEl) storageBarEl.style.width = storagePct + "%";
 
-  // Update Recycle Bin banner counts & Empty Bin button disabled state
   const trashCount = trashedList.length;
   const binCountEl = document.getElementById("bin-banner-title-count");
   const bannerEmptyLabel = document.getElementById("banner-empty-bin-label");
@@ -1016,7 +1158,9 @@ function renderWorkspace() {
   if (headerEmptyBtn) headerEmptyBtn.disabled = trashCount === 0;
 
   const isTrash = activeTab === "trash";
-  renderSidebarCategories(categories, isTrash);
+  const isShared = activeTab === "shared";
+  const isNotes = activeTab === "notes";
+  renderSidebarCategories(categories, !isNotes);
 
   if (activeTab === "profile") return;
 
@@ -1025,17 +1169,25 @@ function renderWorkspace() {
 
   const contextBar = document.getElementById("workspace-context-bar");
   const resetCatBtn = document.getElementById("reset-category-btn");
-  const showContext = !isTrash && selectedCategory !== "All";
-  contextBar.classList.toggle("hidden", !showContext);
+  const showContext = isShared || (isNotes && selectedCategory !== "All");
+  if (contextBar) contextBar.classList.toggle("hidden", !showContext);
   if (showContext) {
-    document.getElementById("workspace-heading").textContent = selectedCategory;
-    document.getElementById("workspace-subheading").textContent = "Showing active notes in " + selectedCategory;
-    resetCatBtn.classList.toggle("hidden", selectedCategory === "All");
+    const headingEl = document.getElementById("workspace-heading");
+    const subEl = document.getElementById("workspace-subheading");
+    if (isShared) {
+      if (headingEl) headingEl.textContent = "Shared with Me";
+      if (subEl) subEl.textContent = "Notes shared with you by other SheetKeep users";
+      if (resetCatBtn) resetCatBtn.classList.add("hidden");
+    } else {
+      if (headingEl) headingEl.textContent = selectedCategory;
+      if (subEl) subEl.textContent = "Showing active notes in " + selectedCategory;
+      if (resetCatBtn) resetCatBtn.classList.toggle("hidden", selectedCategory === "All");
+    }
   }
 
   const composerForm = document.getElementById("composer-form");
   if (composerForm) {
-    if (isTrash) {
+    if (!isNotes) {
       composerForm.classList.add("hidden");
       composerForm.classList.remove("lg:block");
     } else {
@@ -1046,34 +1198,160 @@ function renderWorkspace() {
 
   // Mobile/Tablet Category Filter Chips
   const catWrap = document.getElementById("category-filters");
-  catWrap.textContent = "";
-  if (!isTrash && categories.length > 1) {
-    catWrap.classList.remove("hidden");
-    categories.forEach((cat) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      const active = selectedCategory === cat;
-      btn.textContent = cat;
-      btn.className = "rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
-        (active ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
-      btn.addEventListener("click", () => { selectedCategory = cat; renderWorkspace(); });
-      catWrap.appendChild(btn);
-    });
-  } else {
-    catWrap.classList.add("hidden");
+  if (catWrap) {
+    catWrap.textContent = "";
+    if (isNotes && categories.length > 1) {
+      catWrap.classList.remove("hidden");
+      categories.forEach((cat) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const active = selectedCategory === cat;
+        btn.textContent = cat;
+        btn.className = "rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
+          (active ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
+        btn.addEventListener("click", () => { selectedCategory = cat; renderWorkspace(); });
+        catWrap.appendChild(btn);
+      });
+    } else {
+      catWrap.classList.add("hidden");
+    }
   }
 
   const query = getSearchQuery();
+  const grid = document.getElementById("notes-grid");
+  const emptyBox = document.getElementById("empty-state");
+  if (!grid || !emptyBox) return;
+  grid.textContent = "";
+
+  // Shared with Me View
+  if (isShared) {
+    const visibleShared = sharedWithMe.filter((item) => {
+      if (!query) return true;
+      const n = item.note || {};
+      return (String(n.Title) + " " + String(n.Content) + " " + String(n.Category) + " " + String(item.ownerName) + " " + String(item.ownerEmail))
+        .toLowerCase()
+        .includes(query);
+    });
+
+    if (visibleShared.length === 0) {
+      emptyBox.classList.remove("hidden");
+      document.getElementById("empty-state-title").textContent = query
+        ? 'No shared notes match "' + query + '"'
+        : "No shared notes yet";
+      document.getElementById("empty-state-desc").textContent = query
+        ? "Try another keyword or clear your search filter."
+        : "When another SheetKeep user shares a note with your email, it will appear here.";
+    } else {
+      emptyBox.classList.add("hidden");
+      visibleShared.forEach((item) => {
+        const n = item.note || {};
+        const col = getColorTheme(getColorObj(n.Color));
+        const canEdit = item.permission === "edit";
+
+        const card = document.createElement("article");
+        card.dataset.sharedKey = item.shareKey || (item.ownerId + ":" + item.noteId);
+        card.style.backgroundColor = col.bg;
+        card.style.backgroundImage = col.surface;
+        card.style.backgroundRepeat = "no-repeat";
+        card.style.borderColor = col.border;
+        card.className = "note-card rounded-2xl border flex flex-col justify-between " +
+          (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
+
+        const topBar = document.createElement("div");
+        topBar.setAttribute("aria-hidden", "true");
+        topBar.className = "h-[3px] w-full shrink-0";
+        topBar.style.backgroundColor = col.accent;
+        card.appendChild(topBar);
+
+        const inner = document.createElement("div");
+        inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3";
+
+        const top = document.createElement("div");
+
+        const sharedKicker = document.createElement("p");
+        sharedKicker.className = "text-[11px] font-medium text-indigo-300 mb-1 truncate";
+        sharedKicker.textContent = "Shared by " + (item.ownerName || item.ownerEmail || "User") + " · " + (canEdit ? "Can edit" : "View only");
+        top.appendChild(sharedKicker);
+
+        const titleEl = document.createElement("h3");
+        titleEl.className = "font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
+        titleEl.textContent = n.Title || "Untitled Note";
+        top.appendChild(titleEl);
+
+        if (n.Content) {
+          const bodyEl = document.createElement("p");
+          bodyEl.className = "mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed";
+          bodyEl.textContent = n.Content;
+          top.appendChild(bodyEl);
+        }
+
+        const foot = document.createElement("div");
+        foot.className = "pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-1.5 sm:gap-2";
+
+        const metaWrap = document.createElement("div");
+        metaWrap.className = "min-w-0 flex flex-col gap-0.5";
+
+        const catEl = document.createElement("span");
+        catEl.className = "text-[11px] font-medium truncate";
+        catEl.style.color = col.badgeText;
+        catEl.textContent = n.Category || "General";
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "font-mono tabular-nums text-[10px] text-slate-500 truncate";
+        timeEl.textContent = String(n.Updated_At || "").split(" ")[0] || "";
+
+        metaWrap.appendChild(catEl);
+        metaWrap.appendChild(timeEl);
+
+        const actions = document.createElement("div");
+        actions.className = "flex items-center gap-0.5 shrink-0";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.setAttribute("aria-label", "Copy " + (n.Title || "note"));
+        copyBtn.title = "Copy note";
+        copyBtn.className = "rounded-lg p-1 sm:p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-colors";
+        copyBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+        copyBtn.addEventListener("click", () => shareNoteText(n));
+        actions.appendChild(copyBtn);
+
+        if (canEdit) {
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.setAttribute("aria-label", "Edit shared note " + (n.Title || "note"));
+          editBtn.title = "Edit shared note";
+          editBtn.className = "rounded-lg p-1 sm:p-1.5 text-slate-400 hover:bg-indigo-500/20 hover:text-indigo-300 transition-colors";
+          editBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
+          editBtn.addEventListener("click", () => openEditModal({
+            Note_ID: item.noteId,
+            Title: n.Title,
+            Category: n.Category,
+            Content: n.Content,
+            Color: n.Color,
+            sharedOwnerId: item.ownerId,
+            sharedOwnerName: item.ownerName
+          }));
+          actions.appendChild(editBtn);
+        }
+
+        foot.appendChild(metaWrap);
+        foot.appendChild(actions);
+        inner.appendChild(top);
+        inner.appendChild(foot);
+        card.appendChild(inner);
+        grid.appendChild(card);
+      });
+    }
+    setupSortable(false);
+    return;
+  }
+
   const source = isTrash ? trashedList : activeList;
   const visible = source.filter((n) => {
     if (!isTrash && selectedCategory !== "All" && n.Category !== selectedCategory) return false;
     if (!query) return true;
     return (String(n.Title) + " " + String(n.Content) + " " + String(n.Category)).toLowerCase().includes(query);
   });
-
-  const grid = document.getElementById("notes-grid");
-  const emptyBox = document.getElementById("empty-state");
-  grid.textContent = "";
 
   if (visible.length === 0) {
     emptyBox.classList.remove("hidden");
@@ -1090,6 +1368,11 @@ function renderWorkspace() {
     visible.forEach((note) => {
       const col = getColorTheme(getColorObj(note.Color));
       const pinned = !isTrash && isNotePinned(note);
+      const shareRecord = !isTrash ? ownedSharesMap.get(note.Note_ID) : null;
+      const isActivelyShared = Boolean(
+        shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
+      );
+
       const card = document.createElement("article");
       card.dataset.noteId = note.Note_ID;
       card.dataset.pinned = pinned ? "true" : "false";
@@ -1101,7 +1384,6 @@ function renderWorkspace() {
         (pinned ? "ring-1 ring-amber-400/25 " : "") +
         (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
 
-      // Luminous colored top accent strip matching the reference bento cards
       const topBar = document.createElement("div");
       topBar.setAttribute("aria-hidden", "true");
       topBar.className = "h-[3px] w-full shrink-0";
@@ -1171,9 +1453,8 @@ function renderWorkspace() {
       }
 
       if (!isTrash) {
-        // Active note clean footer: category + timestamp + Edit/Trash icon buttons
         const foot = document.createElement("div");
-        foot.className = "pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-2";
+        foot.className = "pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-1.5 sm:gap-2";
 
         const metaWrap = document.createElement("div");
         metaWrap.className = "min-w-0 flex flex-col gap-0.5";
@@ -1200,13 +1481,24 @@ function renderWorkspace() {
         metaWrap.appendChild(timeEl);
 
         const actions = document.createElement("div");
-        actions.className = "flex items-center gap-0.5 shrink-0";
+        actions.className = "flex items-center gap-0 sm:gap-0.5 shrink-0";
+
+        const shareBtn = document.createElement("button");
+        shareBtn.type = "button";
+        shareBtn.setAttribute("aria-label", "Share " + (note.Title || "note"));
+        shareBtn.title = isActivelyShared ? "Shared · Manage access" : "Share";
+        shareBtn.className = "rounded-lg p-1 sm:p-1.5 transition-colors " +
+          (isActivelyShared
+            ? "text-sky-400 bg-sky-500/15 hover:bg-sky-500/25"
+            : "text-slate-400 hover:bg-sky-500/20 hover:text-sky-300");
+        shareBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>';
+        shareBtn.addEventListener("click", () => openShareModal(note));
 
         const editBtn = document.createElement("button");
         editBtn.type = "button";
         editBtn.setAttribute("aria-label", "Edit " + (note.Title || "note"));
         editBtn.title = "Edit";
-        editBtn.className = "rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-colors";
+        editBtn.className = "rounded-lg p-1 sm:p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-colors";
         editBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
         editBtn.addEventListener("click", () => openEditModal(note));
 
@@ -1214,10 +1506,11 @@ function renderWorkspace() {
         trashBtn.type = "button";
         trashBtn.setAttribute("aria-label", "Move " + (note.Title || "note") + " to Recycle Bin");
         trashBtn.title = "Move to Recycle Bin";
-        trashBtn.className = "rounded-lg p-1.5 text-slate-400 hover:bg-red-500/20 hover:text-red-300 transition-colors";
+        trashBtn.className = "rounded-lg p-1 sm:p-1.5 text-slate-400 hover:bg-red-500/20 hover:text-red-300 transition-colors";
         trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
         trashBtn.addEventListener("click", () => trashNote(note.Note_ID));
 
+        actions.appendChild(shareBtn);
         actions.appendChild(editBtn);
         actions.appendChild(trashBtn);
         foot.appendChild(metaWrap);
@@ -1225,7 +1518,6 @@ function renderWorkspace() {
         inner.appendChild(top);
         inner.appendChild(foot);
       } else {
-        // Recycle Bin card footer matching mockup: category tag + dual Restore & Delete Forever buttons
         const trashFoot = document.createElement("div");
         trashFoot.className = "space-y-2.5";
 
@@ -1278,18 +1570,22 @@ function renderWorkspace() {
     });
   }
 
-  setupSortable(!isTrash && !query && selectedCategory === "All" && visible.length > 1);
+  setupSortable(isNotes && !query && selectedCategory === "All" && visible.length > 1);
 }
 
 function setupSortable(enabled) {
   if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
-  if (!enabled || !session) return;
+  if (!enabled || !session || typeof Sortable === "undefined") return;
   const grid = document.getElementById("notes-grid");
+  if (!grid) return;
   sortableInstance = new Sortable(grid, {
     animation: 160,
     handle: ".drag-handle",
     ghostClass: "sortable-ghost",
     chosenClass: "sortable-chosen",
+    delay: 120,
+    delayOnTouchOnly: true,
+    touchStartThreshold: 5,
     onMove(evt) {
       if (evt && evt.dragged && evt.related) {
         return evt.dragged.dataset.pinned === evt.related.dataset.pinned;
@@ -1301,28 +1597,20 @@ function setupSortable(enabled) {
       const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
       notes.forEach((n) => { if (orderMap.has(n.Note_ID)) n.Sort_Order = orderMap.get(n.Note_ID); });
       saveCache();
-      setSyncStatus("Reordered · Saving to Sheets in 2s...");
       clearTimeout(reorderTimer);
       reorderTimer = setTimeout(async () => {
         if (!session) return;
         try {
-          const res = await apiPost({
+          await apiPost({
             action: "reorder",
             userId: session.userId,
             sessionToken: session.sessionToken,
             orderedIds: orderedIds.join(",")
           });
-          if (res.success) {
-            setSyncStatus("Order synced " + formatIST(new Date()) + " IST");
-            notify("success", "Order Saved", "Note order synced.");
-          } else {
-            setSyncStatus(res.message || "Reorder sync failed");
-            notify("error", "Reorder Failed", res.message || "Reorder sync failed.");
-          }
         } catch (e) {
-          notify("error", "Reorder Failed", "Network error while saving note order.");
+          // Silent background retry on next refresh
         }
-      }, 2000);
+      }, 1500);
     }
   });
 }
@@ -1360,22 +1648,558 @@ async function togglePinNote(noteId) {
     });
     if (res && res.success) {
       clearPinOverride(noteId);
-      setSyncStatus((nextPinned ? "Pinned " : "Unpinned ") + istNow + " IST");
-    } else if (res && String(res.message || "").toLowerCase().includes("unsupported")) {
-      setSyncStatus("Pinned locally · Redeploy Code.gs for cloud pin sync");
     }
   } catch (e) {
     // Keep optimistic local pin state
   }
 }
 
+async function copyTextFallback(text) {
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      // Fallback to hidden textarea below
+    }
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.pointerEvents = "none";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function shareNoteText(note) {
+  const payload =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.buildSharePayload === "function"
+      ? window.SheetKeepUtils.buildSharePayload(note)
+      : {
+          title: String((note && note.Title) || "").trim() || "Untitled Note",
+          text: [String((note && note.Title) || "").trim() || "Untitled Note", String((note && note.Content) || "").trim()].filter(Boolean).join("\n\n")
+        };
+
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: payload.title, text: payload.text });
+      notify("success", "Shared", '"' + payload.title + '" shared successfully.', 2600);
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+    }
+  }
+
+  const copied = await copyTextFallback(payload.text);
+  if (copied) {
+    notify("success", "Copied", '"' + payload.title + '" copied to clipboard.', 2600);
+  } else {
+    notify("error", "Copy Unavailable", "Unable to copy note text right now.");
+  }
+}
+
+// =========================================================================
+// SECURE NOTE SHARING & COLLABORATION
+// =========================================================================
+function buildNoteSnapshot(note) {
+  if (!note) return null;
+  return {
+    Title: note.Title || "Untitled Note",
+    Content: note.Content || "",
+    Category: note.Category || "General",
+    Color: note.Color || "white",
+    Updated_At: note.Updated_At || formatIST(new Date())
+  };
+}
+
+function buildPublicShareUrl(token) {
+  if (!token) return "";
+  return window.location.origin + "/?share=" + encodeURIComponent(token);
+}
+
+function loadAppliedShareVersions(userId) {
+  if (!userId) return {};
+  try {
+    const raw = safeStorage.get("sheetkeep_share_versions_" + userId);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveAppliedShareVersions(userId, map) {
+  if (!userId) return;
+  safeStorage.set("sheetkeep_share_versions_" + userId, JSON.stringify(map || {}));
+}
+
+async function fetchOwnedShares() {
+  if (!session || navigator.onLine === false) return;
+  try {
+    const res = await shareApiFetch("/api/shares/owned", { method: "GET" });
+    if (res.ok && res.json && res.json.success && Array.isArray(res.json.data)) {
+      const nextMap = new Map();
+      const versions = loadAppliedShareVersions(session.userId);
+      let notesUpdated = false;
+      res.json.data.forEach((item) => {
+        if (!item || !item.noteId) return;
+        nextMap.set(item.noteId, item);
+        // Reconcile newer collaborator/public edits into owner's local note
+        const knownVer = Number(versions[item.noteId]) || 1;
+        if (item.lastEditedBy && Number(item.version) > knownVer && item.note) {
+          const idx = notes.findIndex((n) => n.Note_ID === item.noteId && n.Status === "Active");
+          if (idx !== -1) {
+            const target = notes[idx];
+            const changed =
+              target.Title !== item.note.Title ||
+              target.Content !== item.note.Content ||
+              target.Category !== item.note.Category;
+            if (changed) {
+              const updated = Object.assign({}, target, {
+                Title: item.note.Title,
+                Content: item.note.Content,
+                Category: item.note.Category,
+                Updated_At: item.note.Updated_At || formatIST(new Date())
+              });
+              notes[idx] = updated;
+              notesUpdated = true;
+              apiPost({
+                action: "edit",
+                userId: session.userId,
+                sessionToken: session.sessionToken,
+                noteId: updated.Note_ID,
+                title: updated.Title,
+                category: updated.Category,
+                content: updated.Content,
+                color: updated.Color || "white",
+                pinned: String(isNotePinned(updated))
+              }).catch(() => {});
+            }
+          }
+          versions[item.noteId] = Number(item.version);
+        }
+      });
+      ownedSharesMap = nextMap;
+      if (notesUpdated) {
+        saveAppliedShareVersions(session.userId, versions);
+        saveCache();
+      }
+      renderWorkspace();
+    }
+  } catch (e) {
+    // Silent background check
+  }
+}
+
+async function fetchSharedWithMe() {
+  if (!session || navigator.onLine === false) return;
+  try {
+    const res = await shareApiFetch("/api/shares/shared-with-me", { method: "GET" });
+    if (res.ok && res.json && res.json.success && Array.isArray(res.json.data)) {
+      sharedWithMe = res.json.data;
+      renderWorkspace();
+    }
+  } catch (e) {
+    // Silent background check
+  }
+}
+
+function refreshSharingState() {
+  if (!session || navigator.onLine === false) return;
+  fetchOwnedShares();
+  fetchSharedWithMe();
+}
+
+function renderShareModalState() {
+  if (!shareModalNote) return;
+  const data = shareModalData || {
+    noteId: shareModalNote.Note_ID,
+    publicEnabled: false,
+    publicPermission: "view",
+    publicToken: "",
+    collaborators: []
+  };
+
+  const subtitle = document.getElementById("share-note-subtitle");
+  if (subtitle) subtitle.textContent = shareModalNote.Title || "Untitled Note";
+
+  const toggleBtn = document.getElementById("share-public-toggle");
+  const toggleKnob = document.getElementById("share-public-knob");
+  const publicDesc = document.getElementById("share-public-desc");
+  const publicControls = document.getElementById("share-public-controls");
+  const permViewBtn = document.getElementById("share-perm-view");
+  const permEditBtn = document.getElementById("share-perm-edit");
+  const linkInput = document.getElementById("share-link-input");
+  const previewLink = document.getElementById("share-open-preview-link");
+
+  const enabled = Boolean(data.publicEnabled);
+  const perm = data.publicPermission === "edit" ? "edit" : "view";
+
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-checked", String(enabled));
+    toggleBtn.classList.toggle("bg-indigo-600", enabled);
+    toggleBtn.classList.toggle("bg-slate-600", !enabled);
+  }
+  if (toggleKnob) {
+    toggleKnob.classList.toggle("translate-x-6", enabled);
+    toggleKnob.classList.toggle("translate-x-1", !enabled);
+  }
+  if (publicDesc) {
+    publicDesc.textContent = !enabled
+      ? "Restricted — only invited people can open"
+      : perm === "edit"
+        ? "Anyone with this link can edit"
+        : "Anyone with this link can view";
+  }
+  if (publicControls) {
+    publicControls.classList.toggle("hidden", !enabled);
+  }
+
+  if (permViewBtn && permEditBtn) {
+    const isView = perm === "view";
+    permViewBtn.setAttribute("aria-pressed", String(isView));
+    permEditBtn.setAttribute("aria-pressed", String(!isView));
+    permViewBtn.className = "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap min-h-[34px] " +
+      (isView ? "share-perm-active" : "text-slate-400 hover:text-white");
+    permEditBtn.className = "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap min-h-[34px] " +
+      (!isView ? "share-perm-active" : "text-slate-400 hover:text-white");
+  }
+
+  const shareUrl = enabled && data.publicToken ? buildPublicShareUrl(data.publicToken) : "";
+  if (linkInput) linkInput.value = shareUrl;
+  if (previewLink) previewLink.href = shareUrl || "#";
+
+  const collabList = document.getElementById("share-collab-list");
+  const collabEmpty = document.getElementById("share-collab-empty");
+  const collabs = Array.isArray(data.collaborators) ? data.collaborators : [];
+  if (collabList) {
+    collabList.textContent = "";
+    collabs.forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "flex items-center justify-between gap-2.5 rounded-xl border border-white/[0.08] bg-[#0D121D] px-3 py-2";
+
+      const left = document.createElement("div");
+      left.className = "flex items-center gap-2.5 min-w-0";
+
+      const av = document.createElement("span");
+      av.className = "h-7 w-7 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 font-display text-[11px] font-bold flex items-center justify-center shrink-0";
+      av.textContent = getInitials(c.email);
+
+      const emailEl = document.createElement("span");
+      emailEl.className = "text-xs font-medium text-slate-200 truncate";
+      emailEl.textContent = c.email;
+
+      left.appendChild(av);
+      left.appendChild(emailEl);
+
+      const right = document.createElement("div");
+      right.className = "flex items-center gap-1.5 shrink-0";
+
+      const roleSel = document.createElement("select");
+      roleSel.setAttribute("aria-label", "Permission for " + c.email);
+      roleSel.className = "rounded-lg border border-white/[0.1] bg-[#151B2B] px-2 py-1 text-[11px] font-semibold text-slate-200 focus:border-[#6366F1] focus:outline-none min-h-[32px]";
+      const optView = document.createElement("option");
+      optView.value = "view";
+      optView.textContent = "View only";
+      const optEdit = document.createElement("option");
+      optEdit.value = "edit";
+      optEdit.textContent = "Editor";
+      roleSel.appendChild(optView);
+      roleSel.appendChild(optEdit);
+      roleSel.value = c.permission === "edit" ? "edit" : "view";
+      roleSel.addEventListener("change", () => updateCollaboratorPermission(c.email, roleSel.value));
+
+      const remBtn = document.createElement("button");
+      remBtn.type = "button";
+      remBtn.setAttribute("aria-label", "Remove " + c.email);
+      remBtn.title = "Remove access";
+      remBtn.className = "rounded-lg p-1.5 text-slate-400 hover:bg-red-500/15 hover:text-red-300 transition-colors min-h-[32px] min-w-[32px] flex items-center justify-center";
+      remBtn.innerHTML = '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+      remBtn.addEventListener("click", () => removeCollaboratorAccess(c.email));
+
+      right.appendChild(roleSel);
+      right.appendChild(remBtn);
+      row.appendChild(left);
+      row.appendChild(right);
+      collabList.appendChild(row);
+    });
+  }
+  if (collabEmpty) {
+    collabEmpty.classList.toggle("hidden", collabs.length > 0);
+  }
+}
+
+async function openShareModal(note) {
+  if (!session || !note) return;
+  shareModalNote = note;
+  shareModalData = ownedSharesMap.get(note.Note_ID) || {
+    noteId: note.Note_ID,
+    publicEnabled: false,
+    publicPermission: "view",
+    publicToken: "",
+    collaborators: []
+  };
+
+  const emailInp = document.getElementById("share-collab-email");
+  const roleSel = document.getElementById("share-collab-role");
+  const copyLbl = document.getElementById("share-copy-link-label");
+  if (emailInp) emailInp.value = "";
+  if (roleSel) roleSel.value = "view";
+  if (copyLbl) copyLbl.textContent = "Copy link";
+
+  renderShareModalState();
+  const modal = document.getElementById("share-modal");
+  if (modal) modal.classList.remove("hidden");
+
+  if (navigator.onLine === false) return;
+  try {
+    const res = await shareApiFetch("/api/shares/note/" + encodeURIComponent(note.Note_ID), { method: "GET" });
+    if (res.ok && res.json && res.json.success && res.json.data && shareModalNote && shareModalNote.Note_ID === note.Note_ID) {
+      shareModalData = res.json.data;
+      ownedSharesMap.set(note.Note_ID, res.json.data);
+      renderShareModalState();
+    }
+  } catch (e) {
+    // Keep current UI state
+  }
+}
+
+function closeShareModal() {
+  const modal = document.getElementById("share-modal");
+  if (modal) modal.classList.add("hidden");
+  shareModalNote = null;
+  shareModalData = null;
+  if (shareCopyResetTimer) {
+    clearTimeout(shareCopyResetTimer);
+    shareCopyResetTimer = null;
+  }
+}
+
+async function saveShareSettingsUpdate(patch, toastTitle, toastMessage) {
+  if (!session || !shareModalNote) return;
+  try {
+    const res = await shareApiFetch("/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID), {
+      method: "POST",
+      body: JSON.stringify(Object.assign({ note: buildNoteSnapshot(shareModalNote) }, patch || {}))
+    });
+    if (res.ok && res.json && res.json.success && res.json.data) {
+      shareModalData = res.json.data;
+      ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
+      renderShareModalState();
+      renderWorkspace();
+      if (toastTitle) notify("success", toastTitle, toastMessage || "Sharing settings updated.", 2600);
+    } else {
+      notify("error", "Sharing Error", (res.json && res.json.message) || "Could not update sharing settings.");
+    }
+  } catch (e) {
+    notify("error", "Connection Error", "Unable to update sharing settings right now.");
+  }
+}
+
+async function updateCollaboratorPermission(email, permission) {
+  if (!session || !shareModalNote) return;
+  try {
+    const res = await shareApiFetch(
+      "/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID) + "/collaborators",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          email,
+          permission,
+          note: buildNoteSnapshot(shareModalNote)
+        })
+      }
+    );
+    if (res.ok && res.json && res.json.success && res.json.data) {
+      shareModalData = res.json.data;
+      ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
+      renderShareModalState();
+      renderWorkspace();
+      notify("success", "Permission Updated", email + " is now " + (permission === "edit" ? "an Editor." : "View only."), 2400);
+    } else {
+      notify("error", "Update Failed", (res.json && res.json.message) || "Could not update permission.");
+    }
+  } catch (e) {
+    notify("error", "Connection Error", "Unable to update permission right now.");
+  }
+}
+
+async function removeCollaboratorAccess(email) {
+  if (!session || !shareModalNote) return;
+  try {
+    const res = await shareApiFetch(
+      "/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID) + "/collaborators",
+      {
+        method: "DELETE",
+        body: JSON.stringify({ email })
+      }
+    );
+    if (res.ok && res.json && res.json.success && res.json.data) {
+      shareModalData = res.json.data;
+      ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
+      renderShareModalState();
+      renderWorkspace();
+      notify("info", "Access Removed", "Removed " + email + " from this note.", 2400);
+    } else {
+      notify("error", "Remove Failed", (res.json && res.json.message) || "Could not remove collaborator.");
+    }
+  } catch (e) {
+    notify("error", "Connection Error", "Unable to remove collaborator right now.");
+  }
+}
+
+async function openPublicShareScreen(token) {
+  publicShareToken = String(token || "").trim();
+  publicShareData = null;
+
+  const loader = document.getElementById("auth-loading-screen");
+  const authScreen = document.getElementById("auth-screen");
+  const appScreen = document.getElementById("app-screen");
+  const mobNav = document.getElementById("mobile-bottom-nav");
+  const searchWrap = document.getElementById("header-search-wrap");
+  const signedInActions = document.getElementById("header-signedin-actions");
+  const sharedScreen = document.getElementById("shared-note-screen");
+  const loadingBox = document.getElementById("shared-loading-box");
+  const errorBox = document.getElementById("shared-error-box");
+  const noteCard = document.getElementById("shared-note-card");
+  const backLabel = document.getElementById("shared-back-label");
+
+  if (loader) loader.classList.add("hidden");
+  if (authScreen) authScreen.classList.add("hidden");
+  if (appScreen) appScreen.classList.add("hidden");
+  if (mobNav) mobNav.classList.add("hidden");
+  if (searchWrap) searchWrap.classList.remove("lg:flex");
+  if (signedInActions) signedInActions.classList.add("hidden");
+  if (sharedScreen) sharedScreen.classList.remove("hidden");
+  if (loadingBox) loadingBox.classList.remove("hidden");
+  if (errorBox) errorBox.classList.add("hidden");
+  if (noteCard) noteCard.classList.add("hidden");
+  if (backLabel) backLabel.textContent = session ? "Back to My Notes" : "Open SheetKeep";
+  setAuthLoading(false);
+
+  try {
+    const res = await shareApiFetch("/api/shares/public/" + encodeURIComponent(publicShareToken), {
+      method: "GET",
+      requireAuth: false
+    });
+    if (loadingBox) loadingBox.classList.add("hidden");
+    if (!res.ok || !res.json || !res.json.success || !res.json.data) {
+      const desc = document.getElementById("shared-error-desc");
+      if (desc) desc.textContent = (res.json && res.json.message) || "This shared link is no longer active or could not be found.";
+      if (errorBox) errorBox.classList.remove("hidden");
+      return;
+    }
+
+    publicShareData = res.json.data;
+    renderPublicSharedNote();
+  } catch (e) {
+    if (loadingBox) loadingBox.classList.add("hidden");
+    const desc = document.getElementById("shared-error-desc");
+    if (desc) desc.textContent = "Unable to load this shared note right now. Please check your connection.";
+    if (errorBox) errorBox.classList.remove("hidden");
+  }
+}
+
+function renderPublicSharedNote() {
+  if (!publicShareData) return;
+  const noteCard = document.getElementById("shared-note-card");
+  const accentBar = document.getElementById("shared-accent-bar");
+  const metaText = document.getElementById("shared-meta-text");
+  const readonlyView = document.getElementById("shared-readonly-view");
+  const editForm = document.getElementById("shared-edit-form");
+
+  const n = publicShareData.note || {};
+  const col = getColorTheme(getColorObj(n.Color));
+  const isEditor = publicShareData.permission === "edit";
+
+  if (noteCard) {
+    noteCard.style.backgroundColor = col.bg;
+    noteCard.style.backgroundImage = col.surface;
+    noteCard.style.backgroundRepeat = "no-repeat";
+    noteCard.style.borderColor = col.border;
+    noteCard.classList.remove("hidden");
+  }
+  if (accentBar) accentBar.style.backgroundColor = col.accent;
+  if (metaText) {
+    metaText.textContent = "Shared by " + (publicShareData.ownerName || "SheetKeep User") + " · " + (isEditor ? "Editor access" : "View only");
+  }
+
+  const subInfoParts = [n.Category || "General"];
+  if (n.Updated_At) subInfoParts.push("Updated " + n.Updated_At);
+  if (publicShareData.lastEditedBy) subInfoParts.push("Last edited by " + publicShareData.lastEditedBy);
+  const subInfo = subInfoParts.join(" · ");
+
+  if (isEditor) {
+    if (readonlyView) readonlyView.classList.add("hidden");
+    if (editForm) editForm.classList.remove("hidden");
+    const titleInp = document.getElementById("shared-edit-title");
+    const catInp = document.getElementById("shared-edit-category");
+    const contentInp = document.getElementById("shared-edit-content");
+    const subMeta = document.getElementById("shared-edit-submeta");
+    if (titleInp) titleInp.value = n.Title || "";
+    if (catInp) catInp.value = n.Category || "General";
+    if (contentInp) contentInp.value = n.Content || "";
+    if (subMeta) subMeta.textContent = subInfo;
+  } else {
+    if (editForm) editForm.classList.add("hidden");
+    if (readonlyView) readonlyView.classList.remove("hidden");
+    const viewTitle = document.getElementById("shared-view-title");
+    const viewSub = document.getElementById("shared-view-submeta");
+    const viewContent = document.getElementById("shared-view-content");
+    if (viewTitle) viewTitle.textContent = n.Title || "Untitled Note";
+    if (viewSub) viewSub.textContent = subInfo;
+    if (viewContent) viewContent.textContent = n.Content || "";
+  }
+}
+
+function exitPublicShareScreen() {
+  publicShareToken = "";
+  publicShareData = null;
+  try {
+    if (window.history && typeof window.history.pushState === "function") {
+      window.history.pushState({}, "", "/");
+    }
+  } catch (e) {}
+  const sharedScreen = document.getElementById("shared-note-screen");
+  if (sharedScreen) sharedScreen.classList.add("hidden");
+  if (session) {
+    enterWorkspace(session, 0, { skipPersist: true, initialTab: "notes" });
+  } else {
+    restoreSessionOnLoad();
+  }
+}
+
 function openEditModal(note) {
+  const isCollab = Boolean(note && note.sharedOwnerId);
+  const modalTitle = document.getElementById("edit-modal-title");
+  const ownerInput = document.getElementById("edit-shared-owner");
+  const metaControls = document.getElementById("edit-meta-controls");
+
+  if (modalTitle) {
+    modalTitle.textContent = isCollab
+      ? "Edit Shared Note"
+      : "Edit Note";
+  }
+  if (ownerInput) ownerInput.value = isCollab ? String(note.sharedOwnerId) : "";
+  if (metaControls) metaControls.classList.toggle("hidden", isCollab);
+
   document.getElementById("edit-id").value = note.Note_ID;
-  document.getElementById("edit-title").value = note.Title;
+  document.getElementById("edit-title").value = note.Title || "";
   document.getElementById("edit-category").value = note.Category || "General";
   document.getElementById("edit-content").value = note.Content || "";
   editColor = note.Color || "white";
-  editPinned = isNotePinned(note);
+  editPinned = isCollab ? false : isNotePinned(note);
   syncPinToggleButton("edit-pin-btn", "edit-pin-label", editPinned);
   const pickEditColor = (k) => {
     editColor = k;
@@ -1416,6 +2240,10 @@ async function restoreNote(noteId) {
 
 async function deleteForever(noteId) {
   notes = notes.filter((n) => n.Note_ID !== noteId);
+  if (ownedSharesMap.has(noteId)) {
+    ownedSharesMap.delete(noteId);
+    shareApiFetch("/api/shares/note/" + encodeURIComponent(noteId), { method: "DELETE" }).catch(() => {});
+  }
   saveCache(); renderWorkspace();
   try {
     const res = await apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId });
@@ -1434,23 +2262,23 @@ async function emptyRecycleBin() {
     return;
   }
   const ids = trashed.map((n) => n.Note_ID);
+  ids.forEach((id) => {
+    if (ownedSharesMap.has(id)) {
+      ownedSharesMap.delete(id);
+      shareApiFetch("/api/shares/note/" + encodeURIComponent(id), { method: "DELETE" }).catch(() => {});
+    }
+  });
   notes = notes.filter((n) => n.Status !== "Trashed");
   saveCache();
   closeEmptyBinModal();
   renderWorkspace();
   notify("info", "Recycle Bin Emptied", "Permanently removed " + ids.length + (ids.length === 1 ? " note." : " notes."));
 
-  const results = await Promise.allSettled(
+  await Promise.allSettled(
     ids.map((noteId) =>
       apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId })
     )
   );
-  const failed = results.filter((r) => r.status === "rejected" || (r.value && !r.value.success));
-  if (failed.length > 0) {
-    setSyncStatus("Some deletions pending sync");
-  } else {
-    setSyncStatus("Synced " + formatIST(new Date()) + " IST");
-  }
 }
 
 // =========================================================================
@@ -1496,7 +2324,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       notify("error", "Sign In Failed", res.message || "Unable to sign in. Please check your credentials.");
     }
   } catch (err) {
-    notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+    notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   } finally {
     btn.disabled = false; lbl.textContent = "Sign In";
   }
@@ -1525,7 +2353,7 @@ document.getElementById("signup-form").addEventListener("submit", async (e) => {
       notify("error", "Sign Up Failed", res.message || "Could not create account.");
     }
   } catch (err) {
-    notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+    notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   } finally {
     btn.disabled = false; lbl.textContent = "Create Account";
   }
@@ -1556,7 +2384,7 @@ document.getElementById("forgot-form").addEventListener("submit", async (e) => {
       notify("error", "Verification Failed", res.message || "Could not verify your Security PIN.");
     }
   } catch (err) {
-    notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+    notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   } finally {
     btn.disabled = false; lbl.textContent = "Verify PIN & Update Password";
   }
@@ -1566,11 +2394,15 @@ document.getElementById("header-logout-btn").addEventListener("click", () => log
 document.getElementById("profile-logout-btn").addEventListener("click", () => logoutUser({ explicit: true }));
 
 document.getElementById("desk-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
+const deskNavShared = document.getElementById("desk-nav-shared");
+if (deskNavShared) deskNavShared.addEventListener("click", () => setWorkspaceTab("shared"));
 document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("desk-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("sidebar-profile-card").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("mobile-header-avatar").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("mob-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
+const mobNavShared = document.getElementById("mob-nav-shared");
+if (mobNavShared) mobNavShared.addEventListener("click", () => setWorkspaceTab("shared"));
 document.getElementById("mob-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("mob-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 
@@ -1719,8 +2551,7 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
       notes.forEach((n) => { if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order) + 1; });
       notes.unshift(createdNote);
       saveCache();
-      setSyncStatus("Saved " + formatIST(new Date()) + " IST");
-      notify("success", "Note Saved", pinOnCreate ? "Note saved and pinned to top." : "Note saved.");
+      notify("success", "Note Saved", pinOnCreate ? "Saved and pinned to top." : "Saved successfully.");
       document.getElementById("note-title").value = "";
       document.getElementById("note-content").value = "";
       document.getElementById("note-category").value = "General";
@@ -1761,7 +2592,7 @@ function openEmptyBinModal() {
       "This will permanently delete " +
       count +
       (count === 1 ? " trashed note" : " trashed notes") +
-      " from Google Sheets. This action cannot be undone.";
+      ". This action cannot be undone.";
   }
   document.getElementById("empty-bin-modal").classList.remove("hidden");
 }
@@ -1821,13 +2652,13 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
     });
     if (res.success) {
       closeChangePassModal();
-      notify("success", "Password Updated", "Password updated in Google Sheets. Please sign in with your new password.", 5000);
+      notify("success", "Password Updated", "Password updated. Please sign in with your new password.", 5000);
       logoutUser(true);
     } else {
       notify("error", "Verification Failed", res.message || "Incorrect Security PIN.");
     }
   } catch (err) {
-    notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+    notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   } finally {
     btn.disabled = false;
     btn.textContent = "Update Password";
@@ -1915,17 +2746,13 @@ async function syncThemeToSheets(themeMode) {
       sessionToken: session.sessionToken,
       theme: themeMode
     });
-    if (res && res.success) {
-      setSyncStatus("Theme synced " + formatIST(new Date()) + " IST");
-      return { synced: true };
-    }
-    return { synced: false, message: (res && res.message) || "" };
+    return { synced: Boolean(res && res.success) };
   } catch (e) {
-    return { synced: false, offline: true };
+    return { synced: false };
   }
 }
 
-document.getElementById("theme-toggle-btn").addEventListener("click", async () => {
+document.getElementById("theme-toggle-btn").addEventListener("click", () => {
   const next = currentTheme === "dark" ? "light" : "dark";
   applyTheme(next);
   if (session) {
@@ -1933,33 +2760,13 @@ document.getElementById("theme-toggle-btn").addEventListener("click", async () =
     const updatedSession = Object.assign({}, session, { theme: next });
     persistLocalSession(updatedSession);
     persistSessionCookie(updatedSession);
-    const res = await syncThemeToSheets(next);
-    if (res.synced) {
-      notify(
-        "success",
-        next === "dark" ? "Dark Mode On" : "Light Mode On",
-        "Saved to Google Sheets."
-      );
-    } else if (String(res.message || "").toLowerCase().includes("unsupported")) {
-      notify(
-        "info",
-        next === "dark" ? "Dark Mode On" : "Light Mode On",
-        "Saved locally. Redeploy Code.gs to sync theme in Google Sheets."
-      );
-    } else {
-      notify(
-        "info",
-        next === "dark" ? "Dark Mode On" : "Light Mode On",
-        "Saved on this device."
-      );
-    }
-  } else {
-    notify(
-      "info",
-      next === "dark" ? "Dark Mode On" : "Light Mode On",
-      next === "dark" ? "Switched to Dark theme." : "Switched to White Light theme."
-    );
+    syncThemeToSheets(next);
   }
+  notify(
+    "success",
+    next === "dark" ? "Dark Mode On" : "Light Mode On",
+    "Theme preference saved."
+  );
 });
 
 // Export Notes (CSV & JSON)
@@ -2005,9 +2812,235 @@ if (exportJsonBtn) {
   });
 }
 
+// Share Modal Listeners
+const shareCloseX = document.getElementById("share-close-x");
+const shareDoneBtn = document.getElementById("share-done-btn");
+const shareModalEl = document.getElementById("share-modal");
+if (shareCloseX) shareCloseX.addEventListener("click", closeShareModal);
+if (shareDoneBtn) shareDoneBtn.addEventListener("click", closeShareModal);
+if (shareModalEl) {
+  shareModalEl.addEventListener("click", (e) => {
+    if (e.target === shareModalEl) closeShareModal();
+  });
+}
+
+const sharePublicToggle = document.getElementById("share-public-toggle");
+if (sharePublicToggle) {
+  sharePublicToggle.addEventListener("click", () => {
+    if (!shareModalNote) return;
+    const nextEnabled = !(shareModalData && shareModalData.publicEnabled);
+    const currentPerm = (shareModalData && shareModalData.publicPermission) || "view";
+    saveShareSettingsUpdate(
+      { publicEnabled: nextEnabled, publicPermission: currentPerm },
+      nextEnabled ? "Public Link Enabled" : "Public Link Turned Off",
+      nextEnabled ? "Anyone with the link can now access this note." : "Public link access has been disabled."
+    );
+  });
+}
+
+const sharePermView = document.getElementById("share-perm-view");
+const sharePermEdit = document.getElementById("share-perm-edit");
+if (sharePermView) {
+  sharePermView.addEventListener("click", () => {
+    if (!shareModalNote) return;
+    saveShareSettingsUpdate(
+      { publicEnabled: true, publicPermission: "view" },
+      "Permission Updated",
+      "Public link set to View only."
+    );
+  });
+}
+if (sharePermEdit) {
+  sharePermEdit.addEventListener("click", () => {
+    if (!shareModalNote) return;
+    saveShareSettingsUpdate(
+      { publicEnabled: true, publicPermission: "edit" },
+      "Permission Updated",
+      "Public link set to Editor."
+    );
+  });
+}
+
+const shareCopyLinkBtn = document.getElementById("share-copy-link-btn");
+if (shareCopyLinkBtn) {
+  shareCopyLinkBtn.addEventListener("click", async () => {
+    const linkInput = document.getElementById("share-link-input");
+    const copyLbl = document.getElementById("share-copy-link-label");
+    const url = linkInput ? linkInput.value.trim() : "";
+    if (!url) return;
+    if (linkInput) linkInput.select();
+    const ok = await copyTextFallback(url);
+    if (ok) {
+      if (copyLbl) copyLbl.textContent = "Copied";
+      if (shareCopyResetTimer) clearTimeout(shareCopyResetTimer);
+      shareCopyResetTimer = setTimeout(() => {
+        if (copyLbl) copyLbl.textContent = "Copy link";
+      }, 2000);
+      notify("success", "Link Copied", "Share link copied to clipboard.", 2400);
+    } else {
+      notify("error", "Copy Failed", "Could not copy the link. Please select and copy it manually.");
+    }
+  });
+}
+
+const shareResetLinkBtn = document.getElementById("share-reset-link-btn");
+if (shareResetLinkBtn) {
+  shareResetLinkBtn.addEventListener("click", () => {
+    if (!shareModalNote) return;
+    saveShareSettingsUpdate(
+      { publicEnabled: true, rotateToken: true },
+      "Link Reset",
+      "Generated a new link. Previous links no longer work."
+    );
+  });
+}
+
+const sharePreviewLink = document.getElementById("share-open-preview-link");
+if (sharePreviewLink) {
+  sharePreviewLink.addEventListener("click", (e) => {
+    const token = shareModalData && shareModalData.publicToken;
+    if (!token) {
+      e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    const url = "/?share=" + encodeURIComponent(token);
+    closeShareModal();
+    try {
+      if (window.history && typeof window.history.pushState === "function") {
+        window.history.pushState({}, "", url);
+      }
+    } catch (_) {}
+    openPublicShareScreen(token);
+  });
+}
+
+const shareCopyTextBtn = document.getElementById("share-copy-text-btn");
+if (shareCopyTextBtn) {
+  shareCopyTextBtn.addEventListener("click", () => {
+    if (shareModalNote) shareNoteText(shareModalNote);
+  });
+}
+
+const shareCollabForm = document.getElementById("share-collab-form");
+if (shareCollabForm) {
+  shareCollabForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!session || !shareModalNote) return;
+    const emailInp = document.getElementById("share-collab-email");
+    const roleSel = document.getElementById("share-collab-role");
+    const btn = document.getElementById("share-collab-invite-btn");
+    const email = emailInp ? emailInp.value.trim() : "";
+    const permission = roleSel ? roleSel.value : "view";
+    if (!email || email.length < 3) {
+      notify("error", "Invalid Recipient", "Enter a valid email address or username.");
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = "Inviting..."; }
+    try {
+      const res = await shareApiFetch(
+        "/api/shares/note/" + encodeURIComponent(shareModalNote.Note_ID) + "/collaborators",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email,
+            permission,
+            note: buildNoteSnapshot(shareModalNote)
+          })
+        }
+      );
+      if (res.ok && res.json && res.json.success && res.json.data) {
+        shareModalData = res.json.data;
+        ownedSharesMap.set(shareModalNote.Note_ID, res.json.data);
+        if (emailInp) emailInp.value = "";
+        renderShareModalState();
+        renderWorkspace();
+        notify("success", "Collaborator Added", email + " can now " + (permission === "edit" ? "edit this note." : "view this note."), 2800);
+      } else {
+        notify("error", "Invite Failed", (res.json && res.json.message) || "Could not add collaborator.");
+      }
+    } catch (err) {
+      notify("error", "Connection Error", "Unable to invite collaborator right now.");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Invite"; }
+    }
+  });
+}
+
+// Public Shared Note Screen Listeners
+const sharedBackBtn = document.getElementById("shared-back-btn");
+const sharedErrorHomeBtn = document.getElementById("shared-error-home-btn");
+if (sharedBackBtn) sharedBackBtn.addEventListener("click", exitPublicShareScreen);
+if (sharedErrorHomeBtn) sharedErrorHomeBtn.addEventListener("click", exitPublicShareScreen);
+
+const sharedCopyTextBtn = document.getElementById("shared-copy-text-btn");
+if (sharedCopyTextBtn) {
+  sharedCopyTextBtn.addEventListener("click", () => {
+    if (publicShareData && publicShareData.note) {
+      shareNoteText(publicShareData.note);
+    }
+  });
+}
+
+const sharedEditForm = document.getElementById("shared-edit-form");
+if (sharedEditForm) {
+  sharedEditForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!publicShareToken) return;
+    const title = (document.getElementById("shared-edit-title").value || "").trim();
+    const category = (document.getElementById("shared-edit-category").value || "").trim() || "General";
+    const content = (document.getElementById("shared-edit-content").value || "").trim();
+    if (!title && !content) {
+      notify("error", "Empty Note", "Note must have a title or content.");
+      return;
+    }
+    const btn = document.getElementById("shared-edit-save-btn");
+    if (btn) { btn.disabled = true; btn.textContent = "Saving..."; }
+    try {
+      const res = await shareApiFetch("/api/shares/public/" + encodeURIComponent(publicShareToken), {
+        method: "PUT",
+        requireAuth: false,
+        body: JSON.stringify({
+          title: title || "Untitled Note",
+          category,
+          content,
+          updatedAt: formatIST(new Date()),
+          editorName: (session && session.fullName) || "Shared link editor"
+        })
+      });
+      if (res.ok && res.json && res.json.success && res.json.data) {
+        publicShareData = res.json.data;
+        renderPublicSharedNote();
+        notify("success", "Note Saved", "Saved successfully.");
+      } else {
+        notify("error", "Unable to Save", (res.json && res.json.message) || "You do not have edit permission for this note.");
+      }
+    } catch (err) {
+      notify("error", "Connection Error", "Unable to save changes right now.");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Save Changes"; }
+    }
+  });
+}
+
+window.addEventListener("popstate", () => {
+  const token = getPublicShareTokenFromLocation();
+  if (token) {
+    openPublicShareScreen(token);
+  } else if (publicShareToken) {
+    publicShareToken = "";
+    publicShareData = null;
+    const sharedScreen = document.getElementById("shared-note-screen");
+    if (sharedScreen) sharedScreen.classList.add("hidden");
+    if (session) enterWorkspace(session, 0, { skipPersist: true, initialTab: activeTab || "notes" });
+    else restoreSessionOnLoad();
+  }
+});
+
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     closeEditModal();
+    closeShareModal();
     closeEmptyBinModal();
     closeChangePassModal();
   }
@@ -2016,6 +3049,7 @@ window.addEventListener("keydown", (e) => {
 document.getElementById("edit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const noteId = document.getElementById("edit-id").value;
+  const sharedOwnerId = (document.getElementById("edit-shared-owner") && document.getElementById("edit-shared-owner").value) || "";
   const title = document.getElementById("edit-title").value.trim();
   const category = document.getElementById("edit-category").value.trim() || "General";
   const content = document.getElementById("edit-content").value.trim();
@@ -2025,9 +3059,65 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
     return;
   }
   const istNow = formatIST(new Date());
+
+  // Collaborator editing a shared note
+  if (sharedOwnerId) {
+    const saveBtn = document.getElementById("edit-save-btn");
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving..."; }
+    try {
+      const res = await shareApiFetch(
+        "/api/shares/collaborator/" + encodeURIComponent(sharedOwnerId) + "/" + encodeURIComponent(noteId),
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            title: title || "Untitled Note",
+            category,
+            content,
+            updatedAt: istNow
+          })
+        }
+      );
+      if (res.ok && res.json && res.json.success && res.json.data) {
+        sharedWithMe = sharedWithMe.map((item) =>
+          item.ownerId === sharedOwnerId && item.noteId === noteId
+            ? Object.assign({}, item, { note: res.json.data.note, version: res.json.data.version, lastEditedBy: res.json.data.lastEditedBy })
+            : item
+        );
+        closeEditModal();
+        renderWorkspace();
+        notify("success", "Note Saved", "Saved successfully.");
+      } else {
+        notify("error", "Update Failed", (res.json && res.json.message) || "Could not update shared note.");
+      }
+    } catch (err) {
+      notify("error", "Update Failed", "Unable to save changes right now.");
+    } finally {
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save Changes"; }
+    }
+    return;
+  }
+
+  // Owner editing their own note
   setPinOverride(noteId, nextPinned);
   notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Title: title || "Untitled Note", Category: category, Content: content, Color: editColor, Pinned: nextPinned, Updated_At: istNow }) : n);
   saveCache(); renderWorkspace(); closeEditModal();
+
+  // Keep shared snapshot updated if this note is shared
+  if (ownedSharesMap.has(noteId)) {
+    shareApiFetch("/api/shares/note/" + encodeURIComponent(noteId), {
+      method: "POST",
+      body: JSON.stringify({
+        note: {
+          Title: title || "Untitled Note",
+          Category: category,
+          Content: content,
+          Color: editColor,
+          Updated_At: istNow
+        }
+      })
+    }).catch(() => {});
+  }
+
   try {
     const res = await apiPost({
       action: "edit",
@@ -2044,13 +3134,12 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
       });
       notes = notes.map((n) => n.Note_ID === noteId ? updated : n);
       saveCache(); renderWorkspace();
-      setSyncStatus("Updated " + istNow + " IST");
-      notify("success", "Note Updated", "Changes saved.");
+      notify("success", "Note Updated", "Saved successfully.");
     } else {
       notify("error", "Update Failed", res.message || "Could not update note.");
     }
   } catch (err) {
-    notify("error", "Update Failed", "Network error while updating note.");
+    notify("error", "Update Failed", "Unable to save changes right now.");
   }
 });
 
@@ -2059,14 +3148,14 @@ const pwaController = window.SheetKeepPWA
   ? window.SheetKeepPWA.initPWA({
       onNotify: notify,
       isSignedIn: false,
-      onOffline: () => {
-        if (session) setSyncStatus("Offline — showing cached notes");
-      },
+      onOffline: () => {},
       onOnline: () => {
         notify("success", "Back Online", "Connection restored.", 3000);
         if (session) {
-          persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
-          syncFromSheets(true, false);
+          persistSessionCookie(Object.assign({}, session, { theme: currentTheme })).finally(() => {
+            syncFromSheets(true, false);
+            refreshSharingState();
+          });
         }
       }
     })

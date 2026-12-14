@@ -123,6 +123,24 @@
     });
   }
 
+  function buildSharePayload(note) {
+    const item = note && typeof note === "object" ? note : {};
+    const title = String(item.Title || "").trim() || "Untitled Note";
+    const category = String(item.Category || "").trim();
+    const content = String(item.Content || "").trim();
+    const lines = [title];
+    if (category && category !== "N/A") {
+      lines.push("Category: " + category);
+    }
+    if (content) {
+      lines.push("", content);
+    }
+    return {
+      title: title,
+      text: lines.join("\n")
+    };
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -133,6 +151,7 @@
     buildNotesJson: buildNotesJson,
     isNotePinned: isNotePinned,
     sortActiveNotes: sortActiveNotes,
-    mergePinOverrides: mergePinOverrides
+    mergePinOverrides: mergePinOverrides,
+    buildSharePayload: buildSharePayload
   };
 });

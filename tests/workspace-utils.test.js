@@ -10,7 +10,8 @@ const {
   buildNotesJson,
   isNotePinned,
   sortActiveNotes,
-  mergePinOverrides
+  mergePinOverrides,
+  buildSharePayload
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -101,4 +102,18 @@ test("mergePinOverrides preserves local pin state and clears pins on trashed not
   assert.equal(merged[0].Pinned, true);
   assert.equal(merged[1].Pinned, false);
   assert.equal(merged[2].Pinned, false);
+});
+
+test("buildSharePayload formats title, category, and content cleanly", () => {
+  const full = buildSharePayload({
+    Title: "Sprint Release",
+    Category: "Work",
+    Content: "Deploy v2 at 5 PM."
+  });
+  assert.equal(full.title, "Sprint Release");
+  assert.equal(full.text, "Sprint Release\nCategory: Work\n\nDeploy v2 at 5 PM.");
+
+  const minimal = buildSharePayload({ Title: "", Category: "N/A", Content: "" });
+  assert.equal(minimal.title, "Untitled Note");
+  assert.equal(minimal.text, "Untitled Note");
 });

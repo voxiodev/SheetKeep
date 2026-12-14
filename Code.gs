@@ -50,6 +50,11 @@ var SCHEMA_CONFIG = {
       "Trashed_At",
       "Sort_Order",
       "Pinned"
+    ],
+    User_Sessions: [
+      "Token",
+      "User_ID",
+      "Created_At"
     ]
   }
 };
@@ -328,6 +333,60 @@ function normalizeTheme_(theme) {
   return SCHEMA_CONFIG.ALLOWED_THEMES.indexOf(t) !== -1 ? t : "dark";
 }
 
+function registerDeviceSession_(ss, userId, sessionToken) {
+  var sessSheet = ss.getSheetByName("User_Sessions");
+  if (!sessSheet) return;
+  var sh = getHeaderMap_(sessSheet);
+  var data = sessSheet.getDataRange().getValues();
+  var userRows = [];
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][sh.User_ID] || "").trim() === userId) {
+      userRows.push(r + 1);
+    }
+  }
+  while (userRows.length >= 10) {
+    var oldestRow = userRows.shift();
+    sessSheet.deleteRow(oldestRow);
+    for (var j = 0; j < userRows.length; j++) userRows[j]--;
+  }
+  var row = buildRowFromObject_(sh, {
+    Token: sessionToken,
+    User_ID: userId,
+    Created_At: getISTNow_()
+  });
+  appendPlainTextRow_(sessSheet, row);
+}
+
+function revokeDeviceSession_(ss, userId, sessionToken, revokeAll) {
+  var sessSheet = ss.getSheetByName("User_Sessions");
+  if (!sessSheet) return;
+  var sh = getHeaderMap_(sessSheet);
+  var data = sessSheet.getDataRange().getValues();
+  for (var r = data.length - 1; r >= 1; r--) {
+    var rowUid = String(data[r][sh.User_ID] || "").trim();
+    var rowTok = String(data[r][sh.Token] || "").trim();
+    if (rowUid === userId && (revokeAll || timingSafeEquals_(rowTok, sessionToken))) {
+      sessSheet.deleteRow(r + 1);
+    }
+  }
+}
+
+function hasValidDeviceSession_(ss, userId, cleanToken) {
+  var sessSheet = ss.getSheetByName("User_Sessions");
+  if (!sessSheet) return false;
+  var sh = getHeaderMap_(sessSheet);
+  var data = sessSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][sh.User_ID] || "").trim() === userId) {
+      var stored = String(data[r][sh.Token] || "").trim();
+      if (stored !== SCHEMA_CONFIG.DEFAULT_VALUE && timingSafeEquals_(stored, cleanToken)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function getUserRowAndValidate_(ss, userId, sessionToken) {
   var cleanUserId = String(userId || "").trim();
   var cleanToken = String(sessionToken || "").trim();
@@ -342,7 +401,8 @@ function getUserRowAndValidate_(ss, userId, sessionToken) {
   for (var r = 1; r < data.length; r++) {
     if (String(data[r][h.User_ID]).trim() === cleanUserId) {
       var storedToken = String(data[r][h.Session_Token] || "").trim();
-      if (storedToken !== SCHEMA_CONFIG.DEFAULT_VALUE && timingSafeEquals_(storedToken, cleanToken)) {
+      var matchesPrimary = storedToken !== SCHEMA_CONFIG.DEFAULT_VALUE && timingSafeEquals_(storedToken, cleanToken);
+      if (matchesPrimary || hasValidDeviceSession_(ss, cleanUserId, cleanToken)) {
         return {
           sheet: usersSheet,
           headerMap: h,
@@ -456,6 +516,7 @@ function handleSignup_(params) {
   });
 
   appendPlainTextRow_(usersSheet, newRow);
+  registerDeviceSession_(ss, userId, sessionToken);
 
   return jsonResponse_({
     success: true,
@@ -497,6 +558,7 @@ function handleLogin_(params) {
       var sessionToken = Utilities.getUuid();
 
       usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(sessionToken);
+      registerDeviceSession_(ss, userId, sessionToken);
 
       var purgedCount = purgeExpiredTrash_(ss, userId);
 
@@ -573,8 +635,10 @@ function handleResetPassword_(params) {
         return jsonResponse_({ success: false, message: "Security PIN does not match." });
       }
 
+      var resetUid = String(data[r][h.User_ID]).trim();
       usersSheet.getRange(r + 1, h.Password_Hash + 1).setNumberFormat("@").setValue(sha256Hex_(newPassword));
       usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+      revokeDeviceSession_(ss, resetUid, "", true);
 
       return jsonResponse_({
         success: true,
@@ -596,9 +660,13 @@ function handleLogout_(params) {
     return jsonResponse_({ success: true });
   }
 
-  auth.sheet
-    .getRange(auth.rowIndex, auth.headerMap.Session_Token + 1)
-    .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+  revokeDeviceSession_(ss, userId, sessionToken, false);
+  var primaryTok = String(auth.rowData[auth.headerMap.Session_Token] || "").trim();
+  if (timingSafeEquals_(primaryTok, sessionToken)) {
+    auth.sheet
+      .getRange(auth.rowIndex, auth.headerMap.Session_Token + 1)
+      .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+  }
 
   return jsonResponse_({ success: true });
 }

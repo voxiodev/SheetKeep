@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v7";
+const CACHE_VERSION = "v10";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -8,11 +8,11 @@ const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
-  "/css/style.css?v=7",
-  "/js/auth-session.js?v=7",
-  "/js/pwa.js?v=7",
-  "/js/workspace-utils.js?v=7",
-  "/js/script.js?v=7",
+  "/css/style.css?v=10",
+  "/js/auth-session.js?v=10",
+  "/js/pwa.js?v=10",
+  "/js/workspace-utils.js?v=10",
+  "/js/script.js?v=10",
   "/apple-touch-icon.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -191,12 +191,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2. Network-First for API calls (never cache sensitive /api/session no-store payloads)
+  // 2. Network-First for API calls (never cache sensitive /api/* no-store payloads)
   if (isApiRequest(url)) {
-    const isSensitiveSession =
-      url.origin === self.location.origin && url.pathname === "/api/session";
+    const isSensitiveApi =
+      url.origin === self.location.origin && url.pathname.startsWith("/api/");
     event.respondWith(
-      networkFirst(request, RUNTIME_CACHE, null, !isSensitiveSession)
+      networkFirst(request, RUNTIME_CACHE, null, !isSensitiveApi)
     );
     return;
   }

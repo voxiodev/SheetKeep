@@ -84,7 +84,7 @@
       name: "SheetKeep",
       short_name: "SheetKeep",
       description:
-        "Enterprise Google Keep-style multi-user notes PWA connected to Google Sheets via Google Apps Script.",
+        "Fast, private multi-user notes workspace with offline access and note sharing.",
       start_url: "/",
       scope: "/",
       display: "standalone",

@@ -340,6 +340,7 @@ html.light-mode .note-card:hover {
 }
 
 html.light-mode #edit-modal,
+html.light-mode #share-modal,
 html.light-mode #install-modal,
 html.light-mode #empty-bin-modal,
 html.light-mode #change-pass-modal {
@@ -370,6 +371,49 @@ html.light-mode .pin-btn-active {
   background-color: #fef3c7 !important;
   border-color: #f59e0b !important;
   color: #92400e !important;
+}
+
+.share-perm-active {
+  background-color: #24304d !important;
+  color: #ffffff !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+html.light-mode .share-perm-active {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12) !important;
+}
+
+html.light-mode #share-public-toggle.bg-indigo-600 {
+  background-color: #4f46e5 !important;
+}
+
+html.light-mode #share-public-toggle.bg-slate-600 {
+  background-color: #cbd5e1 !important;
+}
+
+html.light-mode #share-public-knob {
+  background-color: #ffffff !important;
+}
+
+/* Mobile PWA safe-area insets (iPhone notch / Android gesture bar) */
+header {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+#mobile-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  height: calc(62px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Prevent iOS Safari forced viewport zoom on editable mobile inputs while keeping readonly share links compact */
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([readonly]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 html.light-mode ::-webkit-scrollbar-thumb {
