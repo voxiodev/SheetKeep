@@ -286,6 +286,7 @@ function enterWorkspace(authData, purgedCount) {
   document.getElementById("auth-screen").classList.add("hidden");
   document.getElementById("app-screen").classList.remove("hidden");
   document.getElementById("mobile-bottom-nav").classList.remove("hidden");
+  if (pwaController) pwaController.syncVisibility(true);
 
   document.getElementById("sidebar-fullname").textContent = session.fullName;
   document.getElementById("sidebar-email").textContent = session.email || "";
@@ -323,6 +324,7 @@ async function logoutUser() {
   document.getElementById("app-screen").classList.add("hidden");
   document.getElementById("mobile-bottom-nav").classList.add("hidden");
   document.getElementById("auth-screen").classList.remove("hidden");
+  if (pwaController) pwaController.syncVisibility(false);
   switchAuthTab("login");
   notify("info", "Signed Out", "Session ended safely.");
 }
@@ -842,30 +844,10 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   }
 });
 
-// PWA Install Prompt & Service Worker Registration
-let deferredPrompt = null;
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredPrompt = e;
-});
-document.getElementById("pwa-install-btn").addEventListener("click", async () => {
-  if (deferredPrompt) {
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === "accepted") document.getElementById("pwa-install-btn").classList.add("hidden");
-    deferredPrompt = null;
-  } else {
-    document.getElementById("install-modal").classList.remove("hidden");
-  }
-});
-document.getElementById("install-modal-close").addEventListener("click", () => document.getElementById("install-modal").classList.add("hidden"));
-document.getElementById("install-modal-ok").addEventListener("click", () => document.getElementById("install-modal").classList.add("hidden"));
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  });
-}
+// PWA Install Prompt, Standalone Auto-Hide & Auto-Updating Service Worker
+const pwaController = window.SheetKeepPWA
+  ? window.SheetKeepPWA.initPWA({ onNotify: notify, isSignedIn: false })
+  : null;
 
 // Online / Offline Floating Notifications
 window.addEventListener("offline", () => notify("info", "Offline Mode", "Showing locally cached notes.", 4500));
