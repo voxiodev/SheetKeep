@@ -1,0 +1,208 @@
+const CACHE_VERSION = "v3";
+const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
+const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
+const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
+const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE];
+
+const SHELL_ASSETS = [
+  "/",
+  "/index.html",
+  "/manifest.json",
+  "/css/style.css",
+  "/js/auth-session.js",
+  "/js/pwa.js",
+  "/js/workspace-utils.js",
+  "/js/script.js",
+  "/apple-touch-icon.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-192.png",
+  "/icons/icon-maskable-512.png"
+];
+
+const STATIC_ASSET_RE =
+  /\.(?:css|js|mjs|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot|json)$/i;
+
+const EXTERNAL_STATIC_HOSTS = new Set([
+  "fonts.googleapis.com",
+  "fonts.gstatic.com",
+  "cdn.jsdelivr.net",
+  "cdn.tailwindcss.com"
+]);
+
+const API_HOSTS = new Set([
+  "script.google.com",
+  "script.googleusercontent.com"
+]);
+
+function isHtmlRequest(request, url) {
+  if (request.mode === "navigate") return true;
+  const accept = request.headers.get("accept") || "";
+  if (accept.includes("text/html")) return true;
+  return url.origin === self.location.origin && (url.pathname === "/" || url.pathname.endsWith(".html"));
+}
+
+function isApiRequest(url) {
+  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {
+    return true;
+  }
+  return API_HOSTS.has(url.hostname);
+}
+
+function isStaticAssetRequest(request, url) {
+  if (url.origin === self.location.origin) {
+    if (url.pathname === "/sw.js" || url.pathname === "/service-worker.js") {
+      return false;
+    }
+    return STATIC_ASSET_RE.test(url.pathname);
+  }
+  return EXTERNAL_STATIC_HOSTS.has(url.hostname);
+}
+
+function isNoStoreResponse(response) {
+  const cc = (response && response.headers && response.headers.get("cache-control")) || "";
+  return cc.toLowerCase().includes("no-store");
+}
+
+async function networkFirst(request, cacheName, fallbackUrl, allowCache) {
+  try {
+    const fetchOpts =
+      new URL(request.url).origin === self.location.origin
+        ? { cache: "no-cache" }
+        : undefined;
+    const networkResponse = await fetch(request, fetchOpts);
+    if (
+      allowCache &&
+      networkResponse &&
+      networkResponse.ok &&
+      !isNoStoreResponse(networkResponse)
+    ) {
+      const copy = networkResponse.clone();
+      caches.open(cacheName).then((cache) => cache.put(request, copy)).catch(() => {});
+    }
+    return networkResponse;
+  } catch (_err) {
+    if (allowCache) {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+    }
+    if (fallbackUrl) {
+      const fallback = await caches.match(fallbackUrl);
+      if (fallback) return fallback;
+    }
+    if (new URL(request.url).pathname.startsWith("/api/")) {
+      return new Response(
+        JSON.stringify({ success: false, authenticated: false, offline: true, message: "Offline" }),
+        {
+          status: 503,
+          statusText: "Service Unavailable",
+          headers: { "Content-Type": "application/json; charset=utf-8" }
+        }
+      );
+    }
+    return new Response("Offline", {
+      status: 503,
+      statusText: "Offline",
+      headers: { "Content-Type": "text/plain; charset=utf-8" }
+    });
+  }
+}
+
+async function staleWhileRevalidate(request, cacheName, event) {
+  const cache = await caches.open(cacheName);
+  const cachedResponse = (await cache.match(request)) || (await caches.match(request));
+
+  const networkPromise = fetch(request)
+    .then((networkResponse) => {
+      if (
+        networkResponse &&
+        (networkResponse.ok || networkResponse.type === "opaque") &&
+        !isNoStoreResponse(networkResponse)
+      ) {
+        cache.put(request, networkResponse.clone()).catch(() => {});
+      }
+      return networkResponse;
+    })
+    .catch(() => null);
+
+  if (cachedResponse) {
+    event.waitUntil(networkPromise);
+    return cachedResponse;
+  }
+
+  const networkResponse = await networkPromise;
+  if (networkResponse) return networkResponse;
+
+  return new Response("Offline", {
+    status: 503,
+    statusText: "Offline",
+    headers: { "Content-Type": "text/plain; charset=utf-8" }
+  });
+}
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) =>
+      Promise.allSettled(
+        SHELL_ASSETS.map((assetUrl) =>
+          fetch(assetUrl, { cache: "no-cache" })
+            .then((res) => {
+              if (res && res.ok) return cache.put(assetUrl, res);
+            })
+            .catch(() => {})
+        )
+      )
+    )
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => !ACTIVE_CACHES.includes(key))
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return;
+
+  // 1. Network-First for HTML documents
+  if (isHtmlRequest(request, url)) {
+    event.respondWith(networkFirst(request, SHELL_CACHE, "/index.html", true));
+    return;
+  }
+
+  // 2. Network-First for API calls (never cache sensitive /api/session no-store payloads)
+  if (isApiRequest(url)) {
+    const isSensitiveSession =
+      url.origin === self.location.origin && url.pathname === "/api/session";
+    event.respondWith(
+      networkFirst(request, RUNTIME_CACHE, null, !isSensitiveSession)
+    );
+    return;
+  }
+
+  // 3. Stale-While-Revalidate for static assets
+  if (isStaticAssetRequest(request, url)) {
+    event.respondWith(staleWhileRevalidate(request, STATIC_CACHE, event));
+  }
+});

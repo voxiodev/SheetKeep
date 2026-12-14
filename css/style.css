@@ -346,6 +346,16 @@ html.light-mode #change-pass-modal {
   background-color: rgba(15, 23, 42, 0.45) !important;
 }
 
+html.light-mode #offline-banner {
+  background-color: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #78350f !important;
+}
+
+html.light-mode #offline-banner svg {
+  color: #b45309 !important;
+}
+
 html.light-mode ::-webkit-scrollbar-thumb {
   background: rgba(100, 116, 139, 0.3);
 }

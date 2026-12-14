@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const pwa = require("../js/pwa.js");
 
 test("isStandaloneMode detects standalone display-mode, iOS standalone, and TWA referrer", () => {
@@ -97,17 +99,42 @@ test("resolveInstallAction uses native prompt directly when available and avoids
   );
 });
 
-test("buildManifestConfig produces relative-path standalone manifest with 192, 512, and maskable icons", () => {
-  const manifest = pwa.buildManifestConfig();
-  assert.equal(manifest.id, "./");
-  assert.equal(manifest.start_url, "./");
-  assert.equal(manifest.scope, "./");
-  assert.equal(manifest.display, "standalone");
-  assert.equal(manifest.name, "SheetKeep");
-  assert.ok(manifest.short_name.length <= 12);
-  assert.equal(manifest.icons.length, 3);
-  assert.deepEqual(
-    manifest.icons.map((i) => `${i.sizes}:${i.purpose}`),
-    ["192x192:any", "512x512:any", "512x512:maskable"]
+test("getConnectivityState returns exact offline banner warning message and visibility", () => {
+  assert.deepEqual(pwa.getConnectivityState(false), {
+    isOnline: false,
+    showBanner: true,
+    message: "No internet connection. Please check your network."
+  });
+  assert.deepEqual(pwa.getConnectivityState(true), {
+    isOnline: true,
+    showBanner: false,
+    message: "No internet connection. Please check your network."
+  });
+});
+
+test("buildManifestConfig and manifest.json satisfy WebAPK standalone requirements", () => {
+  const manifestFromHelper = pwa.buildManifestConfig();
+  const manifestFromDisk = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8")
   );
+
+  for (const manifest of [manifestFromHelper, manifestFromDisk]) {
+    assert.equal(manifest.id, "/");
+    assert.equal(manifest.name, "SheetKeep");
+    assert.equal(manifest.short_name, "SheetKeep");
+    assert.ok(manifest.short_name.length <= 12);
+    assert.equal(manifest.start_url, "/");
+    assert.equal(manifest.scope, "/");
+    assert.equal(manifest.display, "standalone");
+    assert.ok(manifest.background_color);
+    assert.ok(manifest.theme_color);
+    assert.ok(
+      manifest.icons.some((i) => i.sizes === "192x192" && i.purpose.includes("maskable")),
+      "must include 192x192 maskable PNG"
+    );
+    assert.ok(
+      manifest.icons.some((i) => i.sizes === "512x512" && i.purpose.includes("maskable")),
+      "must include 512x512 maskable PNG"
+    );
+  }
 });

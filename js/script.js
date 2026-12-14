@@ -220,9 +220,10 @@ function notify(type, title, message, durationMs) {
 }
 
 // =========================================================================
-// STATE & API HELPERS (Session token stays strictly in JS memory)
+// STATE & API HELPERS (Persistent localStorage + HttpOnly cookie session)
 // =========================================================================
 let session = null;
+let isAuthLoading = true;
 let notes = [];
 let activeTab = "notes"; // 'notes' | 'trash' | 'profile'
 let selectedCategory = "All";
@@ -481,10 +482,42 @@ function setProfileEditMode(editing) {
   }
 }
 
+function setAuthLoading(loading) {
+  isAuthLoading = Boolean(loading);
+  const loader = document.getElementById("auth-loading-screen");
+  if (loader) loader.classList.toggle("hidden", !isAuthLoading);
+  document.documentElement.dataset.authLoading = String(isAuthLoading);
+  document.documentElement.dataset.authState = isAuthLoading
+    ? "loading"
+    : session
+      ? "authenticated"
+      : "unauthenticated";
+}
+
+function persistLocalSession(authData) {
+  if (!authData || !authData.userId || !authData.sessionToken) return null;
+  if (window.SheetKeepAuth && typeof window.SheetKeepAuth.savePersistedSession === "function") {
+    return window.SheetKeepAuth.savePersistedSession(safeStorage, authData);
+  }
+  try {
+    safeStorage.set("sheetkeep_auth_session", JSON.stringify(authData));
+  } catch (e) {}
+  return authData;
+}
+
+function clearLocalSession() {
+  if (window.SheetKeepAuth && typeof window.SheetKeepAuth.clearPersistedSession === "function") {
+    window.SheetKeepAuth.clearPersistedSession(safeStorage);
+  } else {
+    safeStorage.remove("sheetkeep_auth_session");
+  }
+}
+
 async function persistSessionCookie(authData) {
   if (!authData || !authData.userId || !authData.sessionToken) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   try {
-    await fetch("./api/session", {
+    await fetch("/api/session", {
       method: "POST",
       credentials: "same-origin",
       headers: {
@@ -500,13 +533,14 @@ async function persistSessionCookie(authData) {
       })
     });
   } catch (e) {
-    // Non-fatal on static-only hosting
+    // Non-fatal on static-only hosting or offline launch
   }
 }
 
 async function clearSessionCookie() {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   try {
-    await fetch("./api/session", {
+    await fetch("/api/session", {
       method: "DELETE",
       credentials: "same-origin",
       headers: { "X-Requested-With": "SheetKeep" }
@@ -516,22 +550,47 @@ async function clearSessionCookie() {
   }
 }
 
+async function fetchServerCookieSession() {
+  const res = await fetch("/api/session", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store"
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
+    return json.data;
+  }
+  return null;
+}
+
 async function restoreSessionOnLoad() {
+  setAuthLoading(true);
   try {
-    const res = await fetch("./api/session", {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store"
-    });
-    if (!res.ok) return;
-    const json = await res.json();
-    if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
+    const authResolver = window.SheetKeepAuth && window.SheetKeepAuth.resolveInitialAuthState;
+    const result = authResolver
+      ? await authResolver({
+          storage: safeStorage,
+          fetchServerSession: fetchServerCookieSession
+        })
+      : { authenticated: false, session: null };
+
+    if (result && result.authenticated && result.session) {
       const savedTab = safeStorage.get("sheetkeep_active_tab");
       const validTab = savedTab === "trash" || savedTab === "profile" ? savedTab : "notes";
-      enterWorkspace(json.data, 0, { skipPersist: true, initialTab: validTab });
+      enterWorkspace(result.session, 0, {
+        skipPersist: false,
+        initialTab: validTab
+      });
+      return;
     }
-  } catch (e) {
-    // Keep logged-out screen if no server session
+
+    // Only show login screen after auth restoration completes with no saved session
+    document.getElementById("header-loggedout-pill").classList.remove("hidden");
+    document.getElementById("auth-screen").classList.remove("hidden");
+    if (pwaController) pwaController.syncVisibility(false);
+  } finally {
+    setAuthLoading(false);
   }
 }
 
@@ -580,7 +639,7 @@ function setWorkspaceTab(tab) {
 
 function enterWorkspace(authData, purgedCount, options) {
   const opts = options || {};
-  session = authData;
+  session = Object.assign({}, authData);
   const startTab = opts.initialTab === "trash" || opts.initialTab === "profile" ? opts.initialTab : "notes";
   activeTab = startTab;
   selectedCategory = "All";
@@ -589,8 +648,10 @@ function enterWorkspace(authData, purgedCount, options) {
   if (authData && (authData.theme === "light" || authData.theme === "dark")) {
     applyTheme(authData.theme);
   }
+  const sessionToPersist = Object.assign({}, session, { theme: currentTheme });
+  persistLocalSession(sessionToPersist);
   if (!opts.skipPersist) {
-    persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+    persistSessionCookie(sessionToPersist);
   }
 
   document.getElementById("brand-badge-loggedout").classList.add("hidden");
@@ -601,6 +662,7 @@ function enterWorkspace(authData, purgedCount, options) {
   document.getElementById("auth-screen").classList.add("hidden");
   document.getElementById("app-screen").classList.remove("hidden");
   document.getElementById("mobile-bottom-nav").classList.remove("hidden");
+  setAuthLoading(false);
   if (pwaController) pwaController.syncVisibility(true);
 
   syncProfileIdentityUI();
@@ -608,21 +670,42 @@ function enterWorkspace(authData, purgedCount, options) {
 
   notes = loadCache();
   setWorkspaceTab(startTab);
-  setSyncStatus(notes.length > 0 ? "Loaded from cache · Syncing..." : "Syncing with Google Sheets...");
+  setSyncStatus(
+    navigator.onLine === false
+      ? "Offline — showing cached notes"
+      : notes.length > 0
+        ? "Loaded from cache · Syncing..."
+        : "Syncing with Google Sheets..."
+  );
 
   if (purgedCount && purgedCount > 0) {
     notify("info", "Recycle Bin Cleaned", "Auto-cleaned " + purgedCount + " note(s) older than 30 days from Recycle Bin.");
   }
-  syncFromSheets(notes.length > 0, false);
+  if (navigator.onLine !== false) {
+    syncFromSheets(notes.length > 0, false);
+  }
 }
 
-async function logoutUser(silentToast) {
+async function logoutUser(options) {
+  // Accept either boolean silentToast or { explicit, silentToast }
+  const opts =
+    typeof options === "boolean"
+      ? { explicit: true, silentToast: options }
+      : (options && typeof options === "object" && !(options instanceof Event))
+        ? options
+        : { explicit: true, silentToast: false };
+
   if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
   const prevSession = session;
   session = null;
   notes = [];
   safeStorage.remove("sheetkeep_active_tab");
-  clearSessionCookie();
+
+  // Only clear persistent localStorage & server session cookie on explicit Logout
+  if (opts.explicit !== false) {
+    clearLocalSession();
+    clearSessionCookie();
+  }
   if (prevSession) {
     apiPost({ action: "logout", userId: prevSession.userId, sessionToken: prevSession.sessionToken }).catch(() => {});
   }
@@ -642,9 +725,10 @@ async function logoutUser(silentToast) {
   document.getElementById("app-screen").classList.add("hidden");
   document.getElementById("mobile-bottom-nav").classList.add("hidden");
   document.getElementById("auth-screen").classList.remove("hidden");
+  setAuthLoading(false);
   if (pwaController) pwaController.syncVisibility(false);
   switchAuthTab("login");
-  if (!silentToast) {
+  if (!opts.silentToast) {
     notify("info", "Signed Out", "Session ended safely.");
   }
 }
@@ -669,7 +753,10 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       if (res.theme === "light" || res.theme === "dark") {
         if (res.theme !== currentTheme) {
           applyTheme(res.theme);
-          persistSessionCookie(Object.assign({}, session, { theme: res.theme }));
+          const updatedSession = Object.assign({}, session, { theme: res.theme });
+          session = updatedSession;
+          persistLocalSession(updatedSession);
+          persistSessionCookie(updatedSession);
         }
       }
       const nowStr = formatIST(new Date());
@@ -681,8 +768,11 @@ async function syncFromSheets(silent, notifyOnSuccess) {
         notify("success", "Workspace Synced", "Notes synced at " + nowStr + " IST.");
       }
     } else if (res && res.success === false && String(res.message || "").toLowerCase().includes("unauthorized")) {
-      notify("info", "Session Expired", "Your session ended on another device. Please sign in again.");
-      logoutUser(true);
+      // Keep the user's local session active until they explicitly click Sign Out
+      setSyncStatus("Sync paused — sign out & sign in to refresh cloud token");
+      if (!silent) {
+        notify("info", "Cloud Sync Paused", "Your cloud token changed on another device. Cached notes remain available until you sign out.");
+      }
     } else {
       setSyncStatus((res && res.message) || "Offline — showing cached notes");
       if (!silent) notify("error", "Sync Unavailable", (res && res.message) || "Could not sync notes.");
@@ -1233,8 +1323,8 @@ document.getElementById("forgot-form").addEventListener("submit", async (e) => {
   }
 });
 
-document.getElementById("header-logout-btn").addEventListener("click", logoutUser);
-document.getElementById("profile-logout-btn").addEventListener("click", logoutUser);
+document.getElementById("header-logout-btn").addEventListener("click", () => logoutUser({ explicit: true }));
+document.getElementById("profile-logout-btn").addEventListener("click", () => logoutUser({ explicit: true }));
 
 document.getElementById("desk-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
 document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
@@ -1478,6 +1568,9 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", () =>
     return;
   }
   saveProfilePrefs(session.userId, { fullName: newName, phone: newPhone });
+  session.fullName = newName;
+  persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+  persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
   syncProfileIdentityUI();
   setProfileEditMode(false);
   notify("success", "Profile Updated", "Display preferences saved for this workspace.");
@@ -1553,7 +1646,9 @@ document.getElementById("theme-toggle-btn").addEventListener("click", async () =
   applyTheme(next);
   if (session) {
     session.theme = next;
-    persistSessionCookie(Object.assign({}, session, { theme: next }));
+    const updatedSession = Object.assign({}, session, { theme: next });
+    persistLocalSession(updatedSession);
+    persistSessionCookie(updatedSession);
     const res = await syncThemeToSheets(next);
     if (res.synced) {
       notify(
@@ -1661,14 +1756,23 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   }
 });
 
-// PWA Install Prompt, Standalone Auto-Hide & Auto-Updating Service Worker
+// PWA Install Prompt, Offline Banner, Standalone Auto-Hide & Auto-Updating Service Worker
 const pwaController = window.SheetKeepPWA
-  ? window.SheetKeepPWA.initPWA({ onNotify: notify, isSignedIn: false })
+  ? window.SheetKeepPWA.initPWA({
+      onNotify: notify,
+      isSignedIn: false,
+      onOffline: () => {
+        if (session) setSyncStatus("Offline — showing cached notes");
+      },
+      onOnline: () => {
+        notify("success", "Back Online", "Connection restored.", 3000);
+        if (session) {
+          persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+          syncFromSheets(true, false);
+        }
+      }
+    })
   : null;
-
-// Online / Offline Floating Notifications
-window.addEventListener("offline", () => notify("info", "Offline Mode", "Showing locally cached notes.", 4500));
-window.addEventListener("online", () => notify("success", "Back Online", "Connection restored.", 3000));
 
 // Init
 const pickComposerColor = (k) => {

@@ -7,6 +7,8 @@
     root.SheetKeepPWA = api;
   }
 })(typeof window !== "undefined" ? window : globalThis, function () {
+  const OFFLINE_BANNER_MESSAGE = "No internet connection. Please check your network.";
+
   function isStandaloneMode(win) {
     const w = win || (typeof window !== "undefined" ? window : null);
     if (!w) return false;
@@ -61,20 +63,30 @@
     return "browser-guide";
   }
 
+  function getConnectivityState(isOnline) {
+    const online = isOnline !== false;
+    return {
+      isOnline: online,
+      showBanner: !online,
+      message: OFFLINE_BANNER_MESSAGE
+    };
+  }
+
   function buildManifestConfig(iconOverrides) {
     const icons = iconOverrides || {
-      icon192: "./icons/icon-192.png",
-      icon512: "./icons/icon-512.png",
-      maskable512: "./icons/icon-maskable-512.png"
+      icon192: "/icons/icon-192.png",
+      icon512: "/icons/icon-512.png",
+      maskable192: "/icons/icon-maskable-192.png",
+      maskable512: "/icons/icon-maskable-512.png"
     };
     return {
-      id: "./",
+      id: "/",
       name: "SheetKeep",
       short_name: "SheetKeep",
       description:
         "Enterprise Google Keep-style multi-user notes PWA connected to Google Sheets via Google Apps Script.",
-      start_url: "./",
-      scope: "./",
+      start_url: "/",
+      scope: "/",
       display: "standalone",
       orientation: "portrait-primary",
       theme_color: "#0B0F17",
@@ -93,10 +105,16 @@
           purpose: "any"
         },
         {
+          src: icons.maskable192 || icons.icon192,
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any maskable"
+        },
+        {
           src: icons.maskable512,
           sizes: "512x512",
           type: "image/png",
-          purpose: "maskable"
+          purpose: "any maskable"
         }
       ]
     };
@@ -162,19 +180,26 @@
   async function ensureIconsAndManifest() {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     try {
-      const res = await fetch("./icons/icon-192.png", { method: "HEAD" });
+      const res = await fetch("/icons/icon-192.png", { method: "HEAD" });
       if (res && res.ok) return;
     } catch (_) {
-      // Fall through to HTML5 Canvas PNG fallback if static icons are unavailable
+      // Static icon check failed (e.g. offline); keep static <link rel="manifest"> intact
+      return;
     }
 
     const icon192 = generateCanvasIconDataUrl(192, false);
     const icon512 = generateCanvasIconDataUrl(512, false);
+    const maskable192 = generateCanvasIconDataUrl(192, true);
     const maskable512 = generateCanvasIconDataUrl(512, true);
     const apple180 = generateCanvasIconDataUrl(180, true);
     if (!icon192 || !icon512) return;
 
-    const manifestObj = buildManifestConfig({ icon192, icon512, maskable512 });
+    const manifestObj = buildManifestConfig({
+      icon192,
+      icon512,
+      maskable192,
+      maskable512
+    });
     const blob = new Blob([JSON.stringify(manifestObj)], {
       type: "application/manifest+json"
     });
@@ -197,6 +222,8 @@
   function initPWA(options) {
     const opts = options || {};
     const onNotify = typeof opts.onNotify === "function" ? opts.onNotify : function () {};
+    const onOnline = typeof opts.onOnline === "function" ? opts.onOnline : function () {};
+    const onOffline = typeof opts.onOffline === "function" ? opts.onOffline : function () {};
 
     let deferredPrompt =
       (typeof window !== "undefined" && window.__deferredPWAInstallPrompt) || null;
@@ -206,7 +233,7 @@
 
     let isSignedIn = Boolean(opts.isSignedIn);
     let isInstalled = isStandaloneMode(window);
-    let hasReloadedForUpdate = false;
+    let swRegistration = null;
     const platform = detectPlatform();
 
     const installBtn = document.getElementById("pwa-install-btn");
@@ -215,6 +242,43 @@
     const installModalOk = document.getElementById("install-modal-ok");
     const iosStepsEl = document.getElementById("install-modal-ios-steps");
     const genericStepsEl = document.getElementById("install-modal-generic-steps");
+    const offlineBanner = document.getElementById("offline-banner");
+    const offlineBannerText = document.getElementById("offline-banner-text");
+
+    function updateConnectivityUI(onlineOverride) {
+      const online =
+        typeof onlineOverride === "boolean"
+          ? onlineOverride
+          : typeof navigator !== "undefined"
+            ? navigator.onLine !== false
+            : true;
+      const state = getConnectivityState(online);
+
+      if (offlineBannerText) {
+        offlineBannerText.textContent = state.message;
+      }
+      if (offlineBanner) {
+        offlineBanner.classList.toggle("hidden", !state.showBanner);
+        offlineBanner.setAttribute("aria-hidden", String(!state.showBanner));
+      }
+      if (typeof document !== "undefined" && document.documentElement) {
+        document.documentElement.dataset.connectivity = state.isOnline ? "online" : "offline";
+      }
+      return state;
+    }
+
+    window.addEventListener("offline", () => {
+      updateConnectivityUI(false);
+      onOffline();
+    });
+
+    window.addEventListener("online", () => {
+      updateConnectivityUI(true);
+      if (swRegistration) {
+        swRegistration.update().catch(() => {});
+      }
+      onOnline();
+    });
 
     function closeInstallModal() {
       if (installModal) installModal.classList.add("hidden");
@@ -335,21 +399,26 @@
       if (e.key === "Escape") closeInstallModal();
     });
 
-    // Register Network-First Service Worker with automatic background updates
+    // Register sw.js with Network-First (HTML/API), Stale-While-Revalidate (static),
+    // and silent automatic updates via controllerchange auto-reload
     if ("serviceWorker" in navigator) {
-      const hadController = Boolean(navigator.serviceWorker.controller);
+      let refreshing = false;
+      let hadController = Boolean(navigator.serviceWorker.controller);
 
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (hadController && !hasReloadedForUpdate) {
-          hasReloadedForUpdate = true;
+        if (hadController && !refreshing) {
+          refreshing = true;
           window.location.reload();
+          return;
         }
+        hadController = true;
       });
 
       const registerSW = () => {
         navigator.serviceWorker
-          .register("./service-worker.js", { scope: "./", updateViaCache: "none" })
+          .register("/sw.js", { scope: "/", updateViaCache: "none" })
           .then((reg) => {
+            swRegistration = reg;
             if (reg.waiting) {
               reg.waiting.postMessage({ type: "SKIP_WAITING" });
             }
@@ -384,25 +453,30 @@
       }
     }
 
+    updateConnectivityUI();
     ensureIconsAndManifest();
     syncVisibility(isSignedIn);
 
     return {
       syncVisibility,
+      updateConnectivityUI,
       getState: () => ({
         isSignedIn,
         isInstalled,
         isStandalone: isStandaloneMode(window),
+        isOnline: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
         hasDeferredPrompt: Boolean(deferredPrompt)
       })
     };
   }
 
   return {
+    OFFLINE_BANNER_MESSAGE,
     isStandaloneMode,
     detectPlatform,
     shouldShowInstallButton,
     resolveInstallAction,
+    getConnectivityState,
     buildManifestConfig,
     generateCanvasIconDataUrl,
     ensureIconsAndManifest,

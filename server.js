@@ -69,11 +69,11 @@ app.get('/manifest.json', (_req, res) => {
   res.sendFile(path.join(__dirname, 'manifest.json'));
 });
 
-app.get('/service-worker.js', (_req, res) => {
+app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Service-Worker-Allowed', '/');
-  res.sendFile(path.join(__dirname, 'service-worker.js'));
+  res.sendFile(path.join(__dirname, 'sw.js'));
 });
 
 app.get('/apple-touch-icon.png', (_req, res) => {
