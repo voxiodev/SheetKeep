@@ -1,1094 +1,654 @@
-export const STANDALONE_INDEX_HTML = `<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Folio Notes — Cloud Notes Workspace</title>
+  <title>SheetKeep — Multi-User Notes PWA</title>
+  <meta name="description" content="Enterprise Google Keep-style multi-user notes PWA connected to Google Sheets via Google Apps Script." />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="SheetKeep" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
   <style>
-    :root {
-      --bg: #F8F9FB;
-      --surface: #FFFFFF;
-      --surface-glass: rgba(255, 255, 255, 0.82);
-      --border: rgba(15, 23, 42, 0.09);
-      --text: #0F172A;
-      --text-muted: #64748B;
-      --accent: #4F46E5;
-      --accent-hover: #4338CA;
-      --danger: #DC2626;
-      --radius: 16px;
-      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
-      --shadow-hover: 0 12px 28px -12px rgba(15, 23, 42, 0.14);
-
-      /* 7 Light Pastel Card Surfaces */
-      --note-default: #FFFFFF;
-      --note-yellow: #FEF9C3;
-      --note-mint: #DCFCE7;
-      --note-sky: #E0F2FE;
-      --note-lavender: #F3E8FF;
-      --note-rose: #FFE4E6;
-      --note-peach: #FFEDD5;
-    }
-
-    html.dark {
-      --bg: #0B0F17;
-      --surface: #141A26;
-      --surface-glass: rgba(11, 15, 23, 0.82);
-      --border: rgba(248, 250, 252, 0.09);
-      --text: #F1F5F9;
-      --text-muted: #94A3B8;
-      --accent: #818CF8;
-      --accent-hover: #6366F1;
-      --danger: #F87171;
-      --shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 10px 26px -14px rgba(0, 0, 0, 0.55);
-      --shadow-hover: 0 14px 32px -12px rgba(0, 0, 0, 0.65);
-
-      /* 7 Dark Pastel Card Surfaces */
-      --note-default: #141A26;
-      --note-yellow: #2B2512;
-      --note-mint: #112A21;
-      --note-sky: #112436;
-      --note-lavender: #231836;
-      --note-rose: #301620;
-      --note-peach: #302014;
-    }
-
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      min-height: 100vh;
-      overflow-x: hidden;
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      transition: background-color 200ms ease, color 200ms ease;
-    }
-    .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
-    .hidden { display: none !important; }
-
-    /* Header */
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      background: var(--surface-glass);
-      border-bottom: 1px solid var(--border);
-    }
-    .topbar-inner {
-      max-width: 1240px;
-      margin: 0 auto;
-      padding: 12px 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 1.05rem;
-      letter-spacing: -0.02em;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .brand-mark {
-      width: 30px;
-      height: 30px;
-      border-radius: 10px;
-      background: var(--accent);
-      color: #fff;
-      display: grid;
-      place-items: center;
-      font-weight: 700;
-      font-size: 0.9rem;
-    }
-    .search-wrap {
-      flex: 1;
-      max-width: 460px;
-      position: relative;
-    }
-    .search-icon {
-      position: absolute;
-      left: 13px;
-      top: 50%;
-      transform: translateY(-50%);
-      color: var(--text-muted);
-      pointer-events: none;
-    }
-    .search-input {
-      width: 100%;
-      padding: 10px 14px 10px 38px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      font: inherit;
-      font-size: 0.9rem;
-      outline: none;
-      transition: border-color 150ms ease, box-shadow 150ms ease;
-    }
-    .search-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
-    }
-    .actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    /* Buttons */
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      border-radius: 11px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      font: inherit;
-      font-size: 0.85rem;
-      font-weight: 500;
-      padding: 8px 13px;
-      min-height: 38px;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease;
-    }
-    .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
-    .btn-primary {
-      background: var(--accent);
-      color: #fff;
-      border-color: transparent;
-    }
-    .btn-primary:hover { background: var(--accent-hover); border-color: transparent; }
-    .btn-danger { color: var(--danger); }
-    .btn-icon { width: 38px; padding: 0; }
-
-    /* Auth Screen */
-    .auth-shell {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-    }
-    .auth-card {
-      width: 100%;
-      max-width: 440px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow);
-      padding: 28px;
-    }
-    .auth-tabs {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 4px;
-      padding: 4px;
-      background: var(--bg);
-      border-radius: 12px;
-      margin: 20px 0;
-    }
-    .auth-tab {
-      border: 0;
-      background: transparent;
-      color: var(--text-muted);
-      font: inherit;
-      font-size: 0.82rem;
-      font-weight: 600;
-      padding: 9px 8px;
-      border-radius: 9px;
-      cursor: pointer;
-      transition: background-color 150ms ease, color 150ms ease;
-    }
-    .auth-tab.active {
-      background: var(--surface);
-      color: var(--text);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-    }
-    .field { margin-bottom: 14px; }
-    .field label {
-      display: block;
-      font-size: 0.8rem;
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: var(--text-muted);
-    }
-    .field input, .field textarea {
-      width: 100%;
-      padding: 11px 13px;
-      border-radius: 11px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font: inherit;
-      font-size: 0.92rem;
-      outline: none;
-    }
-    .field input:focus, .field textarea:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
-    }
-    .alert {
-      font-size: 0.84rem;
-      padding: 10px 12px;
-      border-radius: 10px;
-      margin-bottom: 14px;
-      border: 1px solid var(--border);
-    }
-    .alert-error { color: var(--danger); background: rgba(220, 38, 38, 0.08); }
-    .alert-success { color: #16A34A; background: rgba(22, 163, 74, 0.09); }
-
-    /* Workspace Main */
-    .main {
-      max-width: 1240px;
-      margin: 0 auto;
-      padding: 24px 20px 64px;
-    }
-    .toolbar-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      margin-bottom: 24px;
-    }
-    .color-filters {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .color-dot {
-      width: 24px;
-      height: 24px;
-      border-radius: 999px;
-      border: 2px solid var(--border);
-      cursor: pointer;
-      transition: transform 150ms ease, box-shadow 150ms ease;
-    }
-    .color-dot:hover { transform: scale(1.12); }
-    .color-dot.active {
-      box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
-    }
-
-    /* Quick Composer */
-    .composer {
-      max-width: 680px;
-      margin: 0 auto 32px;
-      border-radius: var(--radius);
-      border: 1px solid var(--border);
-      background: var(--surface);
-      box-shadow: var(--shadow);
-      padding: 16px 18px;
-      transition: background-color 180ms ease;
-    }
-    .composer input, .composer textarea {
-      width: 100%;
-      border: 0;
-      background: transparent;
-      color: var(--text);
-      font: inherit;
-      outline: none;
-      resize: none;
-    }
-    .composer-title { font-size: 1rem; font-weight: 600; margin-bottom: 8px; }
-    .composer-body { font-size: 0.92rem; line-height: 1.55; min-height: 64px; }
-    .composer-footer {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-    }
-
-    /* Notes Grid */
-    .section-label {
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--text-muted);
-      margin: 0 0 14px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .notes-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-      gap: 16px;
-      margin-bottom: 32px;
-    }
-    .note-card {
-      border-radius: var(--radius);
-      border: 1px solid var(--border);
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      box-shadow: var(--shadow);
-      transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease;
-    }
-    .note-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
-    .note-card-head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .note-title {
-      margin: 0;
-      font-size: 1rem;
-      font-weight: 600;
-      line-height: 1.35;
-      word-break: break-word;
-    }
-    .note-content {
-      margin: 0;
-      font-size: 0.9rem;
-      line-height: 1.6;
-      white-space: pre-wrap;
-      word-break: break-word;
-      color: var(--text);
-      opacity: 0.9;
-      flex: 1;
-    }
-    .note-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
-      font-size: 0.76rem;
-      color: var(--text-muted);
-    }
-    .note-actions { display: flex; align-items: center; gap: 4px; }
-    .icon-btn {
-      width: 32px;
-      height: 32px;
-      border-radius: 9px;
-      border: 0;
-      background: transparent;
-      color: var(--text-muted);
-      cursor: pointer;
-      display: grid;
-      place-items: center;
-      transition: background-color 140ms ease, color 140ms ease;
-    }
-    .icon-btn:hover { background: rgba(100, 116, 139, 0.14); color: var(--text); }
-    .icon-btn.pinned { color: var(--accent); }
-
-    /* Note Colors */
-    .bg-default { background: var(--note-default); }
-    .bg-yellow { background: var(--note-yellow); }
-    .bg-mint { background: var(--note-mint); }
-    .bg-sky { background: var(--note-sky); }
-    .bg-lavender { background: var(--note-lavender); }
-    .bg-rose { background: var(--note-rose); }
-    .bg-peach { background: var(--note-peach); }
-
-    /* Modals & Toast */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 60;
-      background: rgba(15, 23, 42, 0.52);
-      backdrop-filter: blur(6px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-    }
-    .modal {
-      width: 100%;
-      max-width: 540px;
-      max-height: 85vh;
-      overflow-y: auto;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px;
-      box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.35);
-    }
-    .toast {
-      position: fixed;
-      bottom: 20px;
-      right: 20px;
-      z-index: 70;
-      background: var(--text);
-      color: var(--bg);
-      padding: 10px 16px;
-      border-radius: 12px;
-      font-size: 0.85rem;
-      font-weight: 500;
-      box-shadow: var(--shadow-hover);
-    }
-    .empty-state {
-      text-align: center;
-      padding: 56px 20px;
-      border: 1px dashed var(--border);
-      border-radius: var(--radius);
-      color: var(--text-muted);
-    }
-
-    @media (max-width: 720px) {
-      .topbar-inner { flex-wrap: wrap; padding: 10px 14px; gap: 10px; }
-      .search-wrap { order: 3; flex-basis: 100%; max-width: none; }
-      .btn-label { display: none; }
-      .main { padding: 16px 14px 48px; }
-    }
+    body { font-family: "DM Sans", system-ui, sans-serif; background: #F8F9FA; color: #111827; }
+    h1, h2, h3, .font-display { font-family: "Plus Jakarta Sans", system-ui, sans-serif; }
+    .font-mono-tabular { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+    .sortable-ghost { opacity: 0.35; transform: scale(0.98); }
+    .sortable-chosen { box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.14); }
   </style>
 </head>
-<body>
-  <!-- AUTH VIEW -->
-  <section id="authView" class="auth-shell">
-    <div class="auth-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div class="brand">
-          <div class="brand-mark">F</div>
-          <span>Folio Notes</span>
-        </div>
-        <button id="authThemeBtn" class="btn btn-icon" type="button" aria-label="Toggle color theme">◐</button>
+<body class="min-h-screen bg-[#F8F9FA] text-slate-900">
+  <!-- Top Bar -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 shrink-0">
+        <span class="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">SheetKeep</span>
       </div>
-      <p style="margin:10px 0 0;font-size:0.88rem;color:var(--text-muted);line-height:1.5;">
-        Multi-user cloud notes backed by Google Sheets with append-only version history.
-      </p>
-
-      <div class="auth-tabs" role="tablist">
-        <button class="auth-tab active" data-tab="login" type="button">Log In</button>
-        <button class="auth-tab" data-tab="signup" type="button">Sign Up</button>
-        <button class="auth-tab" data-tab="reset" type="button">Reset</button>
+      <div class="hidden sm:flex items-center gap-3 text-xs text-slate-600 font-mono-tabular whitespace-nowrap">
+        <span id="ist-clock">--</span>
+        <span class="text-slate-300">|</span>
+        <span>IST (Asia/Kolkata)</span>
       </div>
-
-      <div id="authAlert" class="alert hidden"></div>
-
-      <form id="authForm">
-        <div id="nameGroup" class="field hidden">
-          <label for="authName">Full Name</label>
-          <input id="authName" type="text" placeholder="Alex Rivera" autocomplete="name" />
-        </div>
-        <div class="field">
-          <label for="authEmail">Email Address</label>
-          <input id="authEmail" type="email" placeholder="alex@example.com" required autocomplete="email" />
-        </div>
-        <div class="field">
-          <label for="authPassword" id="authPasswordLabel">Password</label>
-          <input id="authPassword" type="password" placeholder="Minimum 6 characters" required autocomplete="current-password" />
-        </div>
-        <div id="recoveryGroup" class="field hidden">
-          <label for="authRecovery">Secret Recovery Word</label>
-          <input id="authRecovery" type="text" placeholder="Used to reset your password" autocomplete="off" />
-        </div>
-        <button id="authSubmitBtn" class="btn btn-primary" type="submit" style="width:100%;margin-top:6px;">
-          Log In
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="pwa-install-btn" type="button" class="hidden px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition whitespace-nowrap">
+          Install App
         </button>
-      </form>
+        <button id="logout-btn" type="button" class="hidden px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 transition whitespace-nowrap">
+          Sign Out
+        </button>
+      </div>
     </div>
-  </section>
+  </header>
 
-  <!-- WORKSPACE VIEW -->
-  <div id="appView" class="hidden">
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <div class="brand-mark">F</div>
-          <span>Folio Notes</span>
-        </div>
-
-        <div class="search-wrap">
-          <span class="search-icon" aria-hidden="true">⌕</span>
-          <input id="searchInput" class="search-input" type="search" placeholder="Search notes by title or content..." aria-label="Search notes" />
-        </div>
-
-        <div class="actions">
-          <button id="themeBtn" class="btn btn-icon" type="button" aria-label="Toggle color theme" title="Toggle theme">◐</button>
-          <button id="trashBtn" class="btn" type="button" aria-label="Open trash">
-            <span>Trash</span>
-            <span id="trashCount" class="mono">0</span>
-          </button>
-          <button id="exportBtn" class="btn" type="button">Export Notes</button>
-          <button id="logoutBtn" class="btn" type="button">Log Out</button>
-        </div>
-      </div>
-    </header>
-
-    <main class="main">
-      <div class="toolbar-row">
-        <div>
-          <span id="welcomeUser" style="font-weight:600;font-size:0.95rem;"></span>
-          <span style="color:var(--text-muted);margin:0 8px;">·</span>
-          <span id="syncText" style="font-size:0.84rem;color:var(--text-muted);">Synced</span>
-        </div>
-        <div id="colorFilterBar" class="color-filters" aria-label="Filter by color"></div>
-      </div>
-
-      <!-- Quick Note Composer -->
-      <form id="composerForm" class="composer bg-default">
-        <input id="composerTitle" class="composer-title" type="text" placeholder="Title" />
-        <textarea id="composerContent" class="composer-body" placeholder="Take a note..."></textarea>
-        <div class="composer-footer">
-          <div id="composerColors" class="color-filters"></div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <button id="composerPinBtn" class="btn" type="button" aria-pressed="false">Pin</button>
-            <button class="btn btn-primary" type="submit">Save Note</button>
-          </div>
-        </div>
-      </form>
-
-      <!-- Pinned Section -->
-      <section id="pinnedSection" class="hidden">
-        <h2 class="section-label">Pinned</h2>
-        <div id="pinnedGrid" class="notes-grid"></div>
-      </section>
-
-      <!-- Others Section -->
-      <section id="othersSection">
-        <h2 id="othersHeading" class="section-label">Notes</h2>
-        <div id="othersGrid" class="notes-grid"></div>
-      </section>
-
-      <div id="emptyState" class="empty-state hidden">
-        <p style="margin:0;font-weight:600;color:var(--text);">No notes match this view</p>
-        <p style="margin:6px 0 0;font-size:0.88rem;">Create a note above or clear your search and color filters.</p>
-      </div>
-    </main>
+  <!-- Offline Notice -->
+  <div id="offline-banner" class="hidden bg-amber-600 text-white text-xs font-medium text-center py-2 px-4">
+    Offline Mode — Showing locally cached notes. Reconnect to sync with Google Sheets.
   </div>
 
-  <!-- EDIT MODAL -->
-  <div id="editModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
-    <form id="editForm" class="modal bg-default">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-        <h3 id="editModalTitle" style="margin:0;font-size:1rem;">Edit Note</h3>
-        <button id="closeEditBtn" class="icon-btn" type="button" aria-label="Close editor">✕</button>
+  <!-- AUTHENTICATION SCREEN -->
+  <main id="auth-screen" class="max-w-md mx-auto px-4 py-12">
+    <div class="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+      <h1 class="font-display text-2xl font-bold text-slate-900">Welcome to SheetKeep</h1>
+      <p class="mt-1.5 text-sm text-slate-600">Private multi-user notes synced securely to Google Sheets.</p>
+
+      <!-- Auth Tabs -->
+      <div class="mt-6 grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl" role="tablist">
+        <button type="button" data-auth-tab="login" class="auth-tab px-3 py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm whitespace-nowrap">Login</button>
+        <button type="button" data-auth-tab="signup" class="auth-tab px-3 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 whitespace-nowrap">Sign Up</button>
+        <button type="button" data-auth-tab="forgot" class="auth-tab px-3 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 whitespace-nowrap">Forgot PIN</button>
       </div>
-      <div class="field">
-        <label for="editTitle">Title</label>
-        <input id="editTitle" type="text" />
-      </div>
-      <div class="field">
-        <label for="editContent">Content</label>
-        <textarea id="editContent" rows="6"></textarea>
-      </div>
-      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;">
-        <div id="editColors" class="color-filters"></div>
-        <div style="display:flex;gap:8px;">
-          <button id="cancelEditBtn" class="btn" type="button">Cancel</button>
-          <button class="btn btn-primary" type="submit">Save Changes</button>
+
+      <div id="auth-alert" class="hidden mt-4 rounded-xl px-3.5 py-2.5 text-xs font-medium"></div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="mt-5 space-y-4">
+        <div>
+          <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1">Email or Username</label>
+          <input id="login-email" type="text" required autocomplete="username" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="you@company.com" />
         </div>
+        <div>
+          <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <input id="login-password" type="password" required autocomplete="current-password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="Enter your password" />
+        </div>
+        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Sign In</button>
+      </form>
+
+      <!-- Sign Up Form -->
+      <form id="signup-form" class="hidden mt-5 space-y-4">
+        <div>
+          <label for="signup-name" class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+          <input id="signup-name" type="text" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="Aarav Sharma" />
+        </div>
+        <div>
+          <label for="signup-email" class="block text-xs font-semibold text-slate-700 mb-1">Email or Username</label>
+          <input id="signup-email" type="text" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="aarav@company.com" />
+        </div>
+        <div>
+          <label for="signup-password" class="block text-xs font-semibold text-slate-700 mb-1">Password (min 6 chars)</label>
+          <input id="signup-password" type="password" required minlength="6" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        </div>
+        <div>
+          <label for="signup-pin" class="block text-xs font-semibold text-slate-700 mb-1">4-Digit Security PIN</label>
+          <input id="signup-pin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="e.g. 4821" />
+        </div>
+        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Create Account</button>
+      </form>
+
+      <!-- Forgot Password Form -->
+      <form id="forgot-form" class="hidden mt-5 space-y-4">
+        <div>
+          <label for="forgot-email" class="block text-xs font-semibold text-slate-700 mb-1">Email or Username</label>
+          <input id="forgot-email" type="text" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        </div>
+        <div>
+          <label for="forgot-pin" class="block text-xs font-semibold text-slate-700 mb-1">4-Digit Security PIN</label>
+          <input id="forgot-pin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        </div>
+        <div>
+          <label for="forgot-newpass" class="block text-xs font-semibold text-slate-700 mb-1">New Password (min 6 chars)</label>
+          <input id="forgot-newpass" type="password" required minlength="6" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        </div>
+        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Reset Password</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- NOTES WORKSPACE -->
+  <section id="app-screen" class="hidden max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Toolbar -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <h2 id="welcome-heading" class="font-display text-xl font-bold text-slate-900">Your Notes</h2>
+        <p id="sync-status" class="text-xs text-slate-500 mt-0.5">Ready</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <input id="search-input" type="search" placeholder="Search title, content, category..." class="w-full sm:w-64 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        <div class="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl">
+          <button id="view-active-btn" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm">Active Notes</button>
+          <button id="view-trash-btn" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Recycle Bin (<span id="trash-count">0</span>)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Note Composer (Active View Only) -->
+    <form id="composer-form" class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <input id="note-title" type="text" placeholder="Note title" class="sm:col-span-2 rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        <input id="note-category" type="text" placeholder="Category (e.g. Work)" value="General" class="rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+      </div>
+      <textarea id="note-content" rows="3" placeholder="Take a note..." class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"></textarea>
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div id="composer-colors" class="flex items-center gap-2" aria-label="Note color"></div>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Save Note</button>
+      </div>
+    </form>
+
+    <!-- Notes Grid -->
+    <div id="notes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+    <p id="empty-state" class="hidden text-center py-12 text-sm text-slate-500">No notes found.</p>
+  </section>
+
+  <!-- Edit Modal -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <form id="edit-form" class="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 shadow-xl space-y-4">
+      <h3 class="font-display text-lg font-bold text-slate-900">Edit Note</h3>
+      <input id="edit-id" type="hidden" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <input id="edit-title" type="text" required placeholder="Title" class="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium" />
+        <input id="edit-category" type="text" placeholder="Category" class="rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+      </div>
+      <textarea id="edit-content" rows="5" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"></textarea>
+      <div id="edit-colors" class="flex items-center gap-2"></div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="edit-cancel-btn" type="button" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800">Update Note</button>
       </div>
     </form>
   </div>
 
-  <!-- TRASH MODAL -->
-  <div id="trashModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trashModalTitle">
-    <div class="modal">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-        <h3 id="trashModalTitle" style="margin:0;font-size:1rem;">Trash</h3>
-        <button id="closeTrashBtn" class="icon-btn" type="button" aria-label="Close trash">✕</button>
-      </div>
-      <div id="trashList" style="display:flex;flex-direction:column;gap:12px;"></div>
-    </div>
-  </div>
-
-  <!-- DELETE CONFIRM MODAL -->
-  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
-    <div class="modal" style="max-width:400px;">
-      <h3 id="confirmTitle" style="margin:0 0 8px;font-size:1rem;">Move note to Trash?</h3>
-      <p style="margin:0 0 18px;font-size:0.88rem;color:var(--text-muted);line-height:1.5;">
-        Your note history stays preserved in Google Sheets and can be restored anytime from Trash.
-      </p>
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button id="cancelDeleteBtn" class="btn" type="button">Cancel</button>
-        <button id="confirmDeleteBtn" class="btn btn-primary" style="background:var(--danger);" type="button">Move to Trash</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
   <script>
     // =========================================================================
-    // CONFIGURATION — Paste your deployed Google Apps Script Web App URL here
+    // CONFIGURATION: Paste your deployed Google Apps Script Web App URL below
     // =========================================================================
-    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzLYgPe-NrhQzLQZQcSdoisHYhmVKQIiO6yLhX2UUJx-G-nEqxYLCxw1Afvu3ETbFL1/exec';
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzLYgPe-NrhQzLQZQcSdoisHYhmVKQIiO6yLhX2UUJx-G-nEqxYLCxw1Afvu3ETbFL1/exec";
 
-    const COLORS = [
-      { key: 'default', label: 'Default White', swatch: '#FFFFFF' },
-      { key: 'yellow', label: 'Soft Yellow', swatch: '#FEF08A' },
-      { key: 'mint', label: 'Mint Green', swatch: '#BBF7D0' },
-      { key: 'sky', label: 'Sky Blue', swatch: '#BAE6FD' },
-      { key: 'lavender', label: 'Lavender', swatch: '#E9D5FF' },
-      { key: 'rose', label: 'Rose Pink', swatch: '#FECDD3' },
-      { key: 'peach', label: 'Warm Peach', swatch: '#FED7AA' },
+    const NOTE_COLORS = [
+      { key: "white", label: "White", hex: "#FFFFFF", border: "#E2E8F0" },
+      { key: "yellow", label: "Soft Yellow", hex: "#FEF9C3", border: "#FDE047" },
+      { key: "mint", label: "Mint Green", hex: "#DCFCE7", border: "#86EFAC" },
+      { key: "sky", label: "Sky Blue", hex: "#E0F2FE", border: "#7DD3FC" },
+      { key: "lavender", label: "Lavender", hex: "#F3E8FF", border: "#D8B4FE" },
+      { key: "peach", label: "Peach", hex: "#FFEDD5", border: "#FDBA74" }
     ];
 
-    const state = {
-      mode: 'login',
-      session: null,
-      notes: [],
-      trash: [],
-      search: '',
-      colorFilter: 'all',
-      composerColor: 'default',
-      composerPinned: false,
-      editingId: null,
-      editColor: 'default',
-      pendingDeleteId: null,
+    // Safe localStorage wrapper with in-memory fallback (Google Sites iframe safe)
+    const memStore = new Map();
+    const safeStorage = {
+      get(k) {
+        try { const v = window.localStorage.getItem(k); if (v !== null) return v; } catch (e) {}
+        return memStore.has(k) ? memStore.get(k) : null;
+      },
+      set(k, v) {
+        memStore.set(k, v);
+        try { window.localStorage.setItem(k, v); } catch (e) {}
+      },
+      remove(k) {
+        memStore.delete(k);
+        try { window.localStorage.removeItem(k); } catch (e) {}
+      }
     };
 
-    const $ = (id) => document.getElementById(id);
-
-    // SHA-256 via Web Crypto API
-    async function sha256(str) {
-      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(str)));
-      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    // Strict IST (Asia/Kolkata) Clock: dd-MM-yyyy hh:mm:ss a
+    function formatIST(date) {
+      const ist = new Date((date || new Date()).getTime() + 5.5 * 3600 * 1000);
+      const p = (n) => (n < 10 ? "0" + n : String(n));
+      const h24 = ist.getUTCHours();
+      const ampm = h24 >= 12 ? "PM" : "AM";
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      return p(ist.getUTCDate()) + "-" + p(ist.getUTCMonth() + 1) + "-" + ist.getUTCFullYear() +
+        " " + p(h12) + ":" + p(ist.getUTCMinutes()) + ":" + p(ist.getUTCSeconds()) + " " + ampm;
     }
 
-    function showToast(msg) {
-      const el = $('toast');
-      el.textContent = msg;
-      el.classList.remove('hidden');
-      clearTimeout(showToast._t);
-      showToast._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    function startISTClock() {
+      const el = document.getElementById("ist-clock");
+      const tick = () => { el.textContent = formatIST(new Date()); };
+      tick();
+      setInterval(tick, 1000);
     }
 
-    function initTheme() {
-      const saved = localStorage.getItem('folio_theme');
-      if (saved === 'dark' || (!saved && matchMedia('(prefers-color-scheme: dark)').matches)) {
-        document.documentElement.classList.add('dark');
-      }
-      const toggle = () => {
-        const isDark = document.documentElement.classList.toggle('dark');
-        localStorage.setItem('folio_theme', isDark ? 'dark' : 'light');
-      };
-      $('themeBtn').addEventListener('click', toggle);
-      $('authThemeBtn').addEventListener('click', toggle);
+    // App State (Session token stays strictly in JS memory)
+    let session = null;
+    let notes = [];
+    let currentView = "Active";
+    let selectedColor = "white";
+    let editColor = "white";
+    let sortableInstance = null;
+    let reorderTimer = null;
+
+    // Network Helpers: doGet for reads, URL-encoded doPost for mutations
+    async function apiGet(params) {
+      const url = new URL(SCRIPT_URL);
+      Object.keys(params).forEach((k) => url.searchParams.set(k, params[k]));
+      const res = await fetch(url.toString(), { method: "GET", redirect: "follow" });
+      return res.json();
     }
 
-    async function apiPost(payload) {
-      if (!SCRIPT_URL || SCRIPT_URL.includes('YOUR_GOOGLE_APPS_SCRIPT')) {
-        throw new Error('Set SCRIPT_URL at the top of index.html to your deployed Web App URL.');
-      }
+    async function apiPost(params) {
+      const body = new URLSearchParams(params);
       const res = await fetch(SCRIPT_URL, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
+        method: "POST",
+        redirect: "follow",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: body.toString()
       });
       return res.json();
     }
 
-    async function syncFromCloud() {
-      if (!state.session) return;
-      $('syncText').textContent = 'Syncing...';
-      try {
-        const url = new URL(SCRIPT_URL);
-        url.searchParams.set('userId', state.session.userId);
-        url.searchParams.set('includeTrash', 'true');
-        const res = await fetch(url.toString(), { redirect: 'follow' });
-        const data = await res.json();
-        if (!data.success) throw new Error(data.error || 'Sync error');
-        state.notes = data.notes || [];
-        state.trash = data.trash || [];
-        localStorage.setItem('folio_cache_' + state.session.userId, JSON.stringify({
-          notes: state.notes,
-          trash: state.trash,
-        }));
-        $('syncText').textContent = 'Synced just now';
-        renderNotes();
-      } catch (err) {
-        $('syncText').textContent = 'Offline cache';
-        showToast(err.message);
-      }
+    function setSyncStatus(msg) {
+      document.getElementById("sync-status").textContent = msg;
     }
 
-    function loadZeroWaitCache(userId) {
-      try {
-        const raw = localStorage.getItem('folio_cache_' + userId);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        state.notes = parsed.notes || [];
-        state.trash = parsed.trash || [];
-        renderNotes();
-      } catch (_) {}
-    }
-
-    function setAuthTab(tab) {
-      state.mode = tab;
-      document.querySelectorAll('.auth-tab').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.tab === tab);
-      });
-      $('nameGroup').classList.toggle('hidden', tab !== 'signup');
-      $('recoveryGroup').classList.toggle('hidden', tab === 'login');
-      $('authPasswordLabel').textContent = tab === 'reset' ? 'New Password' : 'Password';
-      $('authSubmitBtn').textContent =
-        tab === 'login' ? 'Log In' : tab === 'signup' ? 'Create Account' : 'Reset Password';
-      $('authAlert').classList.add('hidden');
-    }
-
-    function showAuthAlert(msg, isSuccess) {
-      const el = $('authAlert');
+    function showAuthAlert(msg, isError) {
+      const el = document.getElementById("auth-alert");
       el.textContent = msg;
-      el.className = 'alert ' + (isSuccess ? 'alert-success' : 'alert-error');
+      el.className = "mt-4 rounded-xl px-3.5 py-2.5 text-xs font-medium " +
+        (isError ? "bg-red-50 text-red-700 border border-red-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200");
+      el.classList.remove("hidden");
     }
 
-    function enterWorkspace(session) {
-      state.session = session;
-      localStorage.setItem('folio_session', JSON.stringify(session));
-      $('authView').classList.add('hidden');
-      $('appView').classList.remove('hidden');
-      $('welcomeUser').textContent = session.name;
-      loadZeroWaitCache(session.userId);
-      syncFromCloud();
-    }
-
-    function buildColorDots(container, selectedKey, onSelect, includeAll) {
-      container.replaceChildren();
-      if (includeAll) {
-        const allBtn = document.createElement('button');
-        allBtn.type = 'button';
-        allBtn.className = 'btn' + (selectedKey === 'all' ? ' btn-primary' : '');
-        allBtn.style.padding = '4px 10px';
-        allBtn.style.minHeight = '28px';
-        allBtn.style.fontSize = '0.78rem';
-        allBtn.textContent = 'All';
-        allBtn.addEventListener('click', () => onSelect('all'));
-        container.appendChild(allBtn);
-      }
-      COLORS.forEach((c) => {
-        const dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = 'color-dot' + (selectedKey === c.key ? ' active' : '');
-        dot.style.background = c.swatch;
-        dot.title = c.label;
-        dot.setAttribute('aria-label', c.label);
-        dot.addEventListener('click', () => onSelect(c.key));
-        container.appendChild(dot);
+    function renderColorPicker(containerId, activeKey, onPick) {
+      const wrap = document.getElementById(containerId);
+      wrap.textContent = "";
+      NOTE_COLORS.forEach((c) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.title = c.label;
+        btn.setAttribute("aria-label", "Color " + c.label);
+        btn.style.backgroundColor = c.hex;
+        btn.style.borderColor = c.key === activeKey ? "#0F172A" : c.border;
+        btn.className = "w-7 h-7 rounded-full border-2 transition " + (c.key === activeKey ? "ring-2 ring-slate-900 ring-offset-1" : "");
+        btn.addEventListener("click", () => onPick(c.key));
+        wrap.appendChild(btn);
       });
     }
 
-    function createNoteCard(note) {
-      const card = document.createElement('article');
-      card.className = 'note-card bg-' + (note.Color || 'default');
+    function saveCache() {
+      if (session) safeStorage.set("sheetkeep_cache_" + session.userId, JSON.stringify(notes));
+    }
 
-      const head = document.createElement('div');
-      head.className = 'note-card-head';
+    function loadCache() {
+      if (!session) return [];
+      const raw = safeStorage.get("sheetkeep_cache_" + session.userId);
+      if (!raw) return [];
+      try { const arr = JSON.parse(raw); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
+    }
 
-      const h3 = document.createElement('h3');
-      h3.className = 'note-title';
-      h3.textContent = note.Title || 'Untitled';
+    function enterWorkspace(authData) {
+      session = authData;
+      document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("app-screen").classList.remove("hidden");
+      document.getElementById("logout-btn").classList.remove("hidden");
+      document.getElementById("welcome-heading").textContent = session.fullName + "'s Notes";
 
-      const pinBtn = document.createElement('button');
-      pinBtn.type = 'button';
-      pinBtn.className = 'icon-btn' + (note.IsPinned ? ' pinned' : '');
-      pinBtn.title = note.IsPinned ? 'Unpin note' : 'Pin note';
-      pinBtn.setAttribute('aria-label', (note.IsPinned ? 'Unpin ' : 'Pin ') + (note.Title || 'note'));
-      pinBtn.textContent = note.IsPinned ? '★' : '☆';
-      pinBtn.addEventListener('click', async () => {
-        await apiPost({
-          action: 'update',
-          userId: state.session.userId,
-          noteId: note.NoteID,
-          isPinned: !note.IsPinned,
+      // 0ms Instant Load from Cache
+      notes = loadCache();
+      renderNotes();
+      setSyncStatus("Loaded cache · Syncing with Google Sheets...");
+
+      // Silent Background Sync
+      syncFromSheets();
+    }
+
+    async function syncFromSheets() {
+      if (!session) return;
+      try {
+        const res = await apiGet({
+          action: "fetch",
+          userId: session.userId,
+          sessionToken: session.sessionToken
         });
-        syncFromCloud();
-      });
-
-      head.append(h3, pinBtn);
-
-      const body = document.createElement('p');
-      body.className = 'note-content';
-      body.textContent = note.Content || '';
-
-      const footer = document.createElement('div');
-      footer.className = 'note-footer';
-
-      const meta = document.createElement('span');
-      meta.className = 'mono';
-      meta.textContent = 'v' + (note.Version || 1);
-
-      const actions = document.createElement('div');
-      actions.className = 'note-actions';
-
-      const copyBtn = document.createElement('button');
-      copyBtn.type = 'button';
-      copyBtn.className = 'icon-btn';
-      copyBtn.title = 'Copy note';
-      copyBtn.setAttribute('aria-label', 'Copy ' + (note.Title || 'note'));
-      copyBtn.textContent = '⧉';
-      copyBtn.addEventListener('click', async () => {
-        await navigator.clipboard.writeText((note.Title ? note.Title + '\\n\\n' : '') + note.Content);
-        showToast('Note copied to clipboard');
-      });
-
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'icon-btn';
-      editBtn.title = 'Edit note';
-      editBtn.setAttribute('aria-label', 'Edit ' + (note.Title || 'note'));
-      editBtn.textContent = '✎';
-      editBtn.addEventListener('click', () => openEditModal(note));
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'icon-btn';
-      delBtn.title = 'Delete note';
-      delBtn.setAttribute('aria-label', 'Delete ' + (note.Title || 'note'));
-      delBtn.textContent = '🗑';
-      delBtn.addEventListener('click', () => {
-        state.pendingDeleteId = note.NoteID;
-        $('confirmModal').classList.remove('hidden');
-      });
-
-      actions.append(copyBtn, editBtn, delBtn);
-      footer.append(meta, actions);
-      card.append(head, body, footer);
-      return card;
+        if (res.success && Array.isArray(res.data)) {
+          notes = res.data;
+          saveCache();
+          renderNotes();
+          setSyncStatus("Synced · " + formatIST(new Date()));
+        } else {
+          setSyncStatus(res.message || "Sync failed");
+        }
+      } catch (e) {
+        setSyncStatus("Offline · Displaying cached notes");
+      }
     }
 
     function renderNotes() {
-      $('trashCount').textContent = String(state.trash.length);
-      const q = state.search.trim().toLowerCase();
-      const filtered = state.notes.filter((n) => {
-        if (state.colorFilter !== 'all' && n.Color !== state.colorFilter) return false;
-        if (!q) return true;
-        return (n.Title || '').toLowerCase().includes(q) || (n.Content || '').toLowerCase().includes(q);
+      const grid = document.getElementById("notes-grid");
+      const empty = document.getElementById("empty-state");
+      const query = document.getElementById("search-input").value.trim().toLowerCase();
+
+      const trashedCount = notes.filter((n) => n.Status === "Trashed").length;
+      document.getElementById("trash-count").textContent = String(trashedCount);
+      document.getElementById("composer-form").classList.toggle("hidden", currentView !== "Active");
+
+      const visible = notes.filter((n) => {
+        if (n.Status !== currentView) return false;
+        if (!query) return true;
+        return (n.Title + " " + n.Content + " " + n.Category).toLowerCase().includes(query);
       });
 
-      const pinned = filtered.filter((n) => n.IsPinned);
-      const others = filtered.filter((n) => !n.IsPinned);
+      grid.textContent = "";
+      empty.classList.toggle("hidden", visible.length > 0);
 
-      $('pinnedGrid').replaceChildren(...pinned.map(createNoteCard));
-      $('othersGrid').replaceChildren(...others.map(createNoteCard));
+      visible.forEach((note) => {
+        const colorObj = NOTE_COLORS.find((c) => c.key === note.Color) || NOTE_COLORS[0];
+        const card = document.createElement("article");
+        card.dataset.id = note.Note_ID;
+        card.style.backgroundColor = colorObj.hex;
+        card.style.borderColor = colorObj.border;
+        card.className = "rounded-2xl border p-4 flex flex-col justify-between gap-3 transition";
 
-      $('pinnedSection').classList.toggle('hidden', pinned.length === 0);
-      $('othersHeading').textContent = pinned.length > 0 ? 'Others' : 'Notes';
-      $('othersSection').classList.toggle('hidden', others.length === 0);
-      $('emptyState').classList.toggle('hidden', filtered.length > 0);
+        const top = document.createElement("div");
+        const meta = document.createElement("div");
+        meta.className = "text-xs text-slate-600 mb-1.5 flex items-center justify-between gap-2";
+        const catSpan = document.createElement("span");
+        catSpan.textContent = note.Category || "General";
+        meta.appendChild(catSpan);
+        if (currentView === "Active") {
+          const handle = document.createElement("span");
+          handle.className = "drag-handle cursor-grab text-slate-400 select-none";
+          handle.textContent = "⋮⋮";
+          handle.title = "Drag to reorder";
+          meta.appendChild(handle);
+        }
+
+        const titleEl = document.createElement("h3");
+        titleEl.className = "font-display text-base font-bold text-slate-900 break-words";
+        titleEl.textContent = note.Title || "Untitled Note";
+
+        const bodyEl = document.createElement("p");
+        bodyEl.className = "mt-1.5 text-sm text-slate-700 whitespace-pre-wrap break-words";
+        bodyEl.textContent = note.Content || "";
+
+        top.appendChild(meta);
+        top.appendChild(titleEl);
+        top.appendChild(bodyEl);
+
+        const foot = document.createElement("div");
+        foot.className = "pt-2 border-t border-slate-900/10 flex items-center justify-between gap-2 text-xs";
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "font-mono-tabular text-[11px] text-slate-600";
+        timeEl.textContent = currentView === "Trashed" ? "Trashed: " + note.Trashed_At : note.Updated_At;
+
+        const actions = document.createElement("div");
+        actions.className = "flex items-center gap-2";
+
+        if (currentView === "Active") {
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "font-semibold text-slate-700 hover:text-slate-950";
+          editBtn.textContent = "Edit";
+          editBtn.addEventListener("click", () => openEditModal(note));
+
+          const trashBtn = document.createElement("button");
+          trashBtn.type = "button";
+          trashBtn.className = "font-semibold text-red-700 hover:text-red-900";
+          trashBtn.textContent = "Trash";
+          trashBtn.addEventListener("click", () => trashNote(note.Note_ID));
+
+          actions.appendChild(editBtn);
+          actions.appendChild(trashBtn);
+        } else {
+          const restoreBtn = document.createElement("button");
+          restoreBtn.type = "button";
+          restoreBtn.className = "font-semibold text-emerald-700 hover:text-emerald-900";
+          restoreBtn.textContent = "Restore";
+          restoreBtn.addEventListener("click", () => restoreNote(note.Note_ID));
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "font-semibold text-red-700 hover:text-red-900";
+          delBtn.textContent = "Delete Forever";
+          delBtn.addEventListener("click", () => deleteForever(note.Note_ID));
+
+          actions.appendChild(restoreBtn);
+          actions.appendChild(delBtn);
+        }
+
+        foot.appendChild(timeEl);
+        foot.appendChild(actions);
+        card.appendChild(top);
+        card.appendChild(foot);
+        grid.appendChild(card);
+      });
+
+      setupSortable();
+    }
+
+    // SortableJS Drag & Drop with strict 2-second debounce before calling doPost
+    function setupSortable() {
+      if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
+      if (currentView !== "Active" || document.getElementById("search-input").value.trim()) return;
+      const grid = document.getElementById("notes-grid");
+      sortableInstance = new Sortable(grid, {
+        animation: 160,
+        handle: ".drag-handle",
+        ghostClass: "sortable-ghost",
+        chosenClass: "sortable-chosen",
+        onEnd() {
+          const orderedIds = Array.from(grid.children).map((el) => el.dataset.id);
+          const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
+          notes.forEach((n) => { if (orderMap.has(n.Note_ID)) n.Sort_Order = orderMap.get(n.Note_ID); });
+          notes.sort((a, b) => a.Sort_Order - b.Sort_Order);
+          saveCache();
+          setSyncStatus("Order changed · Saving to Google Sheets in 2s...");
+          clearTimeout(reorderTimer);
+          reorderTimer = setTimeout(async () => {
+            if (!session) return;
+            const res = await apiPost({
+              action: "reorder",
+              userId: session.userId,
+              sessionToken: session.sessionToken,
+              orderedIds: orderedIds.join(",")
+            });
+            setSyncStatus(res.success ? "Order synced · " + formatIST(new Date()) : (res.message || "Reorder failed"));
+          }, 2000);
+        }
+      });
     }
 
     function openEditModal(note) {
-      state.editingId = note.NoteID;
-      state.editColor = note.Color || 'default';
-      $('editTitle').value = note.Title || '';
-      $('editContent').value = note.Content || '';
-      $('editForm').className = 'modal bg-' + state.editColor;
-      const refreshEditDots = () => {
-        buildColorDots($('editColors'), state.editColor, (c) => {
-          state.editColor = c;
-          $('editForm').className = 'modal bg-' + c;
-          refreshEditDots();
-        }, false);
+      document.getElementById("edit-id").value = note.Note_ID;
+      document.getElementById("edit-title").value = note.Title;
+      document.getElementById("edit-category").value = note.Category;
+      document.getElementById("edit-content").value = note.Content;
+      editColor = note.Color || "white";
+      const pickEditColor = (k) => {
+        editColor = k;
+        renderColorPicker("edit-colors", editColor, pickEditColor);
       };
-      refreshEditDots();
-      $('editModal').classList.remove('hidden');
+      renderColorPicker("edit-colors", editColor, pickEditColor);
+      document.getElementById("edit-modal").classList.remove("hidden");
     }
 
-    function renderTrashModal() {
-      const list = $('trashList');
-      list.replaceChildren();
-      if (state.trash.length === 0) {
-        const p = document.createElement('p');
-        p.style.color = 'var(--text-muted)';
-        p.textContent = 'Trash is empty.';
-        list.appendChild(p);
-        return;
-      }
-      state.trash.forEach((n) => {
-        const row = document.createElement('div');
-        row.className = 'note-card bg-' + (n.Color || 'default');
-        const t = document.createElement('strong');
-        t.textContent = n.Title || 'Untitled';
-        const c = document.createElement('p');
-        c.className = 'note-content';
-        c.textContent = n.Content || '';
-        const restoreBtn = document.createElement('button');
-        restoreBtn.type = 'button';
-        restoreBtn.className = 'btn btn-primary';
-        restoreBtn.style.alignSelf = 'flex-start';
-        restoreBtn.textContent = 'Restore (v' + ((n.Version || 1) + 1) + ')';
-        restoreBtn.addEventListener('click', async () => {
-          await apiPost({ action: 'restore', userId: state.session.userId, noteId: n.NoteID });
-          showToast('Note restored');
-          $('trashModal').classList.add('hidden');
-          syncFromCloud();
+    async function trashNote(noteId) {
+      notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Trashed_At: formatIST(new Date()) }) : n);
+      saveCache(); renderNotes();
+      await apiPost({ action: "trash", userId: session.userId, sessionToken: session.sessionToken, noteId });
+    }
+
+    async function restoreNote(noteId) {
+      notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Active", Trashed_At: "N/A" }) : n);
+      saveCache(); renderNotes();
+      await apiPost({ action: "restore", userId: session.userId, sessionToken: session.sessionToken, noteId });
+    }
+
+    async function deleteForever(noteId) {
+      notes = notes.filter((n) => n.Note_ID !== noteId);
+      saveCache(); renderNotes();
+      await apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId });
+    }
+
+    // Event Wiring
+    document.querySelectorAll(".auth-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.authTab;
+        document.querySelectorAll(".auth-tab").forEach((b) => {
+          const active = b.dataset.authTab === target;
+          b.className = "auth-tab px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap " +
+            (active ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900");
         });
-        row.append(t, c, restoreBtn);
-        list.appendChild(row);
+        ["login", "signup", "forgot"].forEach((id) => {
+          document.getElementById(id + "-form").classList.toggle("hidden", id !== target);
+        });
+        document.getElementById("auth-alert").classList.add("hidden");
       });
-    }
+    });
 
-    // Boot & Event Wiring
-    initTheme();
-    document.querySelectorAll('.auth-tab').forEach((btn) =>
-      btn.addEventListener('click', () => setAuthTab(btn.dataset.tab))
-    );
-
-    $('authForm').addEventListener('submit', async (e) => {
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      try {
-        const email = $('authEmail').value.trim().toLowerCase();
-        const password = $('authPassword').value;
-        const recovery = $('authRecovery').value.trim().toLowerCase();
-        const passwordHash = await sha256(password);
+      const res = await apiPost({
+        action: "login",
+        email: document.getElementById("login-email").value.trim(),
+        password: document.getElementById("login-password").value
+      });
+      if (res.success && res.data) enterWorkspace(res.data);
+      else showAuthAlert(res.message || "Login failed.", true);
+    });
 
-        if (state.mode === 'signup') {
-          const recoveryHash = await sha256(recovery);
-          const res = await apiPost({
-            action: 'signup',
-            name: $('authName').value.trim(),
-            email,
-            passwordHash,
-            recoveryHash,
-          });
-          if (!res.success) return showAuthAlert(res.error || 'Sign up failed', false);
-          enterWorkspace({ userId: res.userId, name: res.name, email });
-        } else if (state.mode === 'login') {
-          const res = await apiPost({ action: 'login', email, passwordHash });
-          if (!res.success) return showAuthAlert(res.error || 'Login failed', false);
-          enterWorkspace({ userId: res.userId, name: res.name, email });
-        } else {
-          const recoveryHash = await sha256(recovery);
-          const res = await apiPost({
-            action: 'resetPassword',
-            email,
-            recoveryHash,
-            newPasswordHash: passwordHash,
-          });
-          if (!res.success) return showAuthAlert(res.error || 'Reset failed', false);
-          setAuthTab('login');
-          showAuthAlert(res.message || 'Password reset. Please log in.', true);
-        }
-      } catch (err) {
-        showAuthAlert(err.message, false);
+    document.getElementById("signup-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await apiPost({
+        action: "signup",
+        fullName: document.getElementById("signup-name").value.trim(),
+        email: document.getElementById("signup-email").value.trim(),
+        password: document.getElementById("signup-password").value,
+        pin: document.getElementById("signup-pin").value.trim()
+      });
+      if (res.success && res.data) enterWorkspace(res.data);
+      else showAuthAlert(res.message || "Sign up failed.", true);
+    });
+
+    document.getElementById("forgot-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await apiPost({
+        action: "reset_password",
+        email: document.getElementById("forgot-email").value.trim(),
+        pin: document.getElementById("forgot-pin").value.trim(),
+        newPassword: document.getElementById("forgot-newpass").value
+      });
+      showAuthAlert(res.message || (res.success ? "Password updated." : "Reset failed."), !res.success);
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      if (session) {
+        await apiPost({ action: "logout", userId: session.userId, sessionToken: session.sessionToken }).catch(() => {});
+      }
+      session = null;
+      notes = [];
+      document.getElementById("app-screen").classList.add("hidden");
+      document.getElementById("logout-btn").classList.add("hidden");
+      document.getElementById("auth-screen").classList.remove("hidden");
+    });
+
+    document.getElementById("composer-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = document.getElementById("note-title").value.trim();
+      const category = document.getElementById("note-category").value.trim() || "General";
+      const content = document.getElementById("note-content").value.trim();
+      if (!title && !content) return;
+      const res = await apiPost({
+        action: "add",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        title, category, content, color: selectedColor
+      });
+      if (res.success && res.data) {
+        notes.unshift(res.data);
+        saveCache();
+        renderNotes();
+        document.getElementById("note-title").value = "";
+        document.getElementById("note-content").value = "";
       }
     });
 
-    const refreshFilterDots = () =>
-      buildColorDots($('colorFilterBar'), state.colorFilter, (c) => {
-        state.colorFilter = c;
-        refreshFilterDots();
-        renderNotes();
-      }, true);
-
-    const refreshComposerDots = () =>
-      buildColorDots($('composerColors'), state.composerColor, (c) => {
-        state.composerColor = c;
-        $('composerForm').className = 'composer bg-' + c;
-        refreshComposerDots();
-      }, false);
-
-    refreshFilterDots();
-    refreshComposerDots();
-
-    $('composerPinBtn').addEventListener('click', () => {
-      state.composerPinned = !state.composerPinned;
-      $('composerPinBtn').setAttribute('aria-pressed', String(state.composerPinned));
-      $('composerPinBtn').classList.toggle('btn-primary', state.composerPinned);
+    document.getElementById("edit-cancel-btn").addEventListener("click", () => {
+      document.getElementById("edit-modal").classList.add("hidden");
     });
 
-    $('composerForm').addEventListener('submit', async (e) => {
+    document.getElementById("edit-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const title = $('composerTitle').value.trim();
-      const content = $('composerContent').value.trim();
-      if (!title && !content) return showToast('Enter a title or note content');
-      await apiPost({
-        action: 'create',
-        userId: state.session.userId,
-        title,
-        content,
-        color: state.composerColor,
-        isPinned: state.composerPinned,
+      const noteId = document.getElementById("edit-id").value;
+      const res = await apiPost({
+        action: "edit",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        noteId,
+        title: document.getElementById("edit-title").value.trim(),
+        category: document.getElementById("edit-category").value.trim() || "General",
+        content: document.getElementById("edit-content").value.trim(),
+        color: editColor
       });
-      $('composerTitle').value = '';
-      $('composerContent').value = '';
-      state.composerColor = 'default';
-      state.composerPinned = false;
-      $('composerForm').className = 'composer bg-default';
-      $('composerPinBtn').classList.remove('btn-primary');
-      refreshComposerDots();
-      showToast('Note saved');
-      syncFromCloud();
+      if (res.success && res.data) {
+        notes = notes.map((n) => (n.Note_ID === noteId ? res.data : n));
+        saveCache();
+        renderNotes();
+      }
+      document.getElementById("edit-modal").classList.add("hidden");
     });
 
-    $('searchInput').addEventListener('input', (e) => {
-      state.search = e.target.value;
+    document.getElementById("search-input").addEventListener("input", renderNotes);
+    document.getElementById("view-active-btn").addEventListener("click", () => {
+      currentView = "Active";
+      document.getElementById("view-active-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm";
+      document.getElementById("view-trash-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900";
+      renderNotes();
+    });
+    document.getElementById("view-trash-btn").addEventListener("click", () => {
+      currentView = "Trashed";
+      document.getElementById("view-trash-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm";
+      document.getElementById("view-active-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900";
       renderNotes();
     });
 
-    $('editForm').addEventListener('submit', async (e) => {
+    // PWA Install Prompt & Service Worker Registration
+    let deferredPrompt = null;
+    const installBtn = document.getElementById("pwa-install-btn");
+    window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
-      await apiPost({
-        action: 'update',
-        userId: state.session.userId,
-        noteId: state.editingId,
-        title: $('editTitle').value.trim(),
-        content: $('editContent').value.trim(),
-        color: state.editColor,
+      deferredPrompt = e;
+      installBtn.classList.remove("hidden");
+    });
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === "accepted") installBtn.classList.add("hidden");
+      deferredPrompt = null;
+    });
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
       });
-      $('editModal').classList.add('hidden');
-      showToast('Note updated');
-      syncFromCloud();
-    });
+    }
 
-    $('closeEditBtn').addEventListener('click', () => $('editModal').classList.add('hidden'));
-    $('cancelEditBtn').addEventListener('click', () => $('editModal').classList.add('hidden'));
+    // Online / Offline Banner
+    const updateOnline = () => document.getElementById("offline-banner").classList.toggle("hidden", navigator.onLine);
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+    updateOnline();
 
-    $('trashBtn').addEventListener('click', () => {
-      renderTrashModal();
-      $('trashModal').classList.remove('hidden');
-    });
-    $('closeTrashBtn').addEventListener('click', () => $('trashModal').classList.add('hidden'));
-
-    $('cancelDeleteBtn').addEventListener('click', () => $('confirmModal').classList.add('hidden'));
-    $('confirmDeleteBtn').addEventListener('click', async () => {
-      if (!state.pendingDeleteId) return;
-      await apiPost({ action: 'delete', userId: state.session.userId, noteId: state.pendingDeleteId });
-      state.pendingDeleteId = null;
-      $('confirmModal').classList.add('hidden');
-      showToast('Moved to Trash');
-      syncFromCloud();
-    });
-
-    $('exportBtn').addEventListener('click', () => {
-      const payload = JSON.stringify({ user: state.session.name, exportedAt: new Date().toISOString(), notes: state.notes }, null, 2);
-      const blob = new Blob([payload], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'folio-notes-export.json';
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast('Notes exported');
-    });
-
-    $('logoutBtn').addEventListener('click', () => {
-      localStorage.removeItem('folio_session');
-      state.session = null;
-      $('appView').classList.add('hidden');
-      $('authView').classList.remove('hidden');
-    });
-
-    // Auto-resume saved session
-    try {
-      const saved = JSON.parse(localStorage.getItem('folio_session') || 'null');
-      if (saved && saved.userId) enterWorkspace(saved);
-    } catch (_) {}
+    // Init
+    startISTClock();
+    const pickComposerColor = (k) => { selectedColor = k; renderColorPicker("composer-colors", selectedColor, pickComposerColor); };
+    renderColorPicker("composer-colors", selectedColor, pickComposerColor);
   </script>
 </body>
 </html>
-`;
