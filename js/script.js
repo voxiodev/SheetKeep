@@ -481,8 +481,63 @@ function setProfileEditMode(editing) {
   }
 }
 
+async function persistSessionCookie(authData) {
+  if (!authData || !authData.userId || !authData.sessionToken) return;
+  try {
+    await fetch("./api/session", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "SheetKeep"
+      },
+      body: JSON.stringify({
+        userId: authData.userId,
+        fullName: authData.fullName,
+        email: authData.email,
+        sessionToken: authData.sessionToken,
+        theme: authData.theme || currentTheme
+      })
+    });
+  } catch (e) {
+    // Non-fatal on static-only hosting
+  }
+}
+
+async function clearSessionCookie() {
+  try {
+    await fetch("./api/session", {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "SheetKeep" }
+    });
+  } catch (e) {
+    // Non-fatal
+  }
+}
+
+async function restoreSessionOnLoad() {
+  try {
+    const res = await fetch("./api/session", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+    if (!res.ok) return;
+    const json = await res.json();
+    if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
+      const savedTab = safeStorage.get("sheetkeep_active_tab");
+      const validTab = savedTab === "trash" || savedTab === "profile" ? savedTab : "notes";
+      enterWorkspace(json.data, 0, { skipPersist: true, initialTab: validTab });
+    }
+  } catch (e) {
+    // Keep logged-out screen if no server session
+  }
+}
+
 function setWorkspaceTab(tab) {
   activeTab = tab;
+  if (session) safeStorage.set("sheetkeep_active_tab", tab);
   const isNotes = tab === "notes";
   const isTrash = tab === "trash";
   const isProfile = tab === "profile";
@@ -523,11 +578,20 @@ function setWorkspaceTab(tab) {
   renderWorkspace();
 }
 
-function enterWorkspace(authData, purgedCount) {
+function enterWorkspace(authData, purgedCount, options) {
+  const opts = options || {};
   session = authData;
-  activeTab = "notes";
+  const startTab = opts.initialTab === "trash" || opts.initialTab === "profile" ? opts.initialTab : "notes";
+  activeTab = startTab;
   selectedCategory = "All";
   syncSearchInputs("");
+
+  if (authData && (authData.theme === "light" || authData.theme === "dark")) {
+    applyTheme(authData.theme);
+  }
+  if (!opts.skipPersist) {
+    persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+  }
 
   document.getElementById("brand-badge-loggedout").classList.add("hidden");
   document.getElementById("brand-badge-signedin").classList.remove("hidden");
@@ -543,7 +607,7 @@ function enterWorkspace(authData, purgedCount) {
   setProfileEditMode(false);
 
   notes = loadCache();
-  setWorkspaceTab("notes");
+  setWorkspaceTab(startTab);
   setSyncStatus(notes.length > 0 ? "Loaded from cache · Syncing..." : "Syncing with Google Sheets...");
 
   if (purgedCount && purgedCount > 0) {
@@ -554,11 +618,14 @@ function enterWorkspace(authData, purgedCount) {
 
 async function logoutUser(silentToast) {
   if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
-  if (session) {
-    apiPost({ action: "logout", userId: session.userId, sessionToken: session.sessionToken }).catch(() => {});
-  }
+  const prevSession = session;
   session = null;
   notes = [];
+  safeStorage.remove("sheetkeep_active_tab");
+  clearSessionCookie();
+  if (prevSession) {
+    apiPost({ action: "logout", userId: prevSession.userId, sessionToken: prevSession.sessionToken }).catch(() => {});
+  }
   closeEditModal();
   closeEmptyBinModal();
   closeChangePassModal();
@@ -599,6 +666,12 @@ async function syncFromSheets(silent, notifyOnSuccess) {
     if (res.success && Array.isArray(res.data)) {
       notes = res.data;
       saveCache();
+      if (res.theme === "light" || res.theme === "dark") {
+        if (res.theme !== currentTheme) {
+          applyTheme(res.theme);
+          persistSessionCookie(Object.assign({}, session, { theme: res.theme }));
+        }
+      }
       const nowStr = formatIST(new Date());
       setSyncStatus("Synced " + nowStr + " IST");
       renderWorkspace();
@@ -607,9 +680,12 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       } else if (notifyOnSuccess) {
         notify("success", "Workspace Synced", "Notes synced at " + nowStr + " IST.");
       }
+    } else if (res && res.success === false && String(res.message || "").toLowerCase().includes("unauthorized")) {
+      notify("info", "Session Expired", "Your session ended on another device. Please sign in again.");
+      logoutUser(true);
     } else {
-      setSyncStatus(res.message || "Offline — showing cached notes");
-      if (!silent) notify("error", "Sync Unavailable", res.message || "Could not sync notes.");
+      setSyncStatus((res && res.message) || "Offline — showing cached notes");
+      if (!silent) notify("error", "Sync Unavailable", (res && res.message) || "Could not sync notes.");
     }
   } catch (e) {
     setSyncStatus("Offline — showing cached notes");
@@ -1112,7 +1188,7 @@ document.getElementById("signup-form").addEventListener("submit", async (e) => {
   const lbl = document.getElementById("signup-submit-label");
   btn.disabled = true; lbl.textContent = "Creating account...";
   try {
-    const res = await apiPost({ action: "signup", fullName, email, password, pin });
+    const res = await apiPost({ action: "signup", fullName, email, password, pin, theme: currentTheme });
     if (res.success && res.data) {
       notify("success", "Account Created", "Welcome to SheetKeep, " + res.data.fullName + ".");
       enterWorkspace(res.data, 0);
@@ -1453,14 +1529,58 @@ function applyTheme(mode) {
   if (session) renderWorkspace();
 }
 
-document.getElementById("theme-toggle-btn").addEventListener("click", () => {
+async function syncThemeToSheets(themeMode) {
+  if (!session) return { synced: false };
+  try {
+    const res = await apiPost({
+      action: "set_theme",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      theme: themeMode
+    });
+    if (res && res.success) {
+      setSyncStatus("Theme synced " + formatIST(new Date()) + " IST");
+      return { synced: true };
+    }
+    return { synced: false, message: (res && res.message) || "" };
+  } catch (e) {
+    return { synced: false, offline: true };
+  }
+}
+
+document.getElementById("theme-toggle-btn").addEventListener("click", async () => {
   const next = currentTheme === "dark" ? "light" : "dark";
   applyTheme(next);
-  notify(
-    "info",
-    next === "dark" ? "Dark Mode On" : "Light Mode On",
-    next === "dark" ? "Switched workspace to Dark Obsidian theme." : "Switched workspace to clean White Light theme."
-  );
+  if (session) {
+    session.theme = next;
+    persistSessionCookie(Object.assign({}, session, { theme: next }));
+    const res = await syncThemeToSheets(next);
+    if (res.synced) {
+      notify(
+        "success",
+        next === "dark" ? "Dark Mode On" : "Light Mode On",
+        "Saved to Google Sheets."
+      );
+    } else if (String(res.message || "").toLowerCase().includes("unsupported")) {
+      notify(
+        "info",
+        next === "dark" ? "Dark Mode On" : "Light Mode On",
+        "Saved locally. Redeploy Code.gs to sync theme in Google Sheets."
+      );
+    } else {
+      notify(
+        "info",
+        next === "dark" ? "Dark Mode On" : "Light Mode On",
+        "Saved on this device."
+      );
+    }
+  } else {
+    notify(
+      "info",
+      next === "dark" ? "Dark Mode On" : "Light Mode On",
+      next === "dark" ? "Switched to Dark theme." : "Switched to White Light theme."
+    );
+  }
 });
 
 // Export Notes (CSV & JSON)
@@ -1558,3 +1678,4 @@ const pickComposerColor = (k) => {
 };
 applyTheme(safeStorage.get("sheetkeep_theme") || "dark");
 startISTClock();
+restoreSessionOnLoad();

@@ -1,9 +1,10 @@
-const CACHE_NAME = "sheetkeep-pwa-v1";
+const CACHE_NAME = "sheetkeep-pwa-v2";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./css/style.css",
   "./js/pwa.js",
+  "./js/workspace-utils.js",
   "./js/script.js",
   "./manifest.json",
   "./apple-touch-icon.png",
@@ -58,6 +59,7 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
 
   event.respondWith(
     fetch(req, { cache: "no-cache" })
