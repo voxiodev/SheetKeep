@@ -16,167 +16,594 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            sans: ['"DM Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
   <style>
-    body { font-family: "DM Sans", system-ui, sans-serif; background: #F8F9FA; color: #111827; }
-    h1, h2, h3, .font-display { font-family: "Plus Jakarta Sans", system-ui, sans-serif; }
-    .font-mono-tabular { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
-    .sortable-ghost { opacity: 0.35; transform: scale(0.98); }
-    .sortable-chosen { box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.14); }
+    body {
+      font-family: "DM Sans", system-ui, sans-serif;
+      background-color: #FFFFFF;
+      color: #0F172A;
+    }
+    h1, h2, h3, h4, .font-display {
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .sortable-ghost {
+      opacity: 0.35;
+      transform: scale(0.98);
+    }
+    .sortable-chosen {
+      box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.14), 0 4px 10px -4px rgba(15, 23, 42, 0.08);
+      z-index: 20;
+    }
+    @keyframes notif-enter {
+      from {
+        opacity: 0;
+        transform: translate3d(20px, -6px, 0) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+    @keyframes notif-timer {
+      from { transform: scaleX(1); }
+      to { transform: scaleX(0); }
+    }
+    .notif-enter {
+      animation: notif-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .notif-timer-short {
+      transform-origin: left center;
+      animation: notif-timer 3500ms linear forwards;
+    }
+    .notif-timer-long {
+      transform-origin: left center;
+      animation: notif-timer 4500ms linear forwards;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
   </style>
 </head>
-<body class="min-h-screen bg-[#F8F9FA] text-slate-900">
-  <!-- Top Bar -->
-  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3 shrink-0">
-        <span class="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">SheetKeep</span>
+<body id="app-body" class="min-h-screen flex flex-col overflow-x-clip bg-white text-slate-900">
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 h-14 sm:h-16 backdrop-blur border-b bg-white/95 border-slate-200">
+    <div class="mx-auto max-w-[1440px] h-full px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+      <!-- Zone 1: Brand Wordmark -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <!-- Logged-Out Indigo S Badge -->
+        <div id="brand-badge-loggedout" class="h-7 w-7 rounded-lg bg-[#5E5CE6] flex items-center justify-center shadow-sm shadow-[#5E5CE6]/25 shrink-0" aria-hidden="true">
+          <span class="font-display text-xs font-extrabold text-white leading-none">S</span>
+        </div>
+        <!-- Signed-In SheetKeep Icon -->
+        <svg id="brand-badge-signedin" class="hidden h-7 w-7 rounded-lg shrink-0" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect width="64" height="64" rx="16" fill="#0F172A"/>
+          <rect x="14" y="12" width="36" height="40" rx="8" fill="#FEF08A"/>
+          <path d="M22 24H42M22 32H42M22 40H33" stroke="#0F172A" stroke-width="3.5" stroke-linecap="round"/>
+          <circle cx="42" cy="40" r="4" fill="#D97706"/>
+        </svg>
+        <span class="font-display text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 text-slate-900">
+          SheetKeep
+        </span>
       </div>
-      <div class="hidden sm:flex items-center gap-3 text-xs text-slate-600 font-mono-tabular whitespace-nowrap">
-        <span id="ist-clock">--</span>
-        <span class="text-slate-300">|</span>
-        <span>IST (Asia/Kolkata)</span>
+
+      <!-- Zone 2: Live Ticking IST Clock (Shown only when signed in) -->
+      <div id="header-clock-wrap" class="hidden flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-600 font-mono tabular-nums whitespace-nowrap min-w-0" aria-label="Current Indian Standard Time">
+        <time id="ist-clock-desktop" class="hidden sm:inline font-medium text-slate-800">--</time>
+        <time id="ist-clock-mobile" class="sm:hidden font-medium text-slate-800">--</time>
+        <span class="text-slate-400">IST</span>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="pwa-install-btn" type="button" class="hidden px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition whitespace-nowrap">
-          Install App
+
+      <!-- Zone 3A: Logged-Out Status Pill -->
+      <div id="header-loggedout-pill" class="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
+        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+        <span class="hidden sm:inline">Session Ended Safely</span>
+        <span class="sm:hidden">Logged Out</span>
+      </div>
+
+      <!-- Zone 3B: Signed-In Actions (Install App + Sign Out) -->
+      <div id="header-signedin-actions" class="hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="pwa-install-btn" type="button" aria-label="Install SheetKeep App" class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 sm:px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
+          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span class="hidden sm:inline">Install App</span>
+          <span class="sm:hidden">Install</span>
         </button>
-        <button id="logout-btn" type="button" class="hidden px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 transition whitespace-nowrap">
-          Sign Out
+
+        <button id="header-logout-btn" type="button" aria-label="Sign out" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 sm:px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 min-h-[40px] min-w-[40px]">
+          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          <span class="hidden sm:inline">Sign Out</span>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- Offline Notice -->
-  <div id="offline-banner" class="hidden bg-amber-600 text-white text-xs font-medium text-center py-2 px-4">
-    Offline Mode — Showing locally cached notes. Reconnect to sync with Google Sheets.
-  </div>
+  <!-- ==================== AUTHENTICATION / LOGGED-OUT VIEW ==================== -->
+  <main id="auth-screen" class="flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-10 py-6 lg:py-12">
+    <div class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-14 items-center">
+      <!-- Desktop Left Column: Headline + 2x2 Feature Cards -->
+      <section class="hidden lg:flex lg:col-span-6 flex-col items-start">
+        <h1 class="font-display text-4xl xl:text-[46px] font-bold tracking-tight text-slate-900 leading-[1.12] max-w-md">
+          Multi-user notes engineered for zero data loss.
+        </h1>
+        <p class="mt-4 text-[15px] text-slate-600 leading-relaxed max-w-md">
+          Your notes are securely synced with Google Sheets.<br />
+          Local session cache cleared.
+        </p>
 
-  <!-- AUTHENTICATION SCREEN -->
-  <main id="auth-screen" class="max-w-md mx-auto px-4 py-12">
-    <div class="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-      <h1 class="font-display text-2xl font-bold text-slate-900">Welcome to SheetKeep</h1>
-      <p class="mt-1.5 text-sm text-slate-600">Private multi-user notes synced securely to Google Sheets.</p>
+        <div class="mt-8 grid grid-cols-2 gap-3.5 w-full max-w-[500px]">
+          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
+            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            <h2 class="font-display text-sm font-semibold text-slate-900">Session Isolation</h2>
+            <p class="text-xs text-slate-600 leading-snug">SHA-256 protected credentials</p>
+          </div>
 
-      <!-- Auth Tabs -->
-      <div class="mt-6 grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl" role="tablist">
-        <button type="button" data-auth-tab="login" class="auth-tab px-3 py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm whitespace-nowrap">Login</button>
-        <button type="button" data-auth-tab="signup" class="auth-tab px-3 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 whitespace-nowrap">Sign Up</button>
-        <button type="button" data-auth-tab="forgot" class="auth-tab px-3 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 whitespace-nowrap">Forgot PIN</button>
-      </div>
+          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
+            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+            </svg>
+            <h2 class="font-display text-sm font-semibold text-slate-900">Auto-Healing Schema</h2>
+            <p class="text-xs text-slate-600 leading-snug">Restores deleted sheet headers</p>
+          </div>
 
-      <div id="auth-alert" class="hidden mt-4 rounded-xl px-3.5 py-2.5 text-xs font-medium"></div>
+          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
+            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>
+            </svg>
+            <h2 class="font-display text-sm font-semibold text-slate-900">0ms Instant Cache</h2>
+            <p class="text-xs text-slate-600 leading-snug">Fast load from safe storage</p>
+          </div>
 
-      <!-- Login Form -->
-      <form id="login-form" class="mt-5 space-y-4">
-        <div>
-          <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1">Email or Username</label>
-          <input id="login-email" type="text" required autocomplete="username" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="you@company.com" />
+          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
+            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+            </svg>
+            <h2 class="font-display text-sm font-semibold text-slate-900">30-Day Recycle Bin</h2>
+            <p class="text-xs text-slate-600 leading-snug">Strict Asia/Kolkata IST sync</p>
+          </div>
         </div>
-        <div>
-          <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-          <input id="login-password" type="password" required autocomplete="current-password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="Enter your password" />
-        </div>
-        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Sign In</button>
-      </form>
 
-      <!-- Sign Up Form -->
-      <form id="signup-form" class="hidden mt-5 space-y-4">
-        <div>
-          <label for="signup-name" class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-          <input id="signup-name" type="text" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="Aarav Sharma" />
+        <div class="mt-6 flex items-center gap-3 text-xs text-slate-500">
+          <span>Live Google Apps Script</span>
         </div>
-        <div>
-          <label for="signup-email" class="block text-xs font-semibold text-slate-700 mb-1">Email or Username</label>
-          <input id="signup-email" type="text" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="aarav@company.com" />
-        </div>
-        <div>
-          <label for="signup-password" class="block text-xs font-semibold text-slate-700 mb-1">Password (min 6 chars)</label>
-          <input id="signup-password" type="password" required minlength="6" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
-        </div>
-        <div>
-          <label for="signup-pin" class="block text-xs font-semibold text-slate-700 mb-1">4-Digit Security PIN</label>
-          <input id="signup-pin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-slate-900" placeholder="e.g. 4821" />
-        </div>
-        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Create Account</button>
-      </form>
+      </section>
 
-      <!-- Forgot Password Form -->
-      <form id="forgot-form" class="hidden mt-5 space-y-4">
-        <div>
-          <label for="forgot-email" class="block text-xs font-semibold text-slate-700 mb-1">Email or Username</label>
-          <input id="forgot-email" type="text" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+      <!-- Right Column (Desktop) / Primary Card (Mobile): Auth Card -->
+      <section class="lg:col-span-6 w-full max-w-[460px] mx-auto lg:ml-auto lg:mr-0">
+        <div class="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 shadow-xl shadow-slate-200/70">
+          <div>
+            <h2 id="auth-card-title" class="font-display text-2xl font-bold text-slate-900 tracking-tight">Sign back in</h2>
+            <p id="auth-card-subtitle" class="mt-1.5 text-sm text-slate-500">
+              <span class="hidden sm:inline">Access your synced Google Sheets workspace</span>
+              <span class="sm:hidden">Access your notes</span>
+            </p>
+          </div>
+
+          <!-- 2-Tab Segmented Switcher (Login | Sign Up) -->
+          <div id="auth-tablist" class="mt-6 grid grid-cols-2 rounded-xl bg-slate-100 border border-slate-200 p-1" role="tablist" aria-label="Authentication options">
+            <button type="button" role="tab" id="tab-login" aria-selected="true" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] bg-white text-slate-900 shadow-xs">
+              Login
+            </button>
+            <button type="button" role="tab" id="tab-signup" aria-selected="false" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] text-slate-600 hover:text-slate-900">
+              Sign Up
+            </button>
+          </div>
+
+          <!-- 1. LOGIN FORM -->
+          <form id="login-form" novalidate class="mt-6 space-y-4">
+            <div>
+              <label for="login-email" class="block text-xs font-medium text-slate-700 mb-2">Email or Username</label>
+              <input id="login-email" type="text" autocomplete="username" placeholder="demo@keepnotes.in" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[46px]" />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <label for="login-password" class="block text-xs font-medium text-slate-700">Password</label>
+                <button type="button" id="open-forgot-btn" class="text-xs font-medium text-[#5E5CE6] hover:text-[#4B49D4] transition-colors whitespace-nowrap">
+                  Forgot Password?
+                </button>
+              </div>
+              <div class="relative">
+                <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[46px]" />
+                <button type="button" id="toggle-password-btn" aria-label="Show password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-slate-700 transition-colors">
+                  <svg id="eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <button id="login-submit-btn" type="submit" class="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#5E5CE6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4F4CD8] disabled:opacity-60 shadow-md shadow-[#5E5CE6]/20 transition-colors min-h-[46px]">
+              <span id="login-submit-label">Sign In</span>
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+              </svg>
+            </button>
+          </form>
+
+          <!-- 2. SIGN UP FORM -->
+          <form id="signup-form" novalidate class="hidden mt-6 space-y-4">
+            <div>
+              <label for="signup-name" class="block text-xs font-medium text-slate-700 mb-2">Full Name</label>
+              <input id="signup-name" type="text" autocomplete="name" placeholder="Priya Nair" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+            </div>
+
+            <div>
+              <label for="signup-email" class="block text-xs font-medium text-slate-700 mb-2">Email or Username</label>
+              <input id="signup-email" type="text" autocomplete="username" placeholder="priya@company.in" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="signup-password" class="block text-xs font-medium text-slate-700 mb-2">Password (min 6)</label>
+                <input id="signup-password" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+              </div>
+              <div>
+                <label for="signup-pin" class="block text-xs font-medium text-slate-700 mb-2">4-Digit Security PIN</label>
+                <input id="signup-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4821" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+              </div>
+            </div>
+
+            <p class="text-xs text-slate-500">
+              Your 4-digit PIN is SHA-256 hashed and used for password recovery.
+            </p>
+
+            <button id="signup-submit-btn" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#5E5CE6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4F4CD8] disabled:opacity-60 shadow-md shadow-[#5E5CE6]/20 transition-colors min-h-[46px]">
+              <span id="signup-submit-label">Create Account</span>
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+              </svg>
+            </button>
+          </form>
+
+          <!-- 3. FORGOT PASSWORD FORM -->
+          <form id="forgot-form" novalidate class="hidden mt-6 space-y-4">
+            <div>
+              <label for="forgot-email" class="block text-xs font-medium text-slate-700 mb-2">Registered Email or Username</label>
+              <input id="forgot-email" type="text" placeholder="you@company.in" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="forgot-pin" class="block text-xs font-medium text-slate-700 mb-2">4-Digit Security PIN</label>
+                <input id="forgot-pin" type="password" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+              </div>
+              <div>
+                <label for="forgot-newpass" class="block text-xs font-medium text-slate-700 mb-2">New Password (min 6)</label>
+                <input id="forgot-newpass" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+              </div>
+            </div>
+
+            <button id="forgot-submit-btn" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#5E5CE6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4F4CD8] disabled:opacity-60 shadow-md shadow-[#5E5CE6]/20 transition-colors min-h-[46px]">
+              <span id="forgot-submit-label">Verify PIN &amp; Update Password</span>
+            </button>
+
+            <button type="button" id="back-to-login-btn" class="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
+              </svg>
+              <span>Back to Login</span>
+            </button>
+          </form>
         </div>
-        <div>
-          <label for="forgot-pin" class="block text-xs font-semibold text-slate-700 mb-1">4-Digit Security PIN</label>
-          <input id="forgot-pin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-slate-900" />
+      </section>
+
+      <!-- Mobile Bottom Compact Feature Summary Card -->
+      <section class="lg:hidden rounded-2xl bg-slate-50/90 border border-slate-200 p-4 space-y-3">
+        <h2 class="font-display text-sm font-bold text-slate-900">Engineered for zero data loss</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
+            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Isolation</span>
+          </div>
+          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
+            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+            <span>Auto-Healing</span>
+          </div>
+          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
+            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+            <span>0ms Cache</span>
+          </div>
+          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
+            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>30-Day Bin</span>
+          </div>
         </div>
-        <div>
-          <label for="forgot-newpass" class="block text-xs font-semibold text-slate-700 mb-1">New Password (min 6 chars)</label>
-          <input id="forgot-newpass" type="password" required minlength="6" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
-        </div>
-        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Reset Password</button>
-      </form>
+      </section>
     </div>
   </main>
 
-  <!-- NOTES WORKSPACE -->
-  <section id="app-screen" class="hidden max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-    <!-- Toolbar -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        <h2 id="welcome-heading" class="font-display text-xl font-bold text-slate-900">Your Notes</h2>
-        <p id="sync-status" class="text-xs text-slate-500 mt-0.5">Ready</p>
+  <!-- ==================== SIGNED-IN WORKSPACE ==================== -->
+  <div id="app-screen" class="hidden flex-1 mx-auto w-full max-w-[1440px] flex pb-20 lg:pb-8">
+    <!-- Desktop Sidebar (240px) -->
+    <aside class="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-slate-200 bg-white/60 px-4 py-6">
+      <div class="space-y-6">
+        <div class="px-2">
+          <p id="sidebar-fullname" class="font-display text-sm font-bold text-slate-900 truncate"></p>
+          <p id="sidebar-email" class="text-xs text-slate-500 truncate mt-0.5"></p>
+        </div>
+
+        <nav aria-label="Workspace navigation" class="space-y-1">
+          <button type="button" id="desk-nav-notes" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] bg-slate-900 text-white">
+            <span class="flex items-center gap-2.5">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg>
+              <span>Notes</span>
+            </span>
+            <span id="desk-active-count" class="font-mono tabular-nums text-xs opacity-80">0</span>
+          </button>
+
+          <button type="button" id="desk-nav-trash" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] text-slate-700 hover:bg-slate-200/60 hover:text-slate-900">
+            <span class="flex items-center gap-2.5">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+              <span>Recycle Bin</span>
+            </span>
+            <span id="desk-trash-count" class="font-mono tabular-nums text-xs opacity-80">0</span>
+          </button>
+
+          <button type="button" id="desk-nav-profile" class="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] text-slate-700 hover:bg-slate-200/60 hover:text-slate-900">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>My Profile</span>
+          </button>
+        </nav>
       </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <input id="search-input" type="search" placeholder="Search title, content, category..." class="w-full sm:w-64 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
-        <div class="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl">
-          <button id="view-active-btn" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm">Active Notes</button>
-          <button id="view-trash-btn" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Recycle Bin (<span id="trash-count">0</span>)</button>
+
+      <div class="px-2 pt-4 border-t border-slate-200 space-y-2 text-xs text-slate-500">
+        <p class="font-medium text-slate-700">Live Google Sheets</p>
+        <p id="sidebar-sync-status" class="font-mono tabular-nums text-[11px] leading-snug">Ready</p>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Canvas -->
+    <main class="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <!-- NOTES / RECYCLE BIN VIEW -->
+      <div id="notes-workspace-view" class="space-y-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 id="workspace-heading" class="font-display text-2xl font-bold text-slate-900">Notes</h1>
+            <p id="workspace-subheading" class="text-xs text-slate-500 mt-1">
+              0 active · Drag handles reorder cards with a 2s debounce sync
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <div class="relative flex-1 md:w-72">
+              <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="search-input" type="search" placeholder="Search title, content, category..." class="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-8 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none min-h-[42px]" />
+              <button type="button" id="clear-search-btn" aria-label="Clear search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-800">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>
+
+            <button type="button" id="manual-sync-btn" aria-label="Sync notes now" title="Sync with Google Sheets" class="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 min-h-[42px] min-w-[42px] shrink-0">
+              <svg id="manual-sync-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Expandable Quick Note Composer (Active View Only) -->
+        <form id="composer-form" novalidate class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 transition-colors shadow-xs" aria-label="Create a new note">
+          <div id="composer-collapsed" class="flex items-center justify-between gap-3">
+            <button type="button" id="composer-expand-text" class="flex-1 text-left text-sm font-medium text-slate-500 hover:text-slate-900 py-1.5 min-h-[40px]">
+              Take a note...
+            </button>
+            <button type="button" id="composer-expand-btn" class="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              <span>New Note</span>
+            </button>
+          </div>
+
+          <div id="composer-expanded" class="hidden space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div class="sm:col-span-8">
+                <input id="note-title" type="text" placeholder="Note title" class="w-full rounded-xl border border-slate-900/15 bg-white/75 px-3.5 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+              </div>
+              <div class="sm:col-span-4">
+                <input id="note-category" type="text" list="sheetkeep-categories" value="General" placeholder="Category" class="w-full rounded-xl border border-slate-900/15 bg-white/75 px-3.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+                <datalist id="sheetkeep-categories">
+                  <option value="General"></option>
+                  <option value="Work"></option>
+                  <option value="Personal"></option>
+                  <option value="Engineering"></option>
+                  <option value="Design"></option>
+                </datalist>
+              </div>
+            </div>
+            <textarea id="note-content" rows="3" placeholder="Write your note details..." class="w-full rounded-xl border border-slate-900/15 bg-white/75 px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none resize-y"></textarea>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div id="composer-colors" class="flex items-center gap-2" role="group" aria-label="Choose note card color"></div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="composer-cancel-btn" class="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-900/10 transition-colors whitespace-nowrap min-h-[40px]">Cancel</button>
+                <button type="submit" id="composer-save-btn" class="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap min-h-[40px]">Save Note</button>
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <!-- Category Filter Chips -->
+        <div id="category-filters" class="hidden flex items-center gap-2 overflow-x-auto pb-1"></div>
+
+        <!-- Notes Grid -->
+        <div id="notes-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 items-start"></div>
+
+        <!-- Empty State -->
+        <div id="empty-state" class="hidden rounded-2xl border border-dashed border-slate-300 bg-white/70 px-6 py-14 text-center">
+          <p id="empty-state-title" class="font-display text-base font-semibold text-slate-800">No notes yet</p>
+          <p id="empty-state-desc" class="mt-1.5 text-sm text-slate-500">Use the composer above to capture your first note.</p>
         </div>
       </div>
-    </div>
 
-    <!-- Quick Note Composer (Active View Only) -->
-    <form id="composer-form" class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <input id="note-title" type="text" placeholder="Note title" class="sm:col-span-2 rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-slate-900" />
-        <input id="note-category" type="text" placeholder="Category (e.g. Work)" value="General" class="rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+      <!-- MY PROFILE VIEW -->
+      <div id="profile-view" class="hidden max-w-3xl space-y-4 sm:space-y-6">
+        <div>
+          <h1 class="font-display text-2xl font-bold text-slate-900">My Profile</h1>
+          <p class="mt-1 text-xs text-slate-500">Account details, workspace summary, and session controls</p>
+        </div>
+
+        <section class="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6">
+          <div class="flex items-center gap-3.5 sm:gap-4">
+            <div id="profile-avatar" class="h-12 w-12 sm:h-14 sm:w-14 rounded-2xl bg-slate-900 text-white font-display text-base sm:text-lg font-bold flex items-center justify-center shrink-0" aria-hidden="true">U</div>
+            <div class="min-w-0 flex-1 space-y-1">
+              <h2 id="profile-fullname" class="font-display text-lg sm:text-xl font-bold text-slate-900 truncate"></h2>
+              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                <span id="profile-email" class="truncate"></span>
+                <span aria-hidden="true" class="text-slate-300">·</span>
+                <span id="profile-userid" class="font-mono tabular-nums text-slate-500"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4 pt-4 sm:mt-6 sm:pt-5 border-t border-slate-200 grid grid-cols-3 gap-4">
+            <div>
+              <p class="text-xs text-slate-500">Active Notes</p>
+              <p id="profile-active-count" class="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">0</p>
+            </div>
+            <div>
+              <p class="text-xs text-slate-500">Recycle Bin</p>
+              <p id="profile-trash-count" class="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">0</p>
+            </div>
+            <div>
+              <p class="text-xs text-slate-500">Categories</p>
+              <p id="profile-cat-count" class="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">0</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-3 sm:space-y-4">
+          <div class="flex items-start justify-between gap-4">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <svg class="h-4 w-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+                <h2 class="font-display text-base font-bold text-slate-900">Session &amp; Sync Status</h2>
+              </div>
+              <p class="text-xs text-slate-600">
+                Backend: <strong class="font-semibold text-slate-900">Live Google Sheets (Apps Script)</strong>
+              </p>
+              <p id="profile-sync-status" class="font-mono tabular-nums text-xs text-slate-500">Ready</p>
+            </div>
+
+            <button type="button" id="profile-sync-btn" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
+              <svg id="profile-sync-icon" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              <span>Sync Now</span>
+            </button>
+          </div>
+
+          <p class="text-xs text-slate-500 pt-3 border-t border-slate-100 leading-relaxed">
+            Your session token stays strictly in memory and is validated alongside your User ID on every Google Sheets request.
+          </p>
+        </section>
+
+        <section class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3">
+          <button type="button" id="profile-logout-btn" class="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition-colors min-h-[44px]">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>Sign Out</span>
+          </button>
+        </section>
       </div>
-      <textarea id="note-content" rows="3" placeholder="Take a note..." class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"></textarea>
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div id="composer-colors" class="flex items-center gap-2" aria-label="Note color"></div>
-        <button type="submit" class="px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition">Save Note</button>
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Tab Bar (Only when signed in) -->
+  <nav id="mobile-bottom-nav" aria-label="Mobile workspace navigation" class="hidden lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-3 items-center">
+    <button type="button" id="mob-nav-notes" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-900">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg>
+      <span>Notes (<span id="mob-active-count">0</span>)</span>
+    </button>
+
+    <button type="button" id="mob-nav-trash" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-500">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+      <span>Bin (<span id="mob-trash-count">0</span>)</span>
+    </button>
+
+    <button type="button" id="mob-nav-profile" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-500">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>My Profile</span>
+    </button>
+  </nav>
+
+  <!-- Edit Note Modal -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <form id="edit-form" novalidate class="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4 transition-colors">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="edit-modal-title" class="font-display text-lg font-bold text-slate-900">Edit Note</h2>
+        <button type="button" id="edit-close-x" aria-label="Close edit note dialog" class="rounded-lg p-1.5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 min-h-[36px] min-w-[36px] flex items-center justify-center">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
-    </form>
-
-    <!-- Notes Grid -->
-    <div id="notes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
-    <p id="empty-state" class="hidden text-center py-12 text-sm text-slate-500">No notes found.</p>
-  </section>
-
-  <!-- Edit Modal -->
-  <div id="edit-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <form id="edit-form" class="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 shadow-xl space-y-4">
-      <h3 class="font-display text-lg font-bold text-slate-900">Edit Note</h3>
       <input id="edit-id" type="hidden" />
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <input id="edit-title" type="text" required placeholder="Title" class="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium" />
-        <input id="edit-category" type="text" placeholder="Category" class="rounded-xl border border-slate-300 px-3.5 py-2 text-sm" />
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div class="sm:col-span-8">
+          <label for="edit-title" class="block text-xs font-semibold text-slate-700 mb-1">Title</label>
+          <input id="edit-title" type="text" class="w-full rounded-xl border border-slate-900/15 bg-white/80 px-3.5 py-2 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+        </div>
+        <div class="sm:col-span-4">
+          <label for="edit-category" class="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+          <input id="edit-category" type="text" class="w-full rounded-xl border border-slate-900/15 bg-white/80 px-3.5 py-2 text-sm text-slate-800 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+        </div>
       </div>
-      <textarea id="edit-content" rows="5" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"></textarea>
-      <div id="edit-colors" class="flex items-center gap-2"></div>
-      <div class="flex justify-end gap-2 pt-2">
-        <button id="edit-cancel-btn" type="button" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
-        <button type="submit" class="px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800">Update Note</button>
+      <div>
+        <label for="edit-content" class="block text-xs font-semibold text-slate-700 mb-1">Content</label>
+        <textarea id="edit-content" rows="6" class="w-full rounded-xl border border-slate-900/15 bg-white/80 px-3.5 py-2.5 text-sm text-slate-800 focus:border-slate-900 focus:bg-white focus:outline-none resize-y"></textarea>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div id="edit-colors" class="flex items-center gap-2" role="group" aria-label="Edit note background color"></div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="edit-cancel-btn" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-900/10 transition-colors min-h-[40px]">Cancel</button>
+          <button type="submit" id="edit-save-btn" class="rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[40px]">Save Changes</button>
+        </div>
       </div>
     </form>
   </div>
 
+  <!-- Install Guide Modal -->
+  <div id="install-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <div class="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 shadow-xl">
+      <div class="flex items-start justify-between gap-4">
+        <h3 id="install-modal-title" class="font-display text-lg font-bold text-slate-900">Install SheetKeep PWA</h3>
+        <button type="button" id="install-modal-close" aria-label="Close install instructions" class="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 min-h-[36px] min-w-[36px] flex items-center justify-center">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <p class="mt-3 text-sm text-slate-600 leading-relaxed">
+        Open your browser menu and select <strong class="text-slate-900">Install SheetKeep</strong> or <strong class="text-slate-900">Add to Home Screen</strong> to launch SheetKeep as a standalone app.
+      </p>
+      <button type="button" id="install-modal-ok" class="mt-5 w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition-colors min-h-[44px]">Got It</button>
+    </div>
+  </div>
+
+  <!-- Top-Right Floating Notification Center -->
+  <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
+
   <script>
     // =========================================================================
-    // CONFIGURATION: Paste your deployed Google Apps Script Web App URL below
+    // CONFIGURATION: Live Google Apps Script Web App URL
     // =========================================================================
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzLYgPe-NrhQzLQZQcSdoisHYhmVKQIiO6yLhX2UUJx-G-nEqxYLCxw1Afvu3ETbFL1/exec";
 
@@ -206,7 +633,7 @@
       }
     };
 
-    // Strict IST (Asia/Kolkata) Clock: dd-MM-yyyy hh:mm:ss a
+    // Strict IST (Asia/Kolkata) Formatter: dd-MM-yyyy hh:mm:ss a
     function formatIST(date) {
       const ist = new Date((date || new Date()).getTime() + 5.5 * 3600 * 1000);
       const p = (n) => (n < 10 ? "0" + n : String(n));
@@ -218,22 +645,97 @@
     }
 
     function startISTClock() {
-      const el = document.getElementById("ist-clock");
-      const tick = () => { el.textContent = formatIST(new Date()); };
+      const deskEl = document.getElementById("ist-clock-desktop");
+      const mobEl = document.getElementById("ist-clock-mobile");
+      const tick = () => {
+        const full = formatIST(new Date());
+        deskEl.textContent = full;
+        mobEl.textContent = full.split(" ").slice(1).join(" ");
+      };
       tick();
       setInterval(tick, 1000);
     }
 
-    // App State (Session token stays strictly in JS memory)
+    // =========================================================================
+    // TOP-RIGHT FLOATING NOTIFICATION SYSTEM
+    // =========================================================================
+    const notifTimers = new Map();
+    function dismissNotification(id) {
+      const t = notifTimers.get(id);
+      if (t) { clearTimeout(t); notifTimers.delete(id); }
+      const el = document.getElementById(id);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }
+
+    function notify(type, title, message, durationMs) {
+      const container = document.getElementById("notification-center");
+      const id = "notif_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+      const ms = durationMs || (type === "error" ? 4500 : 3500);
+
+      while (container.children.length >= 4) {
+        dismissNotification(container.firstElementChild.id);
+      }
+
+      const palette = type === "success"
+        ? { iconBg: "bg-emerald-50 border border-emerald-200/70", iconColor: "text-emerald-600", bar: "bg-emerald-500", path: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/>' }
+        : type === "error"
+          ? { iconBg: "bg-red-50 border border-red-200/70", iconColor: "text-red-600", bar: "bg-red-500", path: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' }
+          : { iconBg: "bg-indigo-50 border border-indigo-200/70", iconColor: "text-[#5E5CE6]", bar: "bg-[#5E5CE6]", path: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>' };
+
+      const card = document.createElement("div");
+      card.id = id;
+      card.setAttribute("role", type === "error" ? "alert" : "status");
+      card.setAttribute("aria-live", type === "error" ? "assertive" : "polite");
+      card.className = "notif-enter pointer-events-auto w-full relative overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-[0_14px_34px_-10px_rgba(15,23,42,0.22)] p-3.5 flex items-start gap-3";
+
+      const iconWrap = document.createElement("div");
+      iconWrap.className = "h-8 w-8 rounded-xl flex items-center justify-center shrink-0 " + palette.iconBg;
+      iconWrap.innerHTML = '<svg class="h-4 w-4 ' + palette.iconColor + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + palette.path + '</svg>';
+
+      const textWrap = document.createElement("div");
+      textWrap.className = "min-w-0 flex-1 pt-0.5";
+      const titleEl = document.createElement("p");
+      titleEl.className = "font-display text-xs font-bold text-slate-900 leading-tight";
+      titleEl.textContent = title;
+      const msgEl = document.createElement("p");
+      msgEl.className = "mt-0.5 text-xs text-slate-600 leading-snug break-words";
+      msgEl.textContent = message;
+      textWrap.appendChild(titleEl);
+      textWrap.appendChild(msgEl);
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.setAttribute("aria-label", "Dismiss notification");
+      closeBtn.className = "rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors shrink-0 -mr-1 -mt-1 min-h-[28px] min-w-[28px] flex items-center justify-center";
+      closeBtn.innerHTML = '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+      closeBtn.addEventListener("click", () => dismissNotification(id));
+
+      const bar = document.createElement("span");
+      bar.setAttribute("aria-hidden", "true");
+      bar.className = "absolute bottom-0 left-0 right-0 h-[2px] " + palette.bar + " opacity-75 " + (ms >= 4000 ? "notif-timer-long" : "notif-timer-short");
+
+      card.appendChild(iconWrap);
+      card.appendChild(textWrap);
+      card.appendChild(closeBtn);
+      card.appendChild(bar);
+      container.appendChild(card);
+
+      notifTimers.set(id, setTimeout(() => dismissNotification(id), ms));
+    }
+
+    // =========================================================================
+    // STATE & API HELPERS (Session token stays strictly in JS memory)
+    // =========================================================================
     let session = null;
     let notes = [];
-    let currentView = "Active";
+    let activeTab = "notes"; // 'notes' | 'trash' | 'profile'
+    let selectedCategory = "All";
     let selectedColor = "white";
     let editColor = "white";
     let sortableInstance = null;
     let reorderTimer = null;
+    let syncMessage = "Ready";
 
-    // Network Helpers: doGet for reads, URL-encoded doPost for mutations
     async function apiGet(params) {
       const url = new URL(SCRIPT_URL);
       Object.keys(params).forEach((k) => url.searchParams.set(k, params[k]));
@@ -253,15 +755,20 @@
     }
 
     function setSyncStatus(msg) {
-      document.getElementById("sync-status").textContent = msg;
+      syncMessage = msg;
+      document.getElementById("sidebar-sync-status").textContent = msg;
+      document.getElementById("profile-sync-status").textContent = msg;
     }
 
-    function showAuthAlert(msg, isError) {
-      const el = document.getElementById("auth-alert");
-      el.textContent = msg;
-      el.className = "mt-4 rounded-xl px-3.5 py-2.5 text-xs font-medium " +
-        (isError ? "bg-red-50 text-red-700 border border-red-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200");
-      el.classList.remove("hidden");
+    function getInitials(name) {
+      const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 0) return "U";
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function getColorObj(key) {
+      return NOTE_COLORS.find((c) => c.key === key) || NOTE_COLORS[0];
     }
 
     function renderColorPicker(containerId, activeKey, onPick) {
@@ -274,10 +781,24 @@
         btn.setAttribute("aria-label", "Color " + c.label);
         btn.style.backgroundColor = c.hex;
         btn.style.borderColor = c.key === activeKey ? "#0F172A" : c.border;
-        btn.className = "w-7 h-7 rounded-full border-2 transition " + (c.key === activeKey ? "ring-2 ring-slate-900 ring-offset-1" : "");
+        btn.className = "h-7 w-7 rounded-full border-2 transition-transform hover:scale-105 " + (c.key === activeKey ? "ring-2 ring-slate-900 ring-offset-1" : "");
         btn.addEventListener("click", () => onPick(c.key));
         wrap.appendChild(btn);
       });
+    }
+
+    function applyComposerSurface() {
+      const form = document.getElementById("composer-form");
+      const surf = getColorObj(selectedColor);
+      form.style.backgroundColor = surf.hex;
+      form.style.borderColor = surf.border;
+    }
+
+    function applyEditSurface() {
+      const form = document.getElementById("edit-form");
+      const surf = getColorObj(editColor);
+      form.style.backgroundColor = surf.hex;
+      form.style.borderColor = surf.border;
     }
 
     function saveCache() {
@@ -291,24 +812,133 @@
       try { const arr = JSON.parse(raw); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
     }
 
-    function enterWorkspace(authData) {
-      session = authData;
-      document.getElementById("auth-screen").classList.add("hidden");
-      document.getElementById("app-screen").classList.remove("hidden");
-      document.getElementById("logout-btn").classList.remove("hidden");
-      document.getElementById("welcome-heading").textContent = session.fullName + "'s Notes";
+    // =========================================================================
+    // AUTH SCREEN SWITCHING
+    // =========================================================================
+    function switchAuthTab(tab) {
+      const titleEl = document.getElementById("auth-card-title");
+      const subEl = document.getElementById("auth-card-subtitle");
+      const tablist = document.getElementById("auth-tablist");
+      const tabLogin = document.getElementById("tab-login");
+      const tabSignup = document.getElementById("tab-signup");
 
-      // 0ms Instant Load from Cache
-      notes = loadCache();
-      renderNotes();
-      setSyncStatus("Loaded cache · Syncing with Google Sheets...");
+      document.getElementById("login-form").classList.toggle("hidden", tab !== "login");
+      document.getElementById("signup-form").classList.toggle("hidden", tab !== "signup");
+      document.getElementById("forgot-form").classList.toggle("hidden", tab !== "forgot");
+      tablist.classList.toggle("hidden", tab === "forgot");
 
-      // Silent Background Sync
-      syncFromSheets();
+      tabLogin.className = "rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] " +
+        (tab === "login" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900");
+      tabSignup.className = "rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] " +
+        (tab === "signup" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900");
+      tabLogin.setAttribute("aria-selected", String(tab === "login"));
+      tabSignup.setAttribute("aria-selected", String(tab === "signup"));
+
+      if (tab === "login") {
+        titleEl.textContent = "Sign back in";
+        subEl.innerHTML = '<span class="hidden sm:inline">Access your synced Google Sheets workspace</span><span class="sm:hidden">Access your notes</span>';
+      } else if (tab === "signup") {
+        titleEl.textContent = "Create account";
+        subEl.textContent = "Set up your private synced notes account";
+      } else {
+        titleEl.textContent = "Reset password";
+        subEl.textContent = "Verify your 4-digit Security PIN to set a new password";
+      }
     }
 
-    async function syncFromSheets() {
+    // =========================================================================
+    // WORKSPACE NAVIGATION & RENDERING
+    // =========================================================================
+    function setWorkspaceTab(tab) {
+      activeTab = tab;
+      const isNotes = tab === "notes";
+      const isTrash = tab === "trash";
+      const isProfile = tab === "profile";
+
+      document.getElementById("notes-workspace-view").classList.toggle("hidden", isProfile);
+      document.getElementById("profile-view").classList.toggle("hidden", !isProfile);
+
+      const deskActive = "bg-slate-900 text-white";
+      const deskIdle = "text-slate-700 hover:bg-slate-200/60 hover:text-slate-900";
+      document.getElementById("desk-nav-notes").className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] " + (isNotes ? deskActive : deskIdle);
+      document.getElementById("desk-nav-trash").className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] " + (isTrash ? deskActive : deskIdle);
+      document.getElementById("desk-nav-profile").className = "w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] " + (isProfile ? deskActive : deskIdle);
+
+      document.getElementById("mob-nav-notes").className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isNotes ? "text-slate-900" : "text-slate-500");
+      document.getElementById("mob-nav-trash").className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isTrash ? "text-slate-900" : "text-slate-500");
+      document.getElementById("mob-nav-profile").className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isProfile ? "text-slate-900" : "text-slate-500");
+
+      renderWorkspace();
+    }
+
+    function enterWorkspace(authData, purgedCount) {
+      session = authData;
+      activeTab = "notes";
+      selectedCategory = "All";
+      document.getElementById("search-input").value = "";
+      document.getElementById("clear-search-btn").classList.add("hidden");
+
+      const body = document.getElementById("app-body");
+      body.classList.remove("bg-white");
+      body.classList.add("bg-[#F8F9FA]");
+
+      document.getElementById("brand-badge-loggedout").classList.add("hidden");
+      document.getElementById("brand-badge-signedin").classList.remove("hidden");
+      document.getElementById("header-loggedout-pill").classList.add("hidden");
+      document.getElementById("header-clock-wrap").classList.remove("hidden");
+      document.getElementById("header-signedin-actions").classList.remove("hidden");
+      document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("app-screen").classList.remove("hidden");
+      document.getElementById("mobile-bottom-nav").classList.remove("hidden");
+
+      document.getElementById("sidebar-fullname").textContent = session.fullName;
+      document.getElementById("sidebar-email").textContent = session.email || "";
+      document.getElementById("profile-avatar").textContent = getInitials(session.fullName);
+      document.getElementById("profile-fullname").textContent = session.fullName;
+      document.getElementById("profile-email").textContent = session.email || "";
+      document.getElementById("profile-userid").textContent = session.userId;
+
+      notes = loadCache();
+      setWorkspaceTab("notes");
+      setSyncStatus(notes.length > 0 ? "Loaded from instant cache · Syncing..." : "Syncing with Google Sheets...");
+
+      if (purgedCount && purgedCount > 0) {
+        notify("info", "Recycle Bin Cleaned", "Auto-cleaned " + purgedCount + " note(s) older than 30 days from Recycle Bin.");
+      }
+      syncFromSheets(notes.length > 0, false);
+    }
+
+    async function logoutUser() {
+      if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
+      if (session) {
+        apiPost({ action: "logout", userId: session.userId, sessionToken: session.sessionToken }).catch(() => {});
+      }
+      session = null;
+      notes = [];
+      const body = document.getElementById("app-body");
+      body.classList.remove("bg-[#F8F9FA]");
+      body.classList.add("bg-white");
+
+      document.getElementById("brand-badge-loggedout").classList.remove("hidden");
+      document.getElementById("brand-badge-signedin").classList.add("hidden");
+      document.getElementById("header-loggedout-pill").classList.remove("hidden");
+      document.getElementById("header-clock-wrap").classList.add("hidden");
+      document.getElementById("header-signedin-actions").classList.add("hidden");
+      document.getElementById("app-screen").classList.add("hidden");
+      document.getElementById("mobile-bottom-nav").classList.add("hidden");
+      document.getElementById("auth-screen").classList.remove("hidden");
+      switchAuthTab("login");
+      notify("info", "Signed Out", "Session ended safely.");
+    }
+
+    async function syncFromSheets(silent, notifyOnSuccess) {
       if (!session) return;
+      const spinA = document.getElementById("manual-sync-icon");
+      const spinB = document.getElementById("profile-sync-icon");
+      if (!silent) {
+        spinA.classList.add("animate-spin");
+        spinB.classList.add("animate-spin");
+      }
       try {
         const res = await apiGet({
           action: "fetch",
@@ -318,124 +948,190 @@
         if (res.success && Array.isArray(res.data)) {
           notes = res.data;
           saveCache();
-          renderNotes();
-          setSyncStatus("Synced · " + formatIST(new Date()));
+          const nowStr = formatIST(new Date());
+          setSyncStatus("Synced " + nowStr + " IST");
+          renderWorkspace();
+          if (res.purgedCount && res.purgedCount > 0) {
+            notify("info", "Recycle Bin Cleaned", "Recycle Bin cleaned: " + res.purgedCount + " expired note(s) permanently removed.");
+          } else if (notifyOnSuccess) {
+            notify("success", "Workspace Synced", "Notes synced at " + nowStr + " IST.");
+          }
         } else {
-          setSyncStatus(res.message || "Sync failed");
+          setSyncStatus(res.message || "Offline — showing cached notes");
+          if (!silent) notify("error", "Sync Unavailable", res.message || "Could not sync notes.");
         }
       } catch (e) {
-        setSyncStatus("Offline · Displaying cached notes");
+        setSyncStatus("Offline — showing cached notes");
+        if (!silent) notify("error", "Sync Unavailable", "Offline — showing cached notes.");
+      } finally {
+        spinA.classList.remove("animate-spin");
+        spinB.classList.remove("animate-spin");
       }
     }
 
-    function renderNotes() {
-      const grid = document.getElementById("notes-grid");
-      const empty = document.getElementById("empty-state");
+    function renderWorkspace() {
+      const activeList = notes.filter((n) => n.Status === "Active").sort((a, b) => Number(a.Sort_Order) - Number(b.Sort_Order));
+      const trashedList = notes.filter((n) => n.Status === "Trashed");
+      const catSet = new Set();
+      activeList.forEach((n) => { if (n.Category && n.Category !== "N/A") catSet.add(n.Category); });
+      const categories = ["All"].concat(Array.from(catSet).sort());
+
+      document.getElementById("desk-active-count").textContent = String(activeList.length);
+      document.getElementById("desk-trash-count").textContent = String(trashedList.length);
+      document.getElementById("mob-active-count").textContent = String(activeList.length);
+      document.getElementById("mob-trash-count").textContent = String(trashedList.length);
+      document.getElementById("profile-active-count").textContent = String(activeList.length);
+      document.getElementById("profile-trash-count").textContent = String(trashedList.length);
+      document.getElementById("profile-cat-count").textContent = String(catSet.size);
+
+      if (activeTab === "profile") return;
+
+      const isTrash = activeTab === "trash";
+      document.getElementById("workspace-heading").textContent = isTrash ? "Recycle Bin" : "Notes";
+      document.getElementById("workspace-subheading").textContent = isTrash
+        ? "Trashed notes are permanently deleted automatically 30 days after moving here"
+        : activeList.length + " active · Drag handles reorder cards with a 2s debounce sync";
+
+      document.getElementById("composer-form").classList.toggle("hidden", isTrash);
+
+      // Category Filter Chips
+      const catWrap = document.getElementById("category-filters");
+      catWrap.textContent = "";
+      if (!isTrash && categories.length > 1) {
+        catWrap.classList.remove("hidden");
+        if (!categories.includes(selectedCategory)) selectedCategory = "All";
+        categories.forEach((cat) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const active = selectedCategory === cat;
+          btn.textContent = cat;
+          btn.className = "rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[36px] " +
+            (active ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100");
+          btn.addEventListener("click", () => { selectedCategory = cat; renderWorkspace(); });
+          catWrap.appendChild(btn);
+        });
+      } else {
+        catWrap.classList.add("hidden");
+      }
+
       const query = document.getElementById("search-input").value.trim().toLowerCase();
-
-      const trashedCount = notes.filter((n) => n.Status === "Trashed").length;
-      document.getElementById("trash-count").textContent = String(trashedCount);
-      document.getElementById("composer-form").classList.toggle("hidden", currentView !== "Active");
-
-      const visible = notes.filter((n) => {
-        if (n.Status !== currentView) return false;
+      const source = isTrash ? trashedList : activeList;
+      const visible = source.filter((n) => {
+        if (!isTrash && selectedCategory !== "All" && n.Category !== selectedCategory) return false;
         if (!query) return true;
-        return (n.Title + " " + n.Content + " " + n.Category).toLowerCase().includes(query);
+        return (String(n.Title) + " " + String(n.Content) + " " + String(n.Category)).toLowerCase().includes(query);
       });
 
+      const grid = document.getElementById("notes-grid");
+      const emptyBox = document.getElementById("empty-state");
       grid.textContent = "";
-      empty.classList.toggle("hidden", visible.length > 0);
 
-      visible.forEach((note) => {
-        const colorObj = NOTE_COLORS.find((c) => c.key === note.Color) || NOTE_COLORS[0];
-        const card = document.createElement("article");
-        card.dataset.id = note.Note_ID;
-        card.style.backgroundColor = colorObj.hex;
-        card.style.borderColor = colorObj.border;
-        card.className = "rounded-2xl border p-4 flex flex-col justify-between gap-3 transition";
+      if (visible.length === 0) {
+        emptyBox.classList.remove("hidden");
+        document.getElementById("empty-state-title").textContent = query
+          ? 'No notes match "' + query + '"'
+          : isTrash ? "Recycle Bin is empty" : "No notes yet";
+        document.getElementById("empty-state-desc").textContent = query
+          ? "Try another keyword or clear your search filter."
+          : isTrash
+            ? "Deleted notes appear here for 30 days before automatic permanent removal."
+            : "Use the composer above to capture your first note.";
+      } else {
+        emptyBox.classList.add("hidden");
+        visible.forEach((note) => {
+          const col = getColorObj(note.Color);
+          const card = document.createElement("article");
+          card.dataset.noteId = note.Note_ID;
+          card.style.backgroundColor = col.hex;
+          card.style.borderColor = col.border;
+          card.className = "rounded-2xl border p-4 flex flex-col justify-between gap-3 transition shadow-xs";
 
-        const top = document.createElement("div");
-        const meta = document.createElement("div");
-        meta.className = "text-xs text-slate-600 mb-1.5 flex items-center justify-between gap-2";
-        const catSpan = document.createElement("span");
-        catSpan.textContent = note.Category || "General";
-        meta.appendChild(catSpan);
-        if (currentView === "Active") {
-          const handle = document.createElement("span");
-          handle.className = "drag-handle cursor-grab text-slate-400 select-none";
-          handle.textContent = "⋮⋮";
-          handle.title = "Drag to reorder";
-          meta.appendChild(handle);
-        }
+          const top = document.createElement("div");
+          const meta = document.createElement("div");
+          meta.className = "text-xs font-medium text-slate-600 mb-2 flex items-center justify-between gap-2";
+          const catEl = document.createElement("span");
+          catEl.textContent = note.Category || "General";
+          meta.appendChild(catEl);
 
-        const titleEl = document.createElement("h3");
-        titleEl.className = "font-display text-base font-bold text-slate-900 break-words";
-        titleEl.textContent = note.Title || "Untitled Note";
+          if (!isTrash && !query && selectedCategory === "All" && visible.length > 1) {
+            const handle = document.createElement("span");
+            handle.className = "drag-handle cursor-grab text-slate-400 hover:text-slate-700 select-none px-1";
+            handle.title = "Drag to reorder";
+            handle.textContent = "⋮⋮";
+            meta.appendChild(handle);
+          }
 
-        const bodyEl = document.createElement("p");
-        bodyEl.className = "mt-1.5 text-sm text-slate-700 whitespace-pre-wrap break-words";
-        bodyEl.textContent = note.Content || "";
+          const titleEl = document.createElement("h3");
+          titleEl.className = "font-display text-base font-bold text-slate-900 break-words leading-snug";
+          titleEl.textContent = note.Title || "Untitled Note";
 
-        top.appendChild(meta);
-        top.appendChild(titleEl);
-        top.appendChild(bodyEl);
+          const bodyEl = document.createElement("p");
+          bodyEl.className = "mt-1.5 text-sm text-slate-700 whitespace-pre-wrap break-words leading-relaxed";
+          bodyEl.textContent = note.Content || "";
 
-        const foot = document.createElement("div");
-        foot.className = "pt-2 border-t border-slate-900/10 flex items-center justify-between gap-2 text-xs";
+          top.appendChild(meta);
+          top.appendChild(titleEl);
+          if (note.Content) top.appendChild(bodyEl);
 
-        const timeEl = document.createElement("span");
-        timeEl.className = "font-mono-tabular text-[11px] text-slate-600";
-        timeEl.textContent = currentView === "Trashed" ? "Trashed: " + note.Trashed_At : note.Updated_At;
+          const foot = document.createElement("div");
+          foot.className = "pt-2.5 border-t border-slate-900/10 flex items-center justify-between gap-2";
+          const timeEl = document.createElement("span");
+          timeEl.className = "font-mono tabular-nums text-[11px] text-slate-600";
+          timeEl.textContent = isTrash ? "Trashed: " + note.Trashed_At : note.Updated_At;
 
-        const actions = document.createElement("div");
-        actions.className = "flex items-center gap-2";
+          const actions = document.createElement("div");
+          actions.className = "flex items-center gap-1";
 
-        if (currentView === "Active") {
-          const editBtn = document.createElement("button");
-          editBtn.type = "button";
-          editBtn.className = "font-semibold text-slate-700 hover:text-slate-950";
-          editBtn.textContent = "Edit";
-          editBtn.addEventListener("click", () => openEditModal(note));
+          if (!isTrash) {
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.setAttribute("aria-label", "Edit note");
+            editBtn.title = "Edit";
+            editBtn.className = "rounded-lg p-1.5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 transition-colors";
+            editBtn.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
+            editBtn.addEventListener("click", () => openEditModal(note));
 
-          const trashBtn = document.createElement("button");
-          trashBtn.type = "button";
-          trashBtn.className = "font-semibold text-red-700 hover:text-red-900";
-          trashBtn.textContent = "Trash";
-          trashBtn.addEventListener("click", () => trashNote(note.Note_ID));
+            const trashBtn = document.createElement("button");
+            trashBtn.type = "button";
+            trashBtn.setAttribute("aria-label", "Move to Recycle Bin");
+            trashBtn.title = "Move to Recycle Bin";
+            trashBtn.className = "rounded-lg p-1.5 text-slate-600 hover:bg-red-100 hover:text-red-700 transition-colors";
+            trashBtn.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
+            trashBtn.addEventListener("click", () => trashNote(note.Note_ID));
 
-          actions.appendChild(editBtn);
-          actions.appendChild(trashBtn);
-        } else {
-          const restoreBtn = document.createElement("button");
-          restoreBtn.type = "button";
-          restoreBtn.className = "font-semibold text-emerald-700 hover:text-emerald-900";
-          restoreBtn.textContent = "Restore";
-          restoreBtn.addEventListener("click", () => restoreNote(note.Note_ID));
+            actions.appendChild(editBtn);
+            actions.appendChild(trashBtn);
+          } else {
+            const restoreBtn = document.createElement("button");
+            restoreBtn.type = "button";
+            restoreBtn.className = "rounded-lg px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors";
+            restoreBtn.textContent = "Restore";
+            restoreBtn.addEventListener("click", () => restoreNote(note.Note_ID));
 
-          const delBtn = document.createElement("button");
-          delBtn.type = "button";
-          delBtn.className = "font-semibold text-red-700 hover:text-red-900";
-          delBtn.textContent = "Delete Forever";
-          delBtn.addEventListener("click", () => deleteForever(note.Note_ID));
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "rounded-lg px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors";
+            delBtn.textContent = "Delete";
+            delBtn.addEventListener("click", () => deleteForever(note.Note_ID));
 
-          actions.appendChild(restoreBtn);
-          actions.appendChild(delBtn);
-        }
+            actions.appendChild(restoreBtn);
+            actions.appendChild(delBtn);
+          }
 
-        foot.appendChild(timeEl);
-        foot.appendChild(actions);
-        card.appendChild(top);
-        card.appendChild(foot);
-        grid.appendChild(card);
-      });
+          foot.appendChild(timeEl);
+          foot.appendChild(actions);
+          card.appendChild(top);
+          card.appendChild(foot);
+          grid.appendChild(card);
+        });
+      }
 
-      setupSortable();
+      setupSortable(!isTrash && !query && selectedCategory === "All" && visible.length > 1);
     }
 
-    // SortableJS Drag & Drop with strict 2-second debounce before calling doPost
-    function setupSortable() {
+    function setupSortable(enabled) {
       if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
-      if (currentView !== "Active" || document.getElementById("search-input").value.trim()) return;
+      if (!enabled || !session) return;
       const grid = document.getElementById("notes-grid");
       sortableInstance = new Sortable(grid, {
         animation: 160,
@@ -443,22 +1139,31 @@
         ghostClass: "sortable-ghost",
         chosenClass: "sortable-chosen",
         onEnd() {
-          const orderedIds = Array.from(grid.children).map((el) => el.dataset.id);
+          const orderedIds = Array.from(grid.children).map((el) => el.dataset.noteId).filter(Boolean);
           const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
           notes.forEach((n) => { if (orderMap.has(n.Note_ID)) n.Sort_Order = orderMap.get(n.Note_ID); });
-          notes.sort((a, b) => a.Sort_Order - b.Sort_Order);
           saveCache();
-          setSyncStatus("Order changed · Saving to Google Sheets in 2s...");
+          setSyncStatus("Reordered · Saving batch to Sheets in 2s...");
           clearTimeout(reorderTimer);
           reorderTimer = setTimeout(async () => {
             if (!session) return;
-            const res = await apiPost({
-              action: "reorder",
-              userId: session.userId,
-              sessionToken: session.sessionToken,
-              orderedIds: orderedIds.join(",")
-            });
-            setSyncStatus(res.success ? "Order synced · " + formatIST(new Date()) : (res.message || "Reorder failed"));
+            try {
+              const res = await apiPost({
+                action: "reorder",
+                userId: session.userId,
+                sessionToken: session.sessionToken,
+                orderedIds: orderedIds.join(",")
+              });
+              if (res.success) {
+                setSyncStatus("Order synced " + formatIST(new Date()) + " IST");
+                notify("success", "Order Saved", "Note order synced.");
+              } else {
+                setSyncStatus(res.message || "Reorder sync failed");
+                notify("error", "Reorder Failed", res.message || "Reorder sync failed.");
+              }
+            } catch (e) {
+              notify("error", "Reorder Failed", "Network error while saving note order.");
+            }
           }, 2000);
         }
       });
@@ -467,187 +1172,316 @@
     function openEditModal(note) {
       document.getElementById("edit-id").value = note.Note_ID;
       document.getElementById("edit-title").value = note.Title;
-      document.getElementById("edit-category").value = note.Category;
-      document.getElementById("edit-content").value = note.Content;
+      document.getElementById("edit-category").value = note.Category || "General";
+      document.getElementById("edit-content").value = note.Content || "";
       editColor = note.Color || "white";
       const pickEditColor = (k) => {
         editColor = k;
         renderColorPicker("edit-colors", editColor, pickEditColor);
+        applyEditSurface();
       };
       renderColorPicker("edit-colors", editColor, pickEditColor);
+      applyEditSurface();
       document.getElementById("edit-modal").classList.remove("hidden");
     }
 
     async function trashNote(noteId) {
-      notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Trashed_At: formatIST(new Date()) }) : n);
-      saveCache(); renderNotes();
-      await apiPost({ action: "trash", userId: session.userId, sessionToken: session.sessionToken, noteId });
+      const istNow = formatIST(new Date());
+      notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Trashed_At: istNow, Updated_At: istNow }) : n);
+      saveCache(); renderWorkspace();
+      try {
+        const res = await apiPost({ action: "trash", userId: session.userId, sessionToken: session.sessionToken, noteId });
+        if (res.success) notify("info", "Moved to Recycle Bin", "Moved to Recycle Bin (auto-deletes in 30 days).");
+        else { notify("error", "Trash Failed", res.message || "Failed to move note to Recycle Bin."); syncFromSheets(true, false); }
+      } catch (e) {
+        notify("error", "Trash Failed", "Network error."); syncFromSheets(true, false);
+      }
     }
 
     async function restoreNote(noteId) {
-      notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Active", Trashed_At: "N/A" }) : n);
-      saveCache(); renderNotes();
-      await apiPost({ action: "restore", userId: session.userId, sessionToken: session.sessionToken, noteId });
+      const istNow = formatIST(new Date());
+      notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Active", Trashed_At: "N/A", Updated_At: istNow }) : n);
+      saveCache(); renderWorkspace();
+      try {
+        const res = await apiPost({ action: "restore", userId: session.userId, sessionToken: session.sessionToken, noteId });
+        if (res.success) notify("success", "Note Restored", "Note restored to Active Notes.");
+        else { notify("error", "Restore Failed", res.message || "Could not restore note."); syncFromSheets(true, false); }
+      } catch (e) {
+        notify("error", "Restore Failed", "Network error."); syncFromSheets(true, false);
+      }
     }
 
     async function deleteForever(noteId) {
       notes = notes.filter((n) => n.Note_ID !== noteId);
-      saveCache(); renderNotes();
-      await apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId });
+      saveCache(); renderWorkspace();
+      try {
+        const res = await apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId });
+        if (res.success) notify("info", "Deleted Permanently", "Note deleted permanently.");
+        else { notify("error", "Delete Failed", res.message || "Failed to delete note."); syncFromSheets(true, false); }
+      } catch (e) {
+        notify("error", "Delete Failed", "Network error."); syncFromSheets(true, false);
+      }
     }
 
-    // Event Wiring
-    document.querySelectorAll(".auth-tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.authTab;
-        document.querySelectorAll(".auth-tab").forEach((b) => {
-          const active = b.dataset.authTab === target;
-          b.className = "auth-tab px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap " +
-            (active ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900");
-        });
-        ["login", "signup", "forgot"].forEach((id) => {
-          document.getElementById(id + "-form").classList.toggle("hidden", id !== target);
-        });
-        document.getElementById("auth-alert").classList.add("hidden");
+    // =========================================================================
+    // EVENT LISTENERS
+    // =========================================================================
+    document.getElementById("tab-login").addEventListener("click", () => switchAuthTab("login"));
+    document.getElementById("tab-signup").addEventListener("click", () => switchAuthTab("signup"));
+    document.getElementById("open-forgot-btn").addEventListener("click", () => switchAuthTab("forgot"));
+    document.getElementById("back-to-login-btn").addEventListener("click", () => switchAuthTab("login"));
+
+    document.getElementById("toggle-password-btn").addEventListener("click", () => {
+      const inp = document.getElementById("login-password");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      document.getElementById("toggle-password-btn").setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+
+    ["signup-pin", "forgot-pin"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", (e) => {
+        e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
       });
     });
 
     document.getElementById("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const res = await apiPost({
-        action: "login",
-        email: document.getElementById("login-email").value.trim(),
-        password: document.getElementById("login-password").value
-      });
-      if (res.success && res.data) enterWorkspace(res.data);
-      else showAuthAlert(res.message || "Login failed.", true);
+      const email = document.getElementById("login-email").value.trim();
+      const password = document.getElementById("login-password").value;
+      if (!email || !password) {
+        notify("error", "Sign In Error", "Enter both your email/username and password.");
+        return;
+      }
+      const btn = document.getElementById("login-submit-btn");
+      const lbl = document.getElementById("login-submit-label");
+      btn.disabled = true; lbl.textContent = "Signing in...";
+      try {
+        const res = await apiPost({ action: "login", email, password });
+        if (res.success && res.data) {
+          notify("success", "Welcome Back", "Signed in as " + res.data.fullName + ".");
+          enterWorkspace(res.data, res.purgedCount);
+        } else {
+          notify("error", "Sign In Failed", res.message || "Unable to sign in. Please check your credentials.");
+        }
+      } catch (err) {
+        notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+      } finally {
+        btn.disabled = false; lbl.textContent = "Sign In";
+      }
     });
 
     document.getElementById("signup-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const res = await apiPost({
-        action: "signup",
-        fullName: document.getElementById("signup-name").value.trim(),
-        email: document.getElementById("signup-email").value.trim(),
-        password: document.getElementById("signup-password").value,
-        pin: document.getElementById("signup-pin").value.trim()
-      });
-      if (res.success && res.data) enterWorkspace(res.data);
-      else showAuthAlert(res.message || "Sign up failed.", true);
+      const fullName = document.getElementById("signup-name").value.trim();
+      const email = document.getElementById("signup-email").value.trim();
+      const password = document.getElementById("signup-password").value;
+      const pin = document.getElementById("signup-pin").value.trim();
+      if (fullName.length < 2) return notify("error", "Sign Up Error", "Full name must be at least 2 characters.");
+      if (email.length < 3) return notify("error", "Sign Up Error", "Enter a valid email address or username.");
+      if (password.length < 6) return notify("error", "Sign Up Error", "Password must be at least 6 characters.");
+      if (!/^\d{4}$/.test(pin)) return notify("error", "Sign Up Error", "Security PIN must be exactly 4 numeric digits.");
+
+      const btn = document.getElementById("signup-submit-btn");
+      const lbl = document.getElementById("signup-submit-label");
+      btn.disabled = true; lbl.textContent = "Creating account...";
+      try {
+        const res = await apiPost({ action: "signup", fullName, email, password, pin });
+        if (res.success && res.data) {
+          notify("success", "Account Created", "Welcome to SheetKeep, " + res.data.fullName + ".");
+          enterWorkspace(res.data, 0);
+        } else {
+          notify("error", "Sign Up Failed", res.message || "Could not create account.");
+        }
+      } catch (err) {
+        notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+      } finally {
+        btn.disabled = false; lbl.textContent = "Create Account";
+      }
     });
 
     document.getElementById("forgot-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const res = await apiPost({
-        action: "reset_password",
-        email: document.getElementById("forgot-email").value.trim(),
-        pin: document.getElementById("forgot-pin").value.trim(),
-        newPassword: document.getElementById("forgot-newpass").value
-      });
-      showAuthAlert(res.message || (res.success ? "Password updated." : "Reset failed."), !res.success);
+      const email = document.getElementById("forgot-email").value.trim();
+      const pin = document.getElementById("forgot-pin").value.trim();
+      const newPassword = document.getElementById("forgot-newpass").value;
+      if (!email) return notify("error", "Reset Error", "Enter your registered email or username.");
+      if (!/^\d{4}$/.test(pin)) return notify("error", "Reset Error", "Enter your 4-digit numeric Security PIN.");
+      if (newPassword.length < 6) return notify("error", "Reset Error", "New password must be at least 6 characters.");
+
+      const btn = document.getElementById("forgot-submit-btn");
+      const lbl = document.getElementById("forgot-submit-label");
+      btn.disabled = true; lbl.textContent = "Verifying PIN...";
+      try {
+        const res = await apiPost({ action: "reset_password", email, pin, newPassword });
+        if (res.success) {
+          notify("success", "Password Updated", res.message || "Password updated. Sign in with your new password.");
+          document.getElementById("login-email").value = email;
+          document.getElementById("login-password").value = "";
+          document.getElementById("forgot-pin").value = "";
+          document.getElementById("forgot-newpass").value = "";
+          switchAuthTab("login");
+        } else {
+          notify("error", "Verification Failed", res.message || "Could not verify your Security PIN.");
+        }
+      } catch (err) {
+        notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+      } finally {
+        btn.disabled = false; lbl.textContent = "Verify PIN & Update Password";
+      }
     });
 
-    document.getElementById("logout-btn").addEventListener("click", async () => {
-      if (session) {
-        await apiPost({ action: "logout", userId: session.userId, sessionToken: session.sessionToken }).catch(() => {});
-      }
-      session = null;
-      notes = [];
-      document.getElementById("app-screen").classList.add("hidden");
-      document.getElementById("logout-btn").classList.add("hidden");
-      document.getElementById("auth-screen").classList.remove("hidden");
+    document.getElementById("header-logout-btn").addEventListener("click", logoutUser);
+    document.getElementById("profile-logout-btn").addEventListener("click", logoutUser);
+
+    document.getElementById("desk-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
+    document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
+    document.getElementById("desk-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
+    document.getElementById("mob-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
+    document.getElementById("mob-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
+    document.getElementById("mob-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
+
+    document.getElementById("manual-sync-btn").addEventListener("click", () => syncFromSheets(false, true));
+    document.getElementById("profile-sync-btn").addEventListener("click", () => syncFromSheets(false, true));
+
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      document.getElementById("clear-search-btn").classList.toggle("hidden", !e.target.value);
+      renderWorkspace();
     });
+    document.getElementById("clear-search-btn").addEventListener("click", () => {
+      document.getElementById("search-input").value = "";
+      document.getElementById("clear-search-btn").classList.add("hidden");
+      renderWorkspace();
+    });
+
+    // Expandable Composer
+    function setComposerExpanded(expanded) {
+      document.getElementById("composer-collapsed").classList.toggle("hidden", expanded);
+      document.getElementById("composer-expanded").classList.toggle("hidden", !expanded);
+      if (expanded) document.getElementById("note-title").focus();
+    }
+    document.getElementById("composer-expand-text").addEventListener("click", () => setComposerExpanded(true));
+    document.getElementById("composer-expand-btn").addEventListener("click", () => setComposerExpanded(true));
+    document.getElementById("composer-cancel-btn").addEventListener("click", () => setComposerExpanded(false));
 
     document.getElementById("composer-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const title = document.getElementById("note-title").value.trim();
       const category = document.getElementById("note-category").value.trim() || "General";
       const content = document.getElementById("note-content").value.trim();
-      if (!title && !content) return;
-      const res = await apiPost({
-        action: "add",
-        userId: session.userId,
-        sessionToken: session.sessionToken,
-        title, category, content, color: selectedColor
-      });
-      if (res.success && res.data) {
-        notes.unshift(res.data);
-        saveCache();
-        renderNotes();
-        document.getElementById("note-title").value = "";
-        document.getElementById("note-content").value = "";
+      if (!title && !content) {
+        notify("error", "Empty Note", "Enter a note title or write some content before saving.");
+        return;
+      }
+      const btn = document.getElementById("composer-save-btn");
+      btn.disabled = true; btn.textContent = "Saving...";
+      try {
+        const res = await apiPost({
+          action: "add",
+          userId: session.userId,
+          sessionToken: session.sessionToken,
+          title, category, content, color: selectedColor
+        });
+        if (res.success && res.data) {
+          notes.forEach((n) => { if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order) + 1; });
+          notes.unshift(res.data);
+          saveCache();
+          setSyncStatus("Saved " + formatIST(new Date()) + " IST");
+          notify("success", "Note Saved", "Note saved.");
+          document.getElementById("note-title").value = "";
+          document.getElementById("note-content").value = "";
+          document.getElementById("note-category").value = "General";
+          selectedColor = "white";
+          renderColorPicker("composer-colors", selectedColor, pickComposerColor);
+          applyComposerSurface();
+          setComposerExpanded(false);
+          renderWorkspace();
+        } else {
+          notify("error", "Save Failed", res.message || "Failed to save note.");
+        }
+      } catch (err) {
+        notify("error", "Save Failed", "Network error while saving note.");
+      } finally {
+        btn.disabled = false; btn.textContent = "Save Note";
       }
     });
 
-    document.getElementById("edit-cancel-btn").addEventListener("click", () => {
+    // Edit Modal
+    function closeEditModal() {
       document.getElementById("edit-modal").classList.add("hidden");
-    });
+    }
+    document.getElementById("edit-cancel-btn").addEventListener("click", closeEditModal);
+    document.getElementById("edit-close-x").addEventListener("click", closeEditModal);
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeEditModal(); });
 
     document.getElementById("edit-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const noteId = document.getElementById("edit-id").value;
-      const res = await apiPost({
-        action: "edit",
-        userId: session.userId,
-        sessionToken: session.sessionToken,
-        noteId,
-        title: document.getElementById("edit-title").value.trim(),
-        category: document.getElementById("edit-category").value.trim() || "General",
-        content: document.getElementById("edit-content").value.trim(),
-        color: editColor
-      });
-      if (res.success && res.data) {
-        notes = notes.map((n) => (n.Note_ID === noteId ? res.data : n));
-        saveCache();
-        renderNotes();
+      const title = document.getElementById("edit-title").value.trim();
+      const category = document.getElementById("edit-category").value.trim() || "General";
+      const content = document.getElementById("edit-content").value.trim();
+      if (!title && !content) {
+        notify("error", "Empty Note", "Note must have a title or content.");
+        return;
       }
-      document.getElementById("edit-modal").classList.add("hidden");
-    });
-
-    document.getElementById("search-input").addEventListener("input", renderNotes);
-    document.getElementById("view-active-btn").addEventListener("click", () => {
-      currentView = "Active";
-      document.getElementById("view-active-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm";
-      document.getElementById("view-trash-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900";
-      renderNotes();
-    });
-    document.getElementById("view-trash-btn").addEventListener("click", () => {
-      currentView = "Trashed";
-      document.getElementById("view-trash-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm";
-      document.getElementById("view-active-btn").className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900";
-      renderNotes();
+      const istNow = formatIST(new Date());
+      notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Title: title || "Untitled Note", Category: category, Content: content, Color: editColor, Updated_At: istNow }) : n);
+      saveCache(); renderWorkspace(); closeEditModal();
+      try {
+        const res = await apiPost({
+          action: "edit",
+          userId: session.userId,
+          sessionToken: session.sessionToken,
+          noteId, title: title || "Untitled Note", category, content, color: editColor
+        });
+        if (res.success && res.data) {
+          notes = notes.map((n) => n.Note_ID === noteId ? res.data : n);
+          saveCache(); renderWorkspace();
+          setSyncStatus("Updated " + istNow + " IST");
+          notify("success", "Note Updated", "Changes saved.");
+        } else {
+          notify("error", "Update Failed", res.message || "Could not update note.");
+        }
+      } catch (err) {
+        notify("error", "Update Failed", "Network error while updating note.");
+      }
     });
 
     // PWA Install Prompt & Service Worker Registration
     let deferredPrompt = null;
-    const installBtn = document.getElementById("pwa-install-btn");
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       deferredPrompt = e;
-      installBtn.classList.remove("hidden");
     });
-    installBtn.addEventListener("click", async () => {
-      if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === "accepted") installBtn.classList.add("hidden");
-      deferredPrompt = null;
+    document.getElementById("pwa-install-btn").addEventListener("click", async () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === "accepted") document.getElementById("pwa-install-btn").classList.add("hidden");
+        deferredPrompt = null;
+      } else {
+        document.getElementById("install-modal").classList.remove("hidden");
+      }
     });
+    document.getElementById("install-modal-close").addEventListener("click", () => document.getElementById("install-modal").classList.add("hidden"));
+    document.getElementById("install-modal-ok").addEventListener("click", () => document.getElementById("install-modal").classList.add("hidden"));
+
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("./sw.js").catch(() => {});
       });
     }
 
-    // Online / Offline Banner
-    const updateOnline = () => document.getElementById("offline-banner").classList.toggle("hidden", navigator.onLine);
-    window.addEventListener("online", updateOnline);
-    window.addEventListener("offline", updateOnline);
-    updateOnline();
+    // Online / Offline Floating Notifications
+    window.addEventListener("offline", () => notify("info", "Offline Mode", "Showing locally cached notes.", 4500));
+    window.addEventListener("online", () => notify("success", "Back Online", "Connection restored.", 3000));
 
     // Init
     startISTClock();
-    const pickComposerColor = (k) => { selectedColor = k; renderColorPicker("composer-colors", selectedColor, pickComposerColor); };
+    const pickComposerColor = (k) => {
+      selectedColor = k;
+      renderColorPicker("composer-colors", selectedColor, pickComposerColor);
+      applyComposerSurface();
+    };
     renderColorPicker("composer-colors", selectedColor, pickComposerColor);
   </script>
 </body>
