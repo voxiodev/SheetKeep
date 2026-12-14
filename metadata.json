@@ -1,0 +1,5 @@
+{
+  "name": "SheetKeep",
+  "description": "Enterprise Google Keep-style multi-user notes PWA connected to Google Sheets via Google Apps Script.",
+  "requestFramePermissions": []
+}
