@@ -113,3 +113,38 @@ test("resolveInitialAuthState returns unauthenticated only when both storage and
   assert.equal(result.source, "none");
   assert.equal(result.session, null);
 });
+
+test("resolveInitialAuthState times out stalled server session check on another device instead of hanging", async () => {
+  const storage = createMemoryStorage();
+
+  const result = await auth.resolveInitialAuthState({
+    storage,
+    timeoutMs: 25,
+    fetchServerSession: () => new Promise(() => {})
+  });
+
+  assert.equal(result.isAuthLoading, false);
+  assert.equal(result.authenticated, false);
+  assert.equal(result.source, "none");
+  assert.equal(result.session, null);
+});
+
+test("resolveInitialAuthState skips server session fetch on fresh device when offline", async () => {
+  const storage = createMemoryStorage();
+  let fetchCalled = false;
+
+  const result = await auth.resolveInitialAuthState({
+    storage,
+    isOnline: false,
+    fetchServerSession: async () => {
+      fetchCalled = true;
+      return null;
+    }
+  });
+
+  assert.equal(fetchCalled, false);
+  assert.equal(result.isAuthLoading, false);
+  assert.equal(result.authenticated, false);
+  assert.equal(result.source, "offline");
+  assert.equal(result.session, null);
+});

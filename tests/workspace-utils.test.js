@@ -7,7 +7,10 @@ const {
   computeStoragePercent,
   escapeCsvCell,
   buildNotesCsv,
-  buildNotesJson
+  buildNotesJson,
+  isNotePinned,
+  sortActiveNotes,
+  mergePinOverrides
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -59,4 +62,43 @@ test("buildNotesJson wraps notes with metadata and computeNotesByteSize returns 
   assert.equal(parsed.userId, "USR-1");
   assert.equal(parsed.totalNotes, 1);
   assert.equal(parsed.notes[0].Title, "Roadmap 🚀");
+});
+
+test("isNotePinned normalizes booleans, strings, and numbers accurately", () => {
+  assert.equal(isNotePinned({ Pinned: true }), true);
+  assert.equal(isNotePinned({ Pinned: "true" }), true);
+  assert.equal(isNotePinned({ Pinned: "TRUE" }), true);
+  assert.equal(isNotePinned({ Pinned: 1 }), true);
+  assert.equal(isNotePinned({ Pinned: false }), false);
+  assert.equal(isNotePinned({ Pinned: "false" }), false);
+  assert.equal(isNotePinned({ Pinned: "N/A" }), false);
+  assert.equal(isNotePinned({}), false);
+});
+
+test("sortActiveNotes places pinned notes at the very top while preserving Sort_Order within each group", () => {
+  const notes = [
+    { Note_ID: "n1", Title: "Regular 1", Pinned: false, Sort_Order: 0 },
+    { Note_ID: "n2", Title: "Regular 2", Pinned: false, Sort_Order: 1 },
+    { Note_ID: "n3", Title: "Critical 2", Pinned: true, Sort_Order: 5 },
+    { Note_ID: "n4", Title: "Critical 1", Pinned: "true", Sort_Order: 2 },
+    { Note_ID: "n5", Title: "Regular 3", Pinned: "N/A", Sort_Order: 3 }
+  ];
+
+  const sorted = sortActiveNotes(notes);
+  assert.deepEqual(
+    sorted.map((n) => n.Note_ID),
+    ["n4", "n3", "n1", "n2", "n5"]
+  );
+});
+
+test("mergePinOverrides preserves local pin state and clears pins on trashed notes", () => {
+  const serverNotes = [
+    { Note_ID: "n1", Status: "Active" },
+    { Note_ID: "n2", Status: "Active", Pinned: false },
+    { Note_ID: "n3", Status: "Trashed", Pinned: true }
+  ];
+  const merged = mergePinOverrides(serverNotes, { n1: true, n3: true });
+  assert.equal(merged[0].Pinned, true);
+  assert.equal(merged[1].Pinned, false);
+  assert.equal(merged[2].Pinned, false);
 });

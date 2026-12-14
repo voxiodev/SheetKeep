@@ -80,6 +80,49 @@
     return JSON.stringify(payload, null, 2);
   }
 
+  function isNotePinned(note) {
+    if (!note || typeof note !== "object") return false;
+    return (
+      note.Pinned === true ||
+      note.Pinned === 1 ||
+      String(note.Pinned || "").trim().toLowerCase() === "true" ||
+      String(note.Pinned || "").trim() === "1"
+    );
+  }
+
+  function sortActiveNotes(notes) {
+    const list = Array.isArray(notes) ? notes.slice() : [];
+    return list.sort(function (a, b) {
+      const aPinned = isNotePinned(a) ? 1 : 0;
+      const bPinned = isNotePinned(b) ? 1 : 0;
+      if (aPinned !== bPinned) {
+        return bPinned - aPinned;
+      }
+      const aOrder = Number(a && a.Sort_Order);
+      const bOrder = Number(b && b.Sort_Order);
+      const safeA = Number.isFinite(aOrder) ? aOrder : 0;
+      const safeB = Number.isFinite(bOrder) ? bOrder : 0;
+      return safeA - safeB;
+    });
+  }
+
+  function mergePinOverrides(notes, pinOverrides) {
+    const list = Array.isArray(notes) ? notes : [];
+    const map = pinOverrides && typeof pinOverrides === "object" ? pinOverrides : {};
+    return list.map(function (note) {
+      if (!note || typeof note !== "object") return note;
+      const id = String(note.Note_ID || "");
+      const hasOverride = Object.prototype.hasOwnProperty.call(map, id);
+      if (note.Status === "Trashed") {
+        return Object.assign({}, note, { Pinned: false });
+      }
+      if (hasOverride) {
+        return Object.assign({}, note, { Pinned: Boolean(map[id]) });
+      }
+      return Object.assign({}, note, { Pinned: isNotePinned(note) });
+    });
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -87,6 +130,9 @@
     computeStoragePercent: computeStoragePercent,
     escapeCsvCell: escapeCsvCell,
     buildNotesCsv: buildNotesCsv,
-    buildNotesJson: buildNotesJson
+    buildNotesJson: buildNotesJson,
+    isNotePinned: isNotePinned,
+    sortActiveNotes: sortActiveNotes,
+    mergePinOverrides: mergePinOverrides
   };
 });

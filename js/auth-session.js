@@ -64,9 +64,14 @@
     }
   }
 
+  const DEFAULT_SERVER_SESSION_TIMEOUT_MS = 2500;
+
   async function resolveInitialAuthState(options) {
     const opts = options || {};
     const storage = opts.storage;
+    const isOnline = opts.isOnline !== false;
+    const timeoutMs =
+      Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : DEFAULT_SERVER_SESSION_TIMEOUT_MS;
     const fetchServerSession =
       typeof opts.fetchServerSession === "function" ? opts.fetchServerSession : null;
 
@@ -81,10 +86,28 @@
       };
     }
 
-    // 2. Fall back to server HttpOnly cookie session if available (e.g. upgrading existing session)
+    // 2. On a fresh device while offline, show login screen immediately without waiting on network
+    if (!isOnline) {
+      return {
+        isAuthLoading: false,
+        authenticated: false,
+        source: "offline",
+        session: null
+      };
+    }
+
+    // 3. Fall back to server HttpOnly cookie session with a strict timeout guard
     if (fetchServerSession) {
+      let timerId = null;
       try {
-        const serverSession = sanitizeAuthSession(await fetchServerSession());
+        const timeoutPromise = new Promise((resolve) => {
+          timerId = setTimeout(() => resolve(null), timeoutMs);
+        });
+        const rawServerSession = await Promise.race([
+          Promise.resolve().then(() => fetchServerSession()),
+          timeoutPromise
+        ]);
+        const serverSession = sanitizeAuthSession(rawServerSession);
         if (serverSession) {
           savePersistedSession(storage, serverSession);
           return {
@@ -95,7 +118,11 @@
           };
         }
       } catch (_) {
-        // Ignore network/offline errors during cookie check
+        // Ignore network/offline/timeout errors during cookie check
+      } finally {
+        if (timerId !== null) {
+          clearTimeout(timerId);
+        }
       }
     }
 
@@ -109,6 +136,7 @@
 
   return {
     AUTH_STORAGE_KEY,
+    DEFAULT_SERVER_SESSION_TIMEOUT_MS,
     sanitizeAuthSession,
     savePersistedSession,
     loadPersistedSession,

@@ -48,7 +48,8 @@ var SCHEMA_CONFIG = {
       "Color",
       "Status",
       "Trashed_At",
-      "Sort_Order"
+      "Sort_Order",
+      "Pinned"
     ]
   }
 };
@@ -123,6 +124,8 @@ function doPost(e) {
         return handleDeleteNoteForever_(params);
       case "reorder":
         return handleReorderNotes_(params);
+      case "pin":
+        return handlePinNote_(params);
       default:
         return jsonResponse_({
           success: false,
@@ -360,6 +363,12 @@ function validateSession_(ss, userId, sessionToken) {
 function normalizeColor_(color) {
   var c = String(color || "white").trim().toLowerCase();
   return SCHEMA_CONFIG.ALLOWED_COLORS.indexOf(c) !== -1 ? c : "white";
+}
+
+function normalizePinned_(value) {
+  if (value === true || value === 1) return true;
+  var s = String(value || "").trim().toLowerCase();
+  return s === "true" || s === "1" || s === "yes";
 }
 
 function appendPlainTextRow_(sheet, rowArray) {
@@ -630,6 +639,7 @@ function handleFetchNotes_(params) {
       if (String(data[r][h.User_ID]).trim() !== userId) continue;
 
       var sortNum = parseInt(data[r][h.Sort_Order], 10);
+      var isPinned = h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false;
       notes.push({
         Note_ID: String(data[r][h.Note_ID] || ""),
         User_ID: userId,
@@ -641,11 +651,13 @@ function handleFetchNotes_(params) {
         Color: normalizeColor_(data[r][h.Color]),
         Status: String(data[r][h.Status] || "Active") === "Trashed" ? "Trashed" : "Active",
         Trashed_At: String(data[r][h.Trashed_At] || SCHEMA_CONFIG.DEFAULT_VALUE),
-        Sort_Order: isNaN(sortNum) ? r : sortNum
+        Sort_Order: isNaN(sortNum) ? r : sortNum,
+        Pinned: isPinned
       });
     }
 
     notes.sort(function (a, b) {
+      if (a.Pinned !== b.Pinned) return a.Pinned ? -1 : 1;
       return a.Sort_Order - b.Sort_Order;
     });
 
@@ -675,6 +687,7 @@ function handleAddNote_(params) {
   var content = String(params.content || "").trim();
   var category = String(params.category || "").trim() || "General";
   var color = normalizeColor_(params.color);
+  var pinned = normalizePinned_(params.pinned);
 
   if (!title && !content) {
     return jsonResponse_({ success: false, message: "Title or content is required." });
@@ -707,7 +720,8 @@ function handleAddNote_(params) {
     Color: color,
     Status: "Active",
     Trashed_At: SCHEMA_CONFIG.DEFAULT_VALUE,
-    Sort_Order: "0"
+    Sort_Order: "0",
+    Pinned: pinned ? "true" : "false"
   });
 
   appendPlainTextRow_(notesSheet, newRow);
@@ -725,7 +739,8 @@ function handleAddNote_(params) {
       Color: color,
       Status: "Active",
       Trashed_At: SCHEMA_CONFIG.DEFAULT_VALUE,
-      Sort_Order: 0
+      Sort_Order: 0,
+      Pinned: pinned
     }
   });
 }
@@ -771,6 +786,11 @@ function handleEditNote_(params) {
         notesSheet.getRange(r + 1, h.Color + 1).setNumberFormat("@").setValue(nextColor);
         data[r][h.Color] = nextColor;
       }
+      if (params.pinned !== undefined && h.Pinned !== undefined) {
+        var nextPinnedVal = normalizePinned_(params.pinned) ? "true" : "false";
+        notesSheet.getRange(r + 1, h.Pinned + 1).setNumberFormat("@").setValue(nextPinnedVal);
+        data[r][h.Pinned] = nextPinnedVal;
+      }
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
 
       return jsonResponse_({
@@ -786,7 +806,49 @@ function handleEditNote_(params) {
           Color: normalizeColor_(data[r][h.Color]),
           Status: String(data[r][h.Status]) === "Trashed" ? "Trashed" : "Active",
           Trashed_At: String(data[r][h.Trashed_At]),
-          Sort_Order: parseInt(data[r][h.Sort_Order], 10) || 0
+          Sort_Order: parseInt(data[r][h.Sort_Order], 10) || 0,
+          Pinned: h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false
+        }
+      });
+    }
+  }
+
+  return jsonResponse_({ success: false, message: "Note not found." });
+}
+
+function handlePinNote_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+
+  if (!validateSession_(ss, userId, sessionToken)) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+
+  var notesSheet = ss.getSheetByName("Notes_Data");
+  var h = getHeaderMap_(notesSheet);
+  var data = notesSheet.getDataRange().getValues();
+
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][h.Note_ID]).trim() === noteId) {
+      if (String(data[r][h.User_ID]).trim() !== userId) {
+        return jsonResponse_({ success: false, message: "Forbidden: Access denied." });
+      }
+      var currentPinned = h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false;
+      var nextPinned = params.pinned !== undefined ? normalizePinned_(params.pinned) : !currentPinned;
+      var istNow = getISTNow_();
+      if (h.Pinned !== undefined) {
+        notesSheet.getRange(r + 1, h.Pinned + 1).setNumberFormat("@").setValue(nextPinned ? "true" : "false");
+      }
+      notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+      return jsonResponse_({
+        success: true,
+        message: nextPinned ? "Note pinned to top." : "Note unpinned.",
+        data: {
+          Note_ID: noteId,
+          Pinned: nextPinned,
+          Updated_At: istNow
         }
       });
     }
@@ -816,6 +878,9 @@ function handleTrashNote_(params) {
       }
       var istNow = getISTNow_();
       notesSheet.getRange(r + 1, h.Status + 1).setValue("Trashed");
+      if (h.Pinned !== undefined) {
+        notesSheet.getRange(r + 1, h.Pinned + 1).setNumberFormat("@").setValue("false");
+      }
       notesSheet.getRange(r + 1, h.Trashed_At + 1).setNumberFormat("@").setValue(istNow);
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
       return jsonResponse_({ success: true, message: "Moved to Recycle Bin." });

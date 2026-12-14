@@ -356,6 +356,22 @@ html.light-mode #offline-banner svg {
   color: #b45309 !important;
 }
 
+.pin-btn-active {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  color: #fcd34d !important;
+}
+
+html.light-mode .pinned-kicker {
+  color: #b45309 !important;
+}
+
+html.light-mode .pin-btn-active {
+  background-color: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+}
+
 html.light-mode ::-webkit-scrollbar-thumb {
   background: rgba(100, 116, 139, 0.3);
 }

@@ -229,7 +229,9 @@ let notes = [];
 let activeTab = "notes"; // 'notes' | 'trash' | 'profile'
 let selectedCategory = "All";
 let selectedColor = "white";
+let selectedPinned = false;
 let editColor = "white";
+let editPinned = false;
 let sortableInstance = null;
 let reorderTimer = null;
 let syncMessage = "Ready";
@@ -347,6 +349,86 @@ function applyEditSurface() {
   if (bar) bar.style.backgroundColor = surf.accent;
 }
 
+function isNotePinned(note) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.isNotePinned === "function") {
+    return window.SheetKeepUtils.isNotePinned(note);
+  }
+  return Boolean(note && (note.Pinned === true || note.Pinned === 1 || String(note.Pinned || "").toLowerCase() === "true"));
+}
+
+function loadPinOverrides(userId) {
+  if (!userId) return {};
+  const raw = safeStorage.get("sheetkeep_pins_" + userId);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function savePinOverrides(userId, map) {
+  if (!userId) return;
+  const clean = map && typeof map === "object" ? map : {};
+  if (Object.keys(clean).length === 0) {
+    safeStorage.remove("sheetkeep_pins_" + userId);
+  } else {
+    safeStorage.set("sheetkeep_pins_" + userId, JSON.stringify(clean));
+  }
+}
+
+function setPinOverride(noteId, pinned) {
+  if (!session || !noteId) return;
+  const map = loadPinOverrides(session.userId);
+  map[noteId] = Boolean(pinned);
+  savePinOverrides(session.userId, map);
+}
+
+function clearPinOverride(noteId) {
+  if (!session || !noteId) return;
+  const map = loadPinOverrides(session.userId);
+  if (Object.prototype.hasOwnProperty.call(map, noteId)) {
+    delete map[noteId];
+    savePinOverrides(session.userId, map);
+  }
+}
+
+function mergeWithPinOverrides(list) {
+  const arr = Array.isArray(list) ? list.filter((n) => n && typeof n === "object" && n.Note_ID) : [];
+  if (!session) return arr;
+  const map = loadPinOverrides(session.userId);
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.mergePinOverrides === "function") {
+    return window.SheetKeepUtils.mergePinOverrides(arr, map);
+  }
+  return arr.map((note) => {
+    if (note.Status === "Trashed") return Object.assign({}, note, { Pinned: false });
+    if (Object.prototype.hasOwnProperty.call(map, note.Note_ID)) {
+      return Object.assign({}, note, { Pinned: Boolean(map[note.Note_ID]) });
+    }
+    return Object.assign({}, note, { Pinned: isNotePinned(note) });
+  });
+}
+
+function syncPinToggleButton(btnId, labelId, pinned) {
+  const btn = document.getElementById(btnId);
+  const lbl = document.getElementById(labelId);
+  if (!btn) return;
+  const active = Boolean(pinned);
+  btn.setAttribute("aria-pressed", String(active));
+  btn.setAttribute("aria-label", active ? "Unpin note from top" : "Pin note to top");
+  btn.title = active ? "Pinned to top (click to unpin)" : "Pin note to top";
+  btn.classList.toggle("pin-btn-active", active);
+  btn.classList.toggle("border-amber-400/50", active);
+  btn.classList.toggle("bg-amber-500/15", active);
+  btn.classList.toggle("text-amber-300", active);
+  btn.classList.toggle("border-white/[0.1]", !active);
+  btn.classList.toggle("text-slate-300", !active);
+  const svg = btn.querySelector("svg");
+  if (svg) svg.setAttribute("fill", active ? "currentColor" : "none");
+  if (lbl) lbl.textContent = active ? "Pinned" : "Pin";
+}
+
 function saveCache() {
   if (session) safeStorage.set("sheetkeep_cache_" + session.userId, JSON.stringify(notes));
 }
@@ -355,7 +437,12 @@ function loadCache() {
   if (!session) return [];
   const raw = safeStorage.get("sheetkeep_cache_" + session.userId);
   if (!raw) return [];
-  try { const arr = JSON.parse(raw); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? mergeWithPinOverrides(arr) : [];
+  } catch (e) {
+    return [];
+  }
 }
 
 function getSearchQuery() {
@@ -553,28 +640,68 @@ async function clearSessionCookie() {
   }
 }
 
-async function fetchServerCookieSession() {
-  const res = await fetch("/api/session", {
-    method: "GET",
-    credentials: "same-origin",
-    cache: "no-store"
-  });
-  if (!res.ok) return null;
-  const json = await res.json();
-  if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
-    return json.data;
+function showAuthScreenFallback() {
+  const pill = document.getElementById("header-loggedout-pill");
+  const authScreen = document.getElementById("auth-screen");
+  const appScreen = document.getElementById("app-screen");
+  const mobNav = document.getElementById("mobile-bottom-nav");
+  const signedInActions = document.getElementById("header-signedin-actions");
+  const searchWrap = document.getElementById("header-search-wrap");
+  if (appScreen) appScreen.classList.add("hidden");
+  if (mobNav) mobNav.classList.add("hidden");
+  if (signedInActions) signedInActions.classList.add("hidden");
+  if (searchWrap) searchWrap.classList.remove("lg:flex");
+  if (pill) pill.classList.remove("hidden");
+  if (authScreen) authScreen.classList.remove("hidden");
+  setAuthLoading(false);
+  if (pwaController) pwaController.syncVisibility(false);
+}
+
+async function fetchServerCookieSession(timeoutMs) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return null;
   }
-  return null;
+  const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 2500;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), ms) : null;
+  try {
+    const fetchOpts = {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store"
+    };
+    if (controller) fetchOpts.signal = controller.signal;
+    const res = await fetch("/api/session", fetchOpts);
+    if (!res.ok) return null;
+    const contentType = (res.headers && res.headers.get("content-type")) || "";
+    if (!contentType.toLowerCase().includes("application/json")) return null;
+    const json = await res.json();
+    if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
+      return json.data;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
+  }
 }
 
 async function restoreSessionOnLoad() {
   setAuthLoading(true);
+  const hardTimeoutId = setTimeout(() => {
+    if (isAuthLoading && !session) {
+      showAuthScreenFallback();
+    }
+  }, 3500);
   try {
     const authResolver = window.SheetKeepAuth && window.SheetKeepAuth.resolveInitialAuthState;
     const result = authResolver
       ? await authResolver({
           storage: safeStorage,
-          fetchServerSession: fetchServerCookieSession
+          isOnline: typeof navigator === "undefined" ? true : navigator.onLine !== false,
+          timeoutMs: 2500,
+          fetchServerSession: () => fetchServerCookieSession(2500)
         })
       : { authenticated: false, session: null };
 
@@ -589,10 +716,12 @@ async function restoreSessionOnLoad() {
     }
 
     // Only show login screen after auth restoration completes with no saved session
-    document.getElementById("header-loggedout-pill").classList.remove("hidden");
-    document.getElementById("auth-screen").classList.remove("hidden");
-    if (pwaController) pwaController.syncVisibility(false);
+    showAuthScreenFallback();
+  } catch (err) {
+    clearLocalSession();
+    showAuthScreenFallback();
   } finally {
+    clearTimeout(hardTimeoutId);
     setAuthLoading(false);
   }
 }
@@ -761,7 +890,7 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       sessionToken: session.sessionToken
     });
     if (res.success && Array.isArray(res.data)) {
-      notes = res.data;
+      notes = mergeWithPinOverrides(res.data);
       saveCache();
       if (res.theme === "light" || res.theme === "dark") {
         if (res.theme !== currentTheme) {
@@ -839,7 +968,16 @@ function renderSidebarCategories(categories, isTrash) {
 }
 
 function renderWorkspace() {
-  const activeList = notes.filter((n) => n.Status === "Active").sort((a, b) => Number(a.Sort_Order) - Number(b.Sort_Order));
+  const rawActive = notes.filter((n) => n.Status === "Active");
+  const activeList =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.sortActiveNotes === "function"
+      ? window.SheetKeepUtils.sortActiveNotes(rawActive)
+      : rawActive.sort((a, b) => {
+          const ap = isNotePinned(a) ? 1 : 0;
+          const bp = isNotePinned(b) ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          return Number(a.Sort_Order) - Number(b.Sort_Order);
+        });
   const trashedList = notes.filter((n) => n.Status === "Trashed");
   const catSet = new Set();
   activeList.forEach((n) => { if (n.Category && n.Category !== "N/A") catSet.add(n.Category); });
@@ -951,20 +1089,23 @@ function renderWorkspace() {
     emptyBox.classList.add("hidden");
     visible.forEach((note) => {
       const col = getColorTheme(getColorObj(note.Color));
+      const pinned = !isTrash && isNotePinned(note);
       const card = document.createElement("article");
       card.dataset.noteId = note.Note_ID;
+      card.dataset.pinned = pinned ? "true" : "false";
       card.style.backgroundColor = col.bg;
       card.style.backgroundImage = col.surface;
       card.style.backgroundRepeat = "no-repeat";
-      card.style.borderColor = col.border;
+      card.style.borderColor = pinned && note.Color === "white" ? "rgba(245,158,11,0.45)" : col.border;
       card.className = "note-card rounded-2xl border flex flex-col justify-between " +
+        (pinned ? "ring-1 ring-amber-400/25 " : "") +
         (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
 
       // Luminous colored top accent strip matching the reference bento cards
       const topBar = document.createElement("div");
       topBar.setAttribute("aria-hidden", "true");
       topBar.className = "h-[3px] w-full shrink-0";
-      topBar.style.backgroundColor = col.accent;
+      topBar.style.backgroundColor = pinned && note.Color === "white" ? "#F59E0B" : col.accent;
       card.appendChild(topBar);
 
       const inner = document.createElement("div");
@@ -977,22 +1118,47 @@ function renderWorkspace() {
         deletedKicker.className = "block text-[11px] font-medium text-slate-400 mb-1";
         deletedKicker.textContent = "Deleted";
         top.appendChild(deletedKicker);
+      } else if (pinned) {
+        const pinnedKicker = document.createElement("span");
+        pinnedKicker.className = "pinned-kicker inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300 mb-1";
+        pinnedKicker.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span>Pinned</span>';
+        top.appendChild(pinnedKicker);
       }
 
       const titleRow = document.createElement("div");
-      titleRow.className = "flex items-start justify-between gap-2";
+      titleRow.className = "flex items-start justify-between gap-1.5";
 
       const titleEl = document.createElement("h3");
-      titleEl.className = "font-display text-sm sm:text-[15px] font-bold text-white break-words leading-snug";
+      titleEl.className = "font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug min-w-0 flex-1";
       titleEl.textContent = note.Title || "Untitled Note";
       titleRow.appendChild(titleEl);
 
-      if (!isTrash && !query && selectedCategory === "All" && visible.length > 1) {
-        const handle = document.createElement("span");
-        handle.className = "drag-handle cursor-grab text-slate-500 hover:text-slate-200 select-none px-1 -mr-1 text-xs shrink-0";
-        handle.title = "Drag to reorder";
-        handle.textContent = "⋮⋮";
-        titleRow.appendChild(handle);
+      if (!isTrash) {
+        const headerControls = document.createElement("div");
+        headerControls.className = "flex items-center gap-0 sm:gap-0.5 shrink-0 -mr-1 -mt-0.5";
+
+        const pinBtn = document.createElement("button");
+        pinBtn.type = "button";
+        pinBtn.setAttribute("aria-pressed", String(pinned));
+        pinBtn.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + (note.Title || "note") + (pinned ? " from top" : " to top"));
+        pinBtn.title = pinned ? "Unpin note" : "Pin to top";
+        pinBtn.className = "rounded-lg p-1 sm:p-1.5 transition-colors " +
+          (pinned
+            ? "pin-btn-active text-amber-300 bg-amber-500/15 hover:bg-amber-500/25"
+            : "text-slate-400 hover:bg-white/10 hover:text-amber-300");
+        pinBtn.innerHTML = '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="' + (pinned ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+        pinBtn.addEventListener("click", () => togglePinNote(note.Note_ID));
+        headerControls.appendChild(pinBtn);
+
+        if (!query && selectedCategory === "All" && visible.length > 1) {
+          const handle = document.createElement("span");
+          handle.className = "drag-handle cursor-grab text-slate-500 hover:text-slate-200 select-none px-0.5 sm:px-1 text-xs shrink-0";
+          handle.title = "Drag to reorder";
+          handle.textContent = "⋮⋮";
+          headerControls.appendChild(handle);
+        }
+
+        titleRow.appendChild(headerControls);
       }
 
       top.appendChild(titleRow);
@@ -1124,6 +1290,12 @@ function setupSortable(enabled) {
     handle: ".drag-handle",
     ghostClass: "sortable-ghost",
     chosenClass: "sortable-chosen",
+    onMove(evt) {
+      if (evt && evt.dragged && evt.related) {
+        return evt.dragged.dataset.pinned === evt.related.dataset.pinned;
+      }
+      return true;
+    },
     onEnd() {
       const orderedIds = Array.from(grid.children).map((el) => el.dataset.noteId).filter(Boolean);
       const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
@@ -1155,12 +1327,56 @@ function setupSortable(enabled) {
   });
 }
 
+async function togglePinNote(noteId) {
+  if (!session || !noteId) return;
+  const target = notes.find((n) => n.Note_ID === noteId && n.Status === "Active");
+  if (!target) return;
+  const nextPinned = !isNotePinned(target);
+  const istNow = formatIST(new Date());
+
+  notes = notes.map((n) =>
+    n.Note_ID === noteId
+      ? Object.assign({}, n, { Pinned: nextPinned, Updated_At: istNow })
+      : n
+  );
+  setPinOverride(noteId, nextPinned);
+  saveCache();
+  renderWorkspace();
+  notify(
+    "success",
+    nextPinned ? "Pinned to Top" : "Unpinned",
+    nextPinned ? "Critical note pinned to top of grid." : "Note returned to regular order.",
+    2600
+  );
+
+  if (navigator.onLine === false) return;
+  try {
+    const res = await apiPost({
+      action: "pin",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId,
+      pinned: String(nextPinned)
+    });
+    if (res && res.success) {
+      clearPinOverride(noteId);
+      setSyncStatus((nextPinned ? "Pinned " : "Unpinned ") + istNow + " IST");
+    } else if (res && String(res.message || "").toLowerCase().includes("unsupported")) {
+      setSyncStatus("Pinned locally · Redeploy Code.gs for cloud pin sync");
+    }
+  } catch (e) {
+    // Keep optimistic local pin state
+  }
+}
+
 function openEditModal(note) {
   document.getElementById("edit-id").value = note.Note_ID;
   document.getElementById("edit-title").value = note.Title;
   document.getElementById("edit-category").value = note.Category || "General";
   document.getElementById("edit-content").value = note.Content || "";
   editColor = note.Color || "white";
+  editPinned = isNotePinned(note);
+  syncPinToggleButton("edit-pin-btn", "edit-pin-label", editPinned);
   const pickEditColor = (k) => {
     editColor = k;
     renderColorPicker("edit-colors", editColor, pickEditColor);
@@ -1173,7 +1389,8 @@ function openEditModal(note) {
 
 async function trashNote(noteId) {
   const istNow = formatIST(new Date());
-  notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Trashed_At: istNow, Updated_At: istNow }) : n);
+  clearPinOverride(noteId);
+  notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Pinned: false, Trashed_At: istNow, Updated_At: istNow }) : n);
   saveCache(); renderWorkspace();
   try {
     const res = await apiPost({ action: "trash", userId: session.userId, sessionToken: session.sessionToken, noteId });
@@ -1459,11 +1676,28 @@ if (headerNewNoteBtn) {
   });
 }
 
+const composerPinBtn = document.getElementById("composer-pin-btn");
+if (composerPinBtn) {
+  composerPinBtn.addEventListener("click", () => {
+    selectedPinned = !selectedPinned;
+    syncPinToggleButton("composer-pin-btn", "composer-pin-label", selectedPinned);
+  });
+}
+
+const editPinBtn = document.getElementById("edit-pin-btn");
+if (editPinBtn) {
+  editPinBtn.addEventListener("click", () => {
+    editPinned = !editPinned;
+    syncPinToggleButton("edit-pin-btn", "edit-pin-label", editPinned);
+  });
+}
+
 document.getElementById("composer-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const title = document.getElementById("note-title").value.trim();
   const category = document.getElementById("note-category").value.trim() || "General";
   const content = document.getElementById("note-content").value.trim();
+  const pinOnCreate = selectedPinned;
   if (!title && !content) {
     notify("error", "Empty Note", "Enter a note title or write some content before saving.");
     return;
@@ -1475,18 +1709,24 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
       action: "add",
       userId: session.userId,
       sessionToken: session.sessionToken,
-      title, category, content, color: selectedColor
+      title, category, content, color: selectedColor, pinned: String(pinOnCreate)
     });
     if (res.success && res.data) {
+      const createdNote = Object.assign({}, res.data, { Pinned: pinOnCreate });
+      if (pinOnCreate && typeof res.data.Pinned !== "boolean") {
+        setPinOverride(createdNote.Note_ID, true);
+      }
       notes.forEach((n) => { if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order) + 1; });
-      notes.unshift(res.data);
+      notes.unshift(createdNote);
       saveCache();
       setSyncStatus("Saved " + formatIST(new Date()) + " IST");
-      notify("success", "Note Saved", "Note saved.");
+      notify("success", "Note Saved", pinOnCreate ? "Note saved and pinned to top." : "Note saved.");
       document.getElementById("note-title").value = "";
       document.getElementById("note-content").value = "";
       document.getElementById("note-category").value = "General";
       selectedColor = "white";
+      selectedPinned = false;
+      syncPinToggleButton("composer-pin-btn", "composer-pin-label", false);
       renderColorPicker("composer-colors", selectedColor, pickComposerColor);
       applyComposerSurface();
       if (window.innerWidth < 1024) setComposerExpanded(false);
@@ -1779,22 +2019,30 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   const title = document.getElementById("edit-title").value.trim();
   const category = document.getElementById("edit-category").value.trim() || "General";
   const content = document.getElementById("edit-content").value.trim();
+  const nextPinned = Boolean(editPinned);
   if (!title && !content) {
     notify("error", "Empty Note", "Note must have a title or content.");
     return;
   }
   const istNow = formatIST(new Date());
-  notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Title: title || "Untitled Note", Category: category, Content: content, Color: editColor, Updated_At: istNow }) : n);
+  setPinOverride(noteId, nextPinned);
+  notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Title: title || "Untitled Note", Category: category, Content: content, Color: editColor, Pinned: nextPinned, Updated_At: istNow }) : n);
   saveCache(); renderWorkspace(); closeEditModal();
   try {
     const res = await apiPost({
       action: "edit",
       userId: session.userId,
       sessionToken: session.sessionToken,
-      noteId, title: title || "Untitled Note", category, content, color: editColor
+      noteId, title: title || "Untitled Note", category, content, color: editColor, pinned: String(nextPinned)
     });
     if (res.success && res.data) {
-      notes = notes.map((n) => n.Note_ID === noteId ? res.data : n);
+      if (typeof res.data.Pinned === "boolean") {
+        clearPinOverride(noteId);
+      }
+      const updated = Object.assign({}, res.data, {
+        Pinned: typeof res.data.Pinned === "boolean" ? res.data.Pinned : nextPinned
+      });
+      notes = notes.map((n) => n.Note_ID === noteId ? updated : n);
       saveCache(); renderWorkspace();
       setSyncStatus("Updated " + istNow + " IST");
       notify("success", "Note Updated", "Changes saved.");
