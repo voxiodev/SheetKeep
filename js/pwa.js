@@ -77,8 +77,8 @@
       scope: "./",
       display: "standalone",
       orientation: "portrait-primary",
-      theme_color: "#0F172A",
-      background_color: "#FFFFFF",
+      theme_color: "#0B0F17",
+      background_color: "#0B0F17",
       icons: [
         {
           src: icons.icon192,

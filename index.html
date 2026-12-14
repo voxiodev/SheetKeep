@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SheetKeep — Multi-User Notes PWA</title>
+  <title>SheetKeep Pro — Multi-User Notes PWA</title>
   <meta name="description" content="Enterprise Google Keep-style multi-user notes PWA connected to Google Sheets via Google Apps Script." />
-  <meta name="theme-color" content="#0F172A" />
+  <meta name="theme-color" content="#0B0F17" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SheetKeep" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
@@ -26,6 +26,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
+      darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
@@ -40,46 +41,79 @@
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
   <link rel="stylesheet" href="./css/style.css" />
 </head>
-<body id="app-body" class="min-h-screen flex flex-col overflow-x-clip bg-white text-slate-900">
+<body id="app-body" class="min-h-screen flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Navigation Bar -->
-  <header class="sticky top-0 z-30 h-14 sm:h-16 backdrop-blur border-b bg-white/95 border-slate-200">
-    <div class="mx-auto max-w-[1440px] h-full px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+  <header class="sticky top-0 z-30 h-14 sm:h-16 bg-[#101521]/95 backdrop-blur-md border-b border-white/[0.08]">
+    <div class="mx-auto max-w-[1440px] h-full px-4 sm:px-5 flex items-center justify-between gap-3 sm:gap-4">
       <!-- Zone 1: Brand Wordmark -->
-      <div class="flex items-center gap-2.5 shrink-0">
-        <!-- Logged-Out Indigo S Badge -->
-        <div id="brand-badge-loggedout" class="h-7 w-7 rounded-lg bg-[#5E5CE6] flex items-center justify-center shadow-sm shadow-[#5E5CE6]/25 shrink-0" aria-hidden="true">
-          <span class="font-display text-xs font-extrabold text-white leading-none">S</span>
+      <div class="flex items-center gap-2.5 shrink-0 lg:w-[236px]">
+        <!-- Logged-Out Brand Badge -->
+        <div id="brand-badge-loggedout" class="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0" aria-hidden="true">
+          <svg class="h-4 w-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/>
+            <path d="M15 3v4a2 2 0 0 0 2 2h4"/>
+          </svg>
         </div>
-        <!-- Signed-In SheetKeep Icon -->
-        <svg id="brand-badge-signedin" class="hidden h-7 w-7 rounded-lg shrink-0" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          <rect width="64" height="64" rx="16" fill="#0F172A"/>
-          <rect x="14" y="12" width="36" height="40" rx="8" fill="#FEF08A"/>
-          <path d="M22 24H42M22 32H42M22 40H33" stroke="#0F172A" stroke-width="3.5" stroke-linecap="round"/>
-          <circle cx="42" cy="40" r="4" fill="#D97706"/>
-        </svg>
-        <span class="font-display text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 text-slate-900">
-          SheetKeep
+        <!-- Signed-In Brand Badge -->
+        <div id="brand-badge-signedin" class="hidden h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 via-teal-400 to-cyan-500 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0" aria-hidden="true">
+          <svg class="h-4 w-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/>
+            <path d="M15 3v4a2 2 0 0 0 2 2h4"/>
+          </svg>
+        </div>
+        <span class="font-display text-base sm:text-[17px] font-bold tracking-tight whitespace-nowrap shrink-0 text-white">
+          SheetKeep Pro
         </span>
       </div>
 
-      <!-- Zone 2: Live Ticking IST Clock (Shown only when signed in) -->
-      <div id="header-clock-wrap" class="hidden flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-600 font-mono tabular-nums whitespace-nowrap min-w-0" aria-label="Current Indian Standard Time">
-        <time id="ist-clock-desktop" class="hidden sm:inline font-medium text-slate-800">--</time>
-        <time id="ist-clock-mobile" class="sm:hidden font-medium text-slate-800">--</time>
-        <span class="text-slate-400">IST</span>
+      <!-- Zone 2A: Signed-In Search Bar (Desktop Only) -->
+      <div id="header-search-wrap" class="hidden flex-1 max-w-md items-center">
+        <div class="relative w-full">
+          <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input id="search-input" type="search" placeholder="Search notes, titles, or categories..." class="w-full rounded-xl border border-white/[0.09] bg-[#161D2E] pl-10 pr-16 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-[#6366F1] focus:bg-[#192236] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[40px] transition-colors" />
+          <kbd id="search-shortcut-hint" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400">⌘K</kbd>
+          <button type="button" id="clear-search-btn" aria-label="Clear search" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white transition-colors">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <!-- Zone 3A: Logged-Out Status Pill -->
-      <div id="header-loggedout-pill" class="inline-flex items-center gap-2 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
-        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+      <!-- Zone 3A: Logged-Out Status Indicator -->
+      <div id="header-loggedout-pill" class="inline-flex items-center gap-2 rounded-lg bg-white/[0.04] border border-white/[0.09] px-3 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap shrink-0">
         <span class="hidden sm:inline">Session Ended Safely</span>
         <span class="sm:hidden">Logged Out</span>
       </div>
 
-      <!-- Zone 3B: Signed-In Actions (Install App + Sign Out) -->
-      <div id="header-signedin-actions" class="hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <button id="pwa-install-btn" type="button" aria-label="Install SheetKeep App" class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 sm:px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
-          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <!-- Zone 3B: Signed-In Actions (Clock + Sync + Install App + New Note + Sign Out / Mobile Avatar) -->
+      <div id="header-signedin-actions" class="hidden flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <!-- Live Ticking IST Clock -->
+        <div id="header-clock-wrap" class="hidden md:flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#161D2E] px-3 py-2 text-xs font-mono tabular-nums text-slate-300 whitespace-nowrap shrink-0" aria-label="Current Indian Standard Time">
+          <time id="ist-clock-desktop" class="font-medium text-slate-200">--</time>
+          <span class="text-slate-500">IST</span>
+        </div>
+        <time id="ist-clock-mobile" class="sr-only">--</time>
+
+        <!-- Mobile Search Toggle -->
+        <button type="button" id="mobile-search-toggle-btn" aria-label="Search notes" class="lg:hidden inline-flex items-center justify-center rounded-xl border border-white/[0.09] bg-[#161D2E] text-slate-300 hover:bg-white/10 hover:text-white transition-colors min-h-[36px] min-w-[36px]">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+        </button>
+
+        <!-- Manual Sync Button -->
+        <button type="button" id="manual-sync-btn" aria-label="Sync notes now" title="Sync with Google Sheets" class="inline-flex items-center justify-center rounded-xl border border-white/[0.09] bg-[#161D2E] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 transition-colors min-h-[36px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] shrink-0">
+          <svg id="manual-sync-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
+          </svg>
+        </button>
+
+        <!-- PWA Install App Button (Hidden on logout page and auto-hidden inside standalone app) -->
+        <button id="pwa-install-btn" type="button" aria-label="Install SheetKeep App" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#182034] px-2.5 sm:px-3.5 py-2 text-xs font-semibold text-slate-100 hover:bg-[#212B45] hover:border-white/20 transition-colors whitespace-nowrap shrink-0 min-h-[36px] sm:min-h-[40px]">
+          <svg class="h-3.5 w-3.5 shrink-0 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
@@ -88,13 +122,26 @@
           <span class="sm:hidden">Install</span>
         </button>
 
-        <button id="header-logout-btn" type="button" aria-label="Sign out" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 sm:px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 min-h-[40px] min-w-[40px]">
-          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <!-- Primary + New Note Button (Desktop & Tablet) -->
+        <button id="header-new-note-btn" type="button" class="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-4 py-2 text-xs font-semibold text-white hover:brightness-110 shadow-lg shadow-[#5E5CE6]/25 transition-all whitespace-nowrap shrink-0 min-h-[40px]">
+          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14"/><path d="M12 5v14"/>
+          </svg>
+          <span>New Note</span>
+        </button>
+
+        <!-- Mobile Profile Avatar Button -->
+        <button id="mobile-header-avatar" type="button" aria-label="Open My Profile" class="lg:hidden h-9 w-9 rounded-full bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] text-white font-display text-xs font-bold flex items-center justify-center shadow-md shadow-[#5E5CE6]/30 shrink-0">
+          U
+        </button>
+
+        <!-- Desktop Sign Out Icon Button -->
+        <button id="header-logout-btn" type="button" aria-label="Sign out" title="Sign Out" class="hidden lg:inline-flex items-center justify-center rounded-xl border border-white/[0.09] bg-[#161D2E] text-slate-300 hover:bg-red-500/15 hover:border-red-500/30 hover:text-red-300 transition-colors shrink-0 min-h-[40px] min-w-[40px]">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
             <polyline points="16 17 21 12 16 7"/>
             <line x1="21" y1="12" x2="9" y2="12"/>
           </svg>
-          <span class="hidden sm:inline">Sign Out</span>
         </button>
       </div>
     </div>
@@ -105,45 +152,45 @@
     <div class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-14 items-center">
       <!-- Desktop Left Column: Headline + 2x2 Feature Cards -->
       <section class="hidden lg:flex lg:col-span-6 flex-col items-start">
-        <h1 class="font-display text-4xl xl:text-[46px] font-bold tracking-tight text-slate-900 leading-[1.12] max-w-md">
+        <h1 class="font-display text-4xl xl:text-[46px] font-bold tracking-tight text-white leading-[1.12] max-w-md [text-wrap:balance]">
           Multi-user notes engineered for zero data loss.
         </h1>
-        <p class="mt-4 text-[15px] text-slate-600 leading-relaxed max-w-md">
+        <p class="mt-4 text-[15px] text-slate-400 leading-relaxed max-w-md">
           Your notes are securely synced with Google Sheets.<br />
           Local session cache cleared.
         </p>
 
         <div class="mt-8 grid grid-cols-2 gap-3.5 w-full max-w-[500px]">
-          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
-            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
+            <svg class="h-4 w-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
             </svg>
-            <h2 class="font-display text-sm font-semibold text-slate-900">Session Isolation</h2>
-            <p class="text-xs text-slate-600 leading-snug">SHA-256 protected credentials</p>
+            <h2 class="font-display text-sm font-semibold text-white">Session Isolation</h2>
+            <p class="text-xs text-slate-400 leading-snug">SHA-256 protected credentials</p>
           </div>
 
-          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
-            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
+            <svg class="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
             </svg>
-            <h2 class="font-display text-sm font-semibold text-slate-900">Auto-Healing Schema</h2>
-            <p class="text-xs text-slate-600 leading-snug">Restores deleted sheet headers</p>
+            <h2 class="font-display text-sm font-semibold text-white">Auto-Healing Schema</h2>
+            <p class="text-xs text-slate-400 leading-snug">Restores deleted sheet headers</p>
           </div>
 
-          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
-            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
+            <svg class="h-4 w-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>
             </svg>
-            <h2 class="font-display text-sm font-semibold text-slate-900">0ms Instant Cache</h2>
-            <p class="text-xs text-slate-600 leading-snug">Fast load from safe storage</p>
+            <h2 class="font-display text-sm font-semibold text-white">0ms Instant Cache</h2>
+            <p class="text-xs text-slate-400 leading-snug">Fast load from safe storage</p>
           </div>
 
-          <div class="rounded-xl bg-slate-50/80 border border-slate-200 p-4 space-y-2">
-            <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
+            <svg class="h-4 w-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
             </svg>
-            <h2 class="font-display text-sm font-semibold text-slate-900">30-Day Recycle Bin</h2>
-            <p class="text-xs text-slate-600 leading-snug">Strict Asia/Kolkata IST sync</p>
+            <h2 class="font-display text-sm font-semibold text-white">30-Day Recycle Bin</h2>
+            <p class="text-xs text-slate-400 leading-snug">Strict Asia/Kolkata IST sync</p>
           </div>
         </div>
 
@@ -154,21 +201,21 @@
 
       <!-- Right Column (Desktop) / Primary Card (Mobile): Auth Card -->
       <section class="lg:col-span-6 w-full max-w-[460px] mx-auto lg:ml-auto lg:mr-0">
-        <div class="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 shadow-xl shadow-slate-200/70">
+        <div class="rounded-2xl bg-[#141A29] border border-white/[0.09] p-6 sm:p-8 shadow-2xl shadow-black/50">
           <div>
-            <h2 id="auth-card-title" class="font-display text-2xl font-bold text-slate-900 tracking-tight">Sign back in</h2>
-            <p id="auth-card-subtitle" class="mt-1.5 text-sm text-slate-500">
+            <h2 id="auth-card-title" class="font-display text-2xl font-bold text-white tracking-tight">Sign back in</h2>
+            <p id="auth-card-subtitle" class="mt-1.5 text-sm text-slate-400">
               <span class="hidden sm:inline">Access your synced Google Sheets workspace</span>
               <span class="sm:hidden">Access your notes</span>
             </p>
           </div>
 
           <!-- 2-Tab Segmented Switcher (Login | Sign Up) -->
-          <div id="auth-tablist" class="mt-6 grid grid-cols-2 rounded-xl bg-slate-100 border border-slate-200 p-1" role="tablist" aria-label="Authentication options">
-            <button type="button" role="tab" id="tab-login" aria-selected="true" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] bg-white text-slate-900 shadow-xs">
+          <div id="auth-tablist" class="mt-6 grid grid-cols-2 rounded-xl bg-[#0D121D] border border-white/[0.07] p-1" role="tablist" aria-label="Authentication options">
+            <button type="button" role="tab" id="tab-login" aria-selected="true" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] bg-[#1E273D] text-white shadow-sm">
               Login
             </button>
-            <button type="button" role="tab" id="tab-signup" aria-selected="false" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] text-slate-600 hover:text-slate-900">
+            <button type="button" role="tab" id="tab-signup" aria-selected="false" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] text-slate-400 hover:text-white">
               Sign Up
             </button>
           </div>
@@ -176,20 +223,20 @@
           <!-- 1. LOGIN FORM -->
           <form id="login-form" novalidate class="mt-6 space-y-4">
             <div>
-              <label for="login-email" class="block text-xs font-medium text-slate-700 mb-2">Email or Username</label>
-              <input id="login-email" type="text" autocomplete="username" placeholder="demo@keepnotes.in" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[46px]" />
+              <label for="login-email" class="block text-xs font-medium text-slate-300 mb-2">Email or Username</label>
+              <input id="login-email" type="text" autocomplete="username" placeholder="demo@keepnotes.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[46px]" />
             </div>
 
             <div>
               <div class="flex items-center justify-between gap-2 mb-2">
-                <label for="login-password" class="block text-xs font-medium text-slate-700">Password</label>
-                <button type="button" id="open-forgot-btn" class="text-xs font-medium text-[#5E5CE6] hover:text-[#4B49D4] transition-colors whitespace-nowrap">
+                <label for="login-password" class="block text-xs font-medium text-slate-300">Password</label>
+                <button type="button" id="open-forgot-btn" class="text-xs font-medium text-indigo-400 hover:text-indigo-300 transition-colors whitespace-nowrap">
                   Forgot Password?
                 </button>
               </div>
               <div class="relative">
-                <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[46px]" />
-                <button type="button" id="toggle-password-btn" aria-label="Show password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-slate-700 transition-colors">
+                <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-3 pr-11 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[46px]" />
+                <button type="button" id="toggle-password-btn" aria-label="Show password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
                   <svg id="eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
                     <circle cx="12" cy="12" r="3"/>
@@ -198,7 +245,7 @@
               </div>
             </div>
 
-            <button id="login-submit-btn" type="submit" class="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#5E5CE6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4F4CD8] disabled:opacity-60 shadow-md shadow-[#5E5CE6]/20 transition-colors min-h-[46px]">
+            <button id="login-submit-btn" type="submit" class="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 shadow-lg shadow-[#5E5CE6]/25 transition-all min-h-[46px]">
               <span id="login-submit-label">Sign In</span>
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
@@ -209,31 +256,31 @@
           <!-- 2. SIGN UP FORM -->
           <form id="signup-form" novalidate class="hidden mt-6 space-y-4">
             <div>
-              <label for="signup-name" class="block text-xs font-medium text-slate-700 mb-2">Full Name</label>
-              <input id="signup-name" type="text" autocomplete="name" placeholder="Priya Nair" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+              <label for="signup-name" class="block text-xs font-medium text-slate-300 mb-2">Full Name</label>
+              <input id="signup-name" type="text" autocomplete="name" placeholder="Priya Nair" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
             </div>
 
             <div>
-              <label for="signup-email" class="block text-xs font-medium text-slate-700 mb-2">Email or Username</label>
-              <input id="signup-email" type="text" autocomplete="username" placeholder="priya@company.in" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+              <label for="signup-email" class="block text-xs font-medium text-slate-300 mb-2">Email or Username</label>
+              <input id="signup-email" type="text" autocomplete="username" placeholder="priya@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label for="signup-password" class="block text-xs font-medium text-slate-700 mb-2">Password (min 6)</label>
-                <input id="signup-password" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+                <label for="signup-password" class="block text-xs font-medium text-slate-300 mb-2">Password (min 6)</label>
+                <input id="signup-password" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
               </div>
               <div>
-                <label for="signup-pin" class="block text-xs font-medium text-slate-700 mb-2">4-Digit Security PIN</label>
-                <input id="signup-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4821" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+                <label for="signup-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN</label>
+                <input id="signup-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4821" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
               </div>
             </div>
 
-            <p class="text-xs text-slate-500">
+            <p class="text-xs text-slate-400">
               Your 4-digit PIN is SHA-256 hashed and used for password recovery.
             </p>
 
-            <button id="signup-submit-btn" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#5E5CE6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4F4CD8] disabled:opacity-60 shadow-md shadow-[#5E5CE6]/20 transition-colors min-h-[46px]">
+            <button id="signup-submit-btn" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 shadow-lg shadow-[#5E5CE6]/25 transition-all min-h-[46px]">
               <span id="signup-submit-label">Create Account</span>
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
@@ -244,26 +291,26 @@
           <!-- 3. FORGOT PASSWORD FORM -->
           <form id="forgot-form" novalidate class="hidden mt-6 space-y-4">
             <div>
-              <label for="forgot-email" class="block text-xs font-medium text-slate-700 mb-2">Registered Email or Username</label>
-              <input id="forgot-email" type="text" placeholder="you@company.in" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+              <label for="forgot-email" class="block text-xs font-medium text-slate-300 mb-2">Registered Email or Username</label>
+              <input id="forgot-email" type="text" placeholder="you@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label for="forgot-pin" class="block text-xs font-medium text-slate-700 mb-2">4-Digit Security PIN</label>
-                <input id="forgot-pin" type="password" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+                <label for="forgot-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN</label>
+                <input id="forgot-pin" type="password" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
               </div>
               <div>
-                <label for="forgot-newpass" class="block text-xs font-medium text-slate-700 mb-2">New Password (min 6)</label>
-                <input id="forgot-newpass" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5E5CE6] focus:outline-none focus:ring-2 focus:ring-[#5E5CE6]/20 min-h-[44px]" />
+                <label for="forgot-newpass" class="block text-xs font-medium text-slate-300 mb-2">New Password (min 6)</label>
+                <input id="forgot-newpass" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
               </div>
             </div>
 
-            <button id="forgot-submit-btn" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#5E5CE6] px-4 py-3 text-sm font-semibold text-white hover:bg-[#4F4CD8] disabled:opacity-60 shadow-md shadow-[#5E5CE6]/20 transition-colors min-h-[46px]">
+            <button id="forgot-submit-btn" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 shadow-lg shadow-[#5E5CE6]/25 transition-all min-h-[46px]">
               <span id="forgot-submit-label">Verify PIN &amp; Update Password</span>
             </button>
 
-            <button type="button" id="back-to-login-btn" class="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors">
+            <button type="button" id="back-to-login-btn" class="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-slate-400 hover:text-white transition-colors">
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
               </svg>
@@ -274,23 +321,23 @@
       </section>
 
       <!-- Mobile Bottom Compact Feature Summary Card -->
-      <section class="lg:hidden rounded-2xl bg-slate-50/90 border border-slate-200 p-4 space-y-3">
-        <h2 class="font-display text-sm font-bold text-slate-900">Engineered for zero data loss</h2>
+      <section class="lg:hidden rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-3">
+        <h2 class="font-display text-sm font-bold text-white">Engineered for zero data loss</h2>
         <div class="grid grid-cols-2 gap-2">
-          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
-            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
+            <svg class="h-3.5 w-3.5 text-indigo-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             <span>Isolation</span>
           </div>
-          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
-            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
+            <svg class="h-3.5 w-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
             <span>Auto-Healing</span>
           </div>
-          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
-            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
+            <svg class="h-3.5 w-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
             <span>0ms Cache</span>
           </div>
-          <div class="flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
-            <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
+            <svg class="h-3.5 w-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <span>30-Day Bin</span>
           </div>
         </div>
@@ -298,187 +345,213 @@
     </div>
   </main>
 
-  <!-- ==================== SIGNED-IN WORKSPACE ==================== -->
-  <div id="app-screen" class="hidden flex-1 mx-auto w-full max-w-[1440px] flex pb-20 lg:pb-8">
-    <!-- Desktop Sidebar (240px) -->
-    <aside class="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-slate-200 bg-white/60 px-4 py-6">
+  <!-- ==================== SIGNED-IN WORKSPACE (DARK BENTO PRO LAYOUT) ==================== -->
+  <div id="app-screen" class="hidden flex-1 mx-auto w-full max-w-[1440px] flex pb-20 lg:pb-6">
+    <!-- Desktop Sidebar (260px) -->
+    <aside class="hidden lg:flex w-[260px] shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#101521] px-4 py-5">
       <div class="space-y-6">
-        <div class="px-2">
-          <p id="sidebar-fullname" class="font-display text-sm font-bold text-slate-900 truncate"></p>
-          <p id="sidebar-email" class="text-xs text-slate-500 truncate mt-0.5"></p>
+        <!-- User Account Card -->
+        <button type="button" id="sidebar-profile-card" class="w-full text-left flex items-center gap-3 rounded-2xl bg-[#161D2E] border border-white/[0.08] p-3 hover:border-white/15 transition-colors">
+          <div id="sidebar-avatar" class="h-10 w-10 rounded-full bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] text-white font-display text-xs font-bold flex items-center justify-center shrink-0 shadow-md shadow-[#5E5CE6]/30" aria-hidden="true">U</div>
+          <div class="min-w-0 flex-1">
+            <p id="sidebar-fullname" class="font-display text-sm font-bold text-white truncate"></p>
+            <p id="sidebar-email" class="text-xs text-slate-400 truncate mt-0.5"></p>
+          </div>
+        </button>
+
+        <!-- Primary Workspace Navigation -->
+        <div>
+          <p class="px-3 mb-2 text-xs font-medium text-slate-500">Navigation</p>
+          <nav aria-label="Workspace navigation" class="space-y-1">
+            <button type="button" id="desk-nav-notes" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-md shadow-indigo-500/20">
+              <span class="flex items-center gap-2.5">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg>
+                <span>Notes</span>
+              </span>
+              <span id="desk-active-count" class="font-mono tabular-nums text-xs rounded-md bg-white/15 px-2 py-0.5">0</span>
+            </button>
+
+            <button type="button" id="desk-nav-trash" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] text-slate-300 hover:bg-white/[0.05] hover:text-white">
+              <span class="flex items-center gap-2.5">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                <span>Recycle Bin</span>
+              </span>
+              <span id="desk-trash-count" class="font-mono tabular-nums text-xs text-slate-400">0</span>
+            </button>
+
+            <button type="button" id="desk-nav-profile" class="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] text-slate-300 hover:bg-white/[0.05] hover:text-white">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <span>My Profile</span>
+            </button>
+          </nav>
         </div>
 
-        <nav aria-label="Workspace navigation" class="space-y-1">
-          <button type="button" id="desk-nav-notes" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] bg-slate-900 text-white">
-            <span class="flex items-center gap-2.5">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg>
-              <span>Notes</span>
-            </span>
-            <span id="desk-active-count" class="font-mono tabular-nums text-xs opacity-80">0</span>
-          </button>
-
-          <button type="button" id="desk-nav-trash" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] text-slate-700 hover:bg-slate-200/60 hover:text-slate-900">
-            <span class="flex items-center gap-2.5">
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-              <span>Recycle Bin</span>
-            </span>
-            <span id="desk-trash-count" class="font-mono tabular-nums text-xs opacity-80">0</span>
-          </button>
-
-          <button type="button" id="desk-nav-profile" class="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap min-h-[42px] text-slate-700 hover:bg-slate-200/60 hover:text-slate-900">
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span>My Profile</span>
-          </button>
-        </nav>
+        <!-- Smart Categories (Dynamic from user's notes) -->
+        <div id="sidebar-categories-section">
+          <p class="px-3 mb-2 text-xs font-medium text-slate-500">Smart Categories</p>
+          <div id="sidebar-category-list" class="space-y-1"></div>
+        </div>
       </div>
 
-      <div class="px-2 pt-4 border-t border-slate-200 space-y-2 text-xs text-slate-500">
-        <p class="font-medium text-slate-700">Live Google Sheets</p>
-        <p id="sidebar-sync-status" class="font-mono tabular-nums text-[11px] leading-snug">Ready</p>
+      <!-- Bottom Live Sheets Sync Card -->
+      <div class="rounded-2xl bg-[#161D2E] border border-white/[0.08] p-3.5 space-y-1">
+        <p class="text-xs font-semibold text-emerald-400">Sheets Live Synced</p>
+        <p id="sidebar-sync-status" class="font-mono tabular-nums text-[11px] text-slate-400 leading-snug">Ready</p>
       </div>
     </aside>
 
     <!-- Main Workspace Canvas -->
-    <main class="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <main class="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-7 py-4 sm:py-6 space-y-4 sm:space-y-5">
+      <!-- Mobile Expandable Search Input -->
+      <div id="mobile-search-bar" class="hidden lg:hidden relative">
+        <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        <input id="mobile-search-input" type="search" placeholder="Search notes, titles, categories..." class="w-full rounded-xl border border-white/[0.1] bg-[#151B2B] pl-10 pr-9 py-2.5 text-sm text-slate-100 placeholder:text-slate-400 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+        <button type="button" id="mobile-clear-search-btn" aria-label="Clear mobile search" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-white">
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
       <!-- NOTES / RECYCLE BIN VIEW -->
-      <div id="notes-workspace-view" class="space-y-6">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div id="notes-workspace-view" class="space-y-4 sm:space-y-5">
+        <!-- Contextual Sub-bar (shown cleanly for Recycle Bin or active filter) -->
+        <div id="workspace-context-bar" class="hidden flex items-center justify-between gap-3">
           <div>
-            <h1 id="workspace-heading" class="font-display text-2xl font-bold text-slate-900">Notes</h1>
-            <p id="workspace-subheading" class="text-xs text-slate-500 mt-1">
-              0 active · Drag handles reorder cards with a 2s debounce sync
-            </p>
+            <h1 id="workspace-heading" class="font-display text-xl sm:text-2xl font-bold text-white">Notes</h1>
+            <p id="workspace-subheading" class="text-xs text-slate-400 mt-0.5"></p>
           </div>
-
-          <div class="flex items-center gap-2.5">
-            <div class="relative flex-1 md:w-72">
-              <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input id="search-input" type="search" placeholder="Search title, content, category..." class="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-8 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none min-h-[42px]" />
-              <button type="button" id="clear-search-btn" aria-label="Clear search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-800">
-                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-              </button>
-            </div>
-
-            <button type="button" id="manual-sync-btn" aria-label="Sync notes now" title="Sync with Google Sheets" class="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 min-h-[42px] min-w-[42px] shrink-0">
-              <svg id="manual-sync-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-            </button>
-          </div>
+          <button type="button" id="reset-category-btn" class="hidden rounded-lg border border-white/10 bg-[#161D2E] px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap">
+            Show All
+          </button>
         </div>
 
-        <!-- Expandable Quick Note Composer (Active View Only) -->
-        <form id="composer-form" novalidate class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 transition-colors shadow-xs" aria-label="Create a new note">
-          <div id="composer-collapsed" class="flex items-center justify-between gap-3">
-            <button type="button" id="composer-expand-text" class="flex-1 text-left text-sm font-medium text-slate-500 hover:text-slate-900 py-1.5 min-h-[40px]">
-              Take a note...
+        <!-- Prominent Dark Bento Note Composer (Active Notes View Only) -->
+        <form id="composer-form" novalidate class="rounded-2xl border border-white/[0.09] bg-[#151B2B] transition-colors shadow-xl shadow-black/25 overflow-hidden" aria-label="Create a new note">
+          <div id="composer-accent-bar" class="h-[3px] w-full bg-gradient-to-r from-[#5E5CE6] via-[#7C5CFF] to-cyan-400 transition-colors"></div>
+
+          <!-- Compact Mobile Trigger (also usable on desktop when collapsed) -->
+          <div id="composer-collapsed" class="lg:hidden flex items-center justify-between gap-3 px-4 py-3">
+            <button type="button" id="composer-expand-text" class="flex-1 flex items-center gap-2.5 text-left text-sm font-medium text-slate-400 hover:text-white py-1 min-h-[38px]">
+              <svg class="h-4 w-4 text-indigo-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+              </svg>
+              <span>Take a note...</span>
             </button>
-            <button type="button" id="composer-expand-btn" class="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
+            <button type="button" id="composer-expand-btn" class="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 transition-all whitespace-nowrap shrink-0 min-h-[36px]">
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-              <span>New Note</span>
+              <span>New</span>
             </button>
           </div>
 
-          <div id="composer-expanded" class="hidden space-y-3">
-            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div class="sm:col-span-8">
-                <input id="note-title" type="text" placeholder="Note title" class="w-full rounded-xl border border-slate-900/15 bg-white/75 px-3.5 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+          <!-- Expanded Rich Composer (Open by default on desktop, expandable on mobile) -->
+          <div id="composer-expanded" class="hidden lg:block p-4 sm:p-5 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+              <div class="sm:col-span-9">
+                <input id="note-title" type="text" placeholder="Note title or sprint goal..." class="w-full bg-transparent text-base sm:text-lg font-display font-bold text-white placeholder:text-slate-500 focus:outline-none py-1" />
               </div>
-              <div class="sm:col-span-4">
-                <input id="note-category" type="text" list="sheetkeep-categories" value="General" placeholder="Category" class="w-full rounded-xl border border-slate-900/15 bg-white/75 px-3.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+              <div class="sm:col-span-3">
+                <input id="note-category" type="text" list="sheetkeep-categories" value="General" placeholder="Category" class="w-full rounded-xl border border-white/[0.09] bg-[#0E1320] px-3 py-2 text-xs font-medium text-slate-200 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[36px]" />
                 <datalist id="sheetkeep-categories">
                   <option value="General"></option>
                   <option value="Work"></option>
                   <option value="Personal"></option>
+                  <option value="Ideas"></option>
                   <option value="Engineering"></option>
                   <option value="Design"></option>
                 </datalist>
               </div>
             </div>
-            <textarea id="note-content" rows="3" placeholder="Write your note details..." class="w-full rounded-xl border border-slate-900/15 bg-white/75 px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none resize-y"></textarea>
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div id="composer-colors" class="flex items-center gap-2" role="group" aria-label="Choose note card color"></div>
+
+            <textarea id="note-content" rows="2" placeholder="Add notes, checklists, code snippets, or quick thoughts..." class="w-full rounded-xl border border-white/[0.06] bg-[#0E1320]/70 px-3.5 py-2.5 text-sm text-slate-200 placeholder:text-slate-500 focus:border-[#6366F1]/60 focus:bg-[#0E1320] focus:outline-none resize-y leading-relaxed"></textarea>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-white/[0.06]">
+              <div class="flex items-center gap-3">
+                <div id="composer-colors" class="flex items-center gap-2" role="group" aria-label="Choose note card color"></div>
+              </div>
               <div class="flex items-center gap-2">
-                <button type="button" id="composer-cancel-btn" class="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-900/10 transition-colors whitespace-nowrap min-h-[40px]">Cancel</button>
-                <button type="submit" id="composer-save-btn" class="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap min-h-[40px]">Save Note</button>
+                <button type="button" id="composer-cancel-btn" class="lg:hidden rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors whitespace-nowrap min-h-[38px]">Cancel</button>
+                <button type="submit" id="composer-save-btn" class="rounded-xl bg-[#242D45] border border-white/[0.1] px-4 py-2 text-xs font-semibold text-white hover:bg-gradient-to-r hover:from-[#5E5CE6] hover:to-[#7C5CFF] hover:border-transparent disabled:opacity-60 transition-all whitespace-nowrap min-h-[38px]">Save Note</button>
               </div>
             </div>
           </div>
         </form>
 
-        <!-- Category Filter Chips -->
-        <div id="category-filters" class="hidden flex items-center gap-2 overflow-x-auto pb-1"></div>
+        <!-- Mobile / Tablet Category Filter Chips -->
+        <div id="category-filters" class="hidden lg:hidden flex items-center gap-2 overflow-x-auto pb-1"></div>
 
-        <!-- Notes Grid -->
-        <div id="notes-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 items-start"></div>
+        <!-- Bento Notes Grid (2 columns on mobile like mockup, 3 columns on desktop) -->
+        <div id="notes-grid" class="grid grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4 items-start"></div>
 
         <!-- Empty State -->
-        <div id="empty-state" class="hidden rounded-2xl border border-dashed border-slate-300 bg-white/70 px-6 py-14 text-center">
-          <p id="empty-state-title" class="font-display text-base font-semibold text-slate-800">No notes yet</p>
-          <p id="empty-state-desc" class="mt-1.5 text-sm text-slate-500">Use the composer above to capture your first note.</p>
+        <div id="empty-state" class="hidden rounded-2xl border border-dashed border-white/[0.12] bg-[#131926]/70 px-6 py-14 text-center">
+          <p id="empty-state-title" class="font-display text-base font-semibold text-white">No notes yet</p>
+          <p id="empty-state-desc" class="mt-1.5 text-sm text-slate-400">Use the composer above to capture your first note.</p>
         </div>
       </div>
 
       <!-- MY PROFILE VIEW -->
       <div id="profile-view" class="hidden max-w-3xl space-y-4 sm:space-y-6">
         <div>
-          <h1 class="font-display text-2xl font-bold text-slate-900">My Profile</h1>
-          <p class="mt-1 text-xs text-slate-500">Account details, workspace summary, and session controls</p>
+          <h1 class="font-display text-2xl font-bold text-white">My Profile</h1>
+          <p class="mt-1 text-xs text-slate-400">Account details, workspace summary, and session controls</p>
         </div>
 
-        <section class="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6">
-          <div class="flex items-center gap-3.5 sm:gap-4">
-            <div id="profile-avatar" class="h-12 w-12 sm:h-14 sm:w-14 rounded-2xl bg-slate-900 text-white font-display text-base sm:text-lg font-bold flex items-center justify-center shrink-0" aria-hidden="true">U</div>
+        <section class="rounded-2xl bg-[#151B2B] border border-white/[0.08] p-5 sm:p-6">
+          <div class="flex items-center gap-4">
+            <div id="profile-avatar" class="h-14 w-14 rounded-2xl bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] text-white font-display text-lg font-bold flex items-center justify-center shrink-0 shadow-lg shadow-[#5E5CE6]/25" aria-hidden="true">U</div>
             <div class="min-w-0 flex-1 space-y-1">
-              <h2 id="profile-fullname" class="font-display text-lg sm:text-xl font-bold text-slate-900 truncate"></h2>
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+              <h2 id="profile-fullname" class="font-display text-lg sm:text-xl font-bold text-white truncate"></h2>
+              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400">
                 <span id="profile-email" class="truncate"></span>
-                <span aria-hidden="true" class="text-slate-300">·</span>
+                <span aria-hidden="true" class="text-slate-600">·</span>
                 <span id="profile-userid" class="font-mono tabular-nums text-slate-500"></span>
               </div>
             </div>
           </div>
 
-          <div class="mt-4 pt-4 sm:mt-6 sm:pt-5 border-t border-slate-200 grid grid-cols-3 gap-4">
+          <div class="mt-5 pt-5 border-t border-white/[0.08] grid grid-cols-3 gap-4">
             <div>
-              <p class="text-xs text-slate-500">Active Notes</p>
-              <p id="profile-active-count" class="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">0</p>
+              <p class="text-xs text-slate-400">Active Notes</p>
+              <p id="profile-active-count" class="mt-1 font-display text-2xl font-bold text-white tabular-nums">0</p>
             </div>
             <div>
-              <p class="text-xs text-slate-500">Recycle Bin</p>
-              <p id="profile-trash-count" class="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">0</p>
+              <p class="text-xs text-slate-400">Recycle Bin</p>
+              <p id="profile-trash-count" class="mt-1 font-display text-2xl font-bold text-white tabular-nums">0</p>
             </div>
             <div>
-              <p class="text-xs text-slate-500">Categories</p>
-              <p id="profile-cat-count" class="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">0</p>
+              <p class="text-xs text-slate-400">Categories</p>
+              <p id="profile-cat-count" class="mt-1 font-display text-2xl font-bold text-white tabular-nums">0</p>
             </div>
           </div>
         </section>
 
-        <section class="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-3 sm:space-y-4">
+        <section class="rounded-2xl bg-[#151B2B] border border-white/[0.08] p-5 sm:p-6 space-y-4">
           <div class="flex items-start justify-between gap-4">
             <div class="space-y-1">
               <div class="flex items-center gap-2">
-                <svg class="h-4 w-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
-                <h2 class="font-display text-base font-bold text-slate-900">Session &amp; Sync Status</h2>
+                <svg class="h-4 w-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+                <h2 class="font-display text-base font-bold text-white">Session &amp; Sync Status</h2>
               </div>
-              <p class="text-xs text-slate-600">
-                Backend: <strong class="font-semibold text-slate-900">Live Google Sheets (Apps Script)</strong>
+              <p class="text-xs text-slate-400">
+                Backend: <strong class="font-semibold text-slate-200">Live Google Sheets (Apps Script)</strong>
               </p>
-              <p id="profile-sync-status" class="font-mono tabular-nums text-xs text-slate-500">Ready</p>
+              <p id="profile-sync-status" class="font-mono tabular-nums text-xs text-slate-400">Ready</p>
             </div>
 
-            <button type="button" id="profile-sync-btn" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
+            <button type="button" id="profile-sync-btn" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#1D253B] px-3.5 py-2 text-xs font-semibold text-slate-100 hover:bg-[#25304C] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
               <svg id="profile-sync-icon" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
               <span>Sync Now</span>
             </button>
           </div>
 
-          <p class="text-xs text-slate-500 pt-3 border-t border-slate-100 leading-relaxed">
+          <p class="text-xs text-slate-400 pt-3 border-t border-white/[0.07] leading-relaxed">
             Your session token stays strictly in memory and is validated alongside your User ID on every Google Sheets request.
           </p>
         </section>
 
         <section class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3">
-          <button type="button" id="profile-logout-btn" class="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition-colors min-h-[44px]">
+          <button type="button" id="profile-logout-btn" class="inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/15 px-5 py-2.5 text-sm font-semibold text-red-200 hover:bg-red-500/25 transition-colors min-h-[44px]">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <span>Sign Out</span>
           </button>
@@ -488,78 +561,81 @@
   </div>
 
   <!-- Mobile Bottom Tab Bar (Only when signed in) -->
-  <nav id="mobile-bottom-nav" aria-label="Mobile workspace navigation" class="hidden lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-3 items-center">
-    <button type="button" id="mob-nav-notes" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-900">
+  <nav id="mobile-bottom-nav" aria-label="Mobile workspace navigation" class="hidden lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[62px] bg-[#101521]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-3 items-center px-2">
+    <button type="button" id="mob-nav-notes" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-indigo-400">
       <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg>
       <span>Notes (<span id="mob-active-count">0</span>)</span>
     </button>
 
-    <button type="button" id="mob-nav-trash" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-500">
+    <button type="button" id="mob-nav-trash" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-400">
       <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
       <span>Bin (<span id="mob-trash-count">0</span>)</span>
     </button>
 
-    <button type="button" id="mob-nav-profile" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-500">
+    <button type="button" id="mob-nav-profile" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-400">
       <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-      <span>My Profile</span>
+      <span>Profile</span>
     </button>
   </nav>
 
   <!-- Edit Note Modal -->
-  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
-    <form id="edit-form" novalidate class="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4 transition-colors">
-      <div class="flex items-center justify-between gap-3">
-        <h2 id="edit-modal-title" class="font-display text-lg font-bold text-slate-900">Edit Note</h2>
-        <button type="button" id="edit-close-x" aria-label="Close edit note dialog" class="rounded-lg p-1.5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 min-h-[36px] min-w-[36px] flex items-center justify-center">
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
-      </div>
-      <input id="edit-id" type="hidden" />
-      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-        <div class="sm:col-span-8">
-          <label for="edit-title" class="block text-xs font-semibold text-slate-700 mb-1">Title</label>
-          <input id="edit-title" type="text" class="w-full rounded-xl border border-slate-900/15 bg-white/80 px-3.5 py-2 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <form id="edit-form" novalidate class="w-full max-w-xl rounded-2xl border border-white/[0.12] bg-[#151B2B] shadow-2xl shadow-black/60 overflow-hidden transition-colors">
+      <div id="edit-accent-bar" class="h-[3px] w-full bg-indigo-500"></div>
+      <div class="p-6 space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <h2 id="edit-modal-title" class="font-display text-lg font-bold text-white">Edit Note</h2>
+          <button type="button" id="edit-close-x" aria-label="Close edit note dialog" class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white min-h-[36px] min-w-[36px] flex items-center justify-center transition-colors">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
         </div>
-        <div class="sm:col-span-4">
-          <label for="edit-category" class="block text-xs font-semibold text-slate-700 mb-1">Category</label>
-          <input id="edit-category" type="text" class="w-full rounded-xl border border-slate-900/15 bg-white/80 px-3.5 py-2 text-sm text-slate-800 focus:border-slate-900 focus:bg-white focus:outline-none min-h-[42px]" />
+        <input id="edit-id" type="hidden" />
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div class="sm:col-span-8">
+            <label for="edit-title" class="block text-xs font-semibold text-slate-300 mb-1.5">Title</label>
+            <input id="edit-title" type="text" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2 text-sm font-semibold text-white focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+          </div>
+          <div class="sm:col-span-4">
+            <label for="edit-category" class="block text-xs font-semibold text-slate-300 mb-1.5">Category</label>
+            <input id="edit-category" type="text" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2 text-sm text-slate-200 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+          </div>
         </div>
-      </div>
-      <div>
-        <label for="edit-content" class="block text-xs font-semibold text-slate-700 mb-1">Content</label>
-        <textarea id="edit-content" rows="6" class="w-full rounded-xl border border-slate-900/15 bg-white/80 px-3.5 py-2.5 text-sm text-slate-800 focus:border-slate-900 focus:bg-white focus:outline-none resize-y"></textarea>
-      </div>
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div id="edit-colors" class="flex items-center gap-2" role="group" aria-label="Edit note background color"></div>
-        <div class="flex items-center gap-2">
-          <button type="button" id="edit-cancel-btn" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-900/10 transition-colors min-h-[40px]">Cancel</button>
-          <button type="submit" id="edit-save-btn" class="rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[40px]">Save Changes</button>
+        <div>
+          <label for="edit-content" class="block text-xs font-semibold text-slate-300 mb-1.5">Content</label>
+          <textarea id="edit-content" rows="6" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-200 focus:border-[#6366F1] focus:outline-none resize-y leading-relaxed"></textarea>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.07]">
+          <div id="edit-colors" class="flex items-center gap-2" role="group" aria-label="Edit note background color"></div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="edit-cancel-btn" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white transition-colors min-h-[40px]">Cancel</button>
+            <button type="submit" id="edit-save-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 transition-all min-h-[40px]">Save Changes</button>
+          </div>
         </div>
       </div>
     </form>
   </div>
 
-  <!-- Install Guide Modal -->
-  <div id="install-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
-    <div class="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 shadow-xl">
+  <!-- Install Guide Modal (iOS Safari Share -> Add to Home Screen & Desktop Fallback) -->
+  <div id="install-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <div class="w-full max-w-md rounded-2xl bg-[#151B2B] border border-white/[0.12] p-6 shadow-2xl shadow-black/60">
       <div class="flex items-start justify-between gap-4">
-        <h3 id="install-modal-title" class="font-display text-lg font-bold text-slate-900">Install SheetKeep PWA</h3>
-        <button type="button" id="install-modal-close" aria-label="Close install instructions" class="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 min-h-[36px] min-w-[36px] flex items-center justify-center">
+        <h3 id="install-modal-title" class="font-display text-lg font-bold text-white">Install SheetKeep PWA</h3>
+        <button type="button" id="install-modal-close" aria-label="Close install instructions" class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white min-h-[36px] min-w-[36px] flex items-center justify-center">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
-      <div id="install-modal-ios-steps" class="mt-3 space-y-2.5 text-sm text-slate-600 leading-relaxed">
-        <p>To install <strong class="text-slate-900">SheetKeep</strong> on your iPhone or iPad:</p>
-        <ol class="list-decimal list-inside space-y-1.5 text-slate-700">
-          <li>Tap the <strong class="text-slate-900">Share</strong> button in Safari&rsquo;s toolbar.</li>
-          <li>Scroll down and tap <strong class="text-slate-900">Add to Home Screen</strong>.</li>
-          <li>Tap <strong class="text-slate-900">Add</strong> to launch SheetKeep full-screen.</li>
+      <div id="install-modal-ios-steps" class="mt-3 space-y-2.5 text-sm text-slate-300 leading-relaxed">
+        <p>To install <strong class="text-white">SheetKeep</strong> on your iPhone or iPad:</p>
+        <ol class="list-decimal list-inside space-y-1.5 text-slate-300">
+          <li>Tap the <strong class="text-white">Share</strong> button in Safari&rsquo;s toolbar.</li>
+          <li>Scroll down and tap <strong class="text-white">Add to Home Screen</strong>.</li>
+          <li>Tap <strong class="text-white">Add</strong> to launch SheetKeep full-screen.</li>
         </ol>
       </div>
-      <p id="install-modal-generic-steps" class="hidden mt-3 text-sm text-slate-600 leading-relaxed">
-        Open your browser menu and select <strong class="text-slate-900">Install SheetKeep</strong> or <strong class="text-slate-900">Add to Home Screen</strong> to launch SheetKeep as a standalone app.
+      <p id="install-modal-generic-steps" class="hidden mt-3 text-sm text-slate-300 leading-relaxed">
+        Open your browser menu and select <strong class="text-white">Install SheetKeep</strong> or <strong class="text-white">Add to Home Screen</strong> to launch SheetKeep as a standalone app.
       </p>
-      <button type="button" id="install-modal-ok" class="mt-5 w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition-colors min-h-[44px]">Got It</button>
+      <button type="button" id="install-modal-ok" class="mt-5 w-full rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] py-2.5 text-sm font-semibold text-white hover:brightness-110 transition-all min-h-[44px]">Got It</button>
     </div>
   </div>
 
