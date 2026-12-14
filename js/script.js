@@ -3,67 +3,103 @@
 // =========================================================================
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzLYgPe-NrhQzLQZQcSdoisHYhmVKQIiO6yLhX2UUJx-G-nEqxYLCxw1Afvu3ETbFL1/exec";
 
-// Dark bento color themes mapped 1:1 to Google Sheets backend ALLOWED_COLORS
+// Dark & Light bento color themes mapped 1:1 to Google Sheets backend ALLOWED_COLORS
 const NOTE_COLORS = [
   {
     key: "white",
     label: "Slate",
     swatch: "#64748B",
     accent: "#64748B",
+    bg: "#151B2B",
     surface: "linear-gradient(180deg, rgba(100,116,139,0.12) 0%, #151B2B 45%)",
     border: "rgba(148,163,184,0.22)",
     badgeBg: "rgba(148,163,184,0.12)",
-    badgeText: "#CBD5E1"
+    badgeText: "#CBD5E1",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(241,245,249,0.85) 0%, #FFFFFF 45%)",
+    lightBorder: "#CBD5E1",
+    lightBadgeBg: "#F1F5F9",
+    lightBadgeText: "#334155"
   },
   {
     key: "yellow",
     label: "Amber Gold",
     swatch: "#F59E0B",
     accent: "#F59E0B",
+    bg: "#181A22",
     surface: "linear-gradient(180deg, rgba(245,158,11,0.16) 0%, #181A22 46%)",
     border: "rgba(245,158,11,0.34)",
     badgeBg: "rgba(245,158,11,0.15)",
-    badgeText: "#FCD34D"
+    badgeText: "#FCD34D",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(254,243,199,0.75) 0%, #FFFFFF 52%)",
+    lightBorder: "#FCD34D",
+    lightBadgeBg: "#FEF3C7",
+    lightBadgeText: "#92400E"
   },
   {
     key: "mint",
     label: "Emerald Mint",
     swatch: "#10B981",
     accent: "#10B981",
+    bg: "#131E24",
     surface: "linear-gradient(180deg, rgba(16,185,129,0.16) 0%, #131E24 46%)",
     border: "rgba(16,185,129,0.34)",
     badgeBg: "rgba(16,185,129,0.15)",
-    badgeText: "#6EE7B7"
+    badgeText: "#6EE7B7",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(209,250,229,0.72) 0%, #FFFFFF 52%)",
+    lightBorder: "#6EE7B7",
+    lightBadgeBg: "#D1FAE5",
+    lightBadgeText: "#065F46"
   },
   {
     key: "sky",
     label: "Cyan Sky",
     swatch: "#06B6D4",
     accent: "#38BDF8",
+    bg: "#131C2B",
     surface: "linear-gradient(180deg, rgba(56,189,248,0.15) 0%, #131C2B 46%)",
     border: "rgba(56,189,248,0.32)",
     badgeBg: "rgba(56,189,248,0.15)",
-    badgeText: "#7DD3FC"
+    badgeText: "#7DD3FC",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(224,242,254,0.78) 0%, #FFFFFF 52%)",
+    lightBorder: "#7DD3FC",
+    lightBadgeBg: "#E0F2FE",
+    lightBadgeText: "#075985"
   },
   {
     key: "lavender",
     label: "Violet Indigo",
     swatch: "#8B5CF6",
     accent: "#8B5CF6",
+    bg: "#17182B",
     surface: "linear-gradient(180deg, rgba(139,92,246,0.17) 0%, #17182B 46%)",
     border: "rgba(139,92,246,0.34)",
     badgeBg: "rgba(139,92,246,0.16)",
-    badgeText: "#C4B5FD"
+    badgeText: "#C4B5FD",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(237,233,254,0.8) 0%, #FFFFFF 52%)",
+    lightBorder: "#C4B5FD",
+    lightBadgeBg: "#EDE9FE",
+    lightBadgeText: "#5B21B6"
   },
   {
     key: "peach",
     label: "Coral Peach",
     swatch: "#F97316",
     accent: "#FB7185",
+    bg: "#1D1824",
     surface: "linear-gradient(180deg, rgba(251,113,133,0.16) 0%, #1D1824 46%)",
     border: "rgba(251,113,133,0.32)",
     badgeBg: "rgba(251,113,133,0.15)",
-    badgeText: "#FDA4AF"
+    badgeText: "#FDA4AF",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(255,228,230,0.78) 0%, #FFFFFF 52%)",
+    lightBorder: "#FDA4AF",
+    lightBadgeBg: "#FFE4E6",
+    lightBadgeText: "#9F1239"
   }
 ];
 
@@ -196,7 +232,7 @@ let sortableInstance = null;
 let reorderTimer = null;
 let syncMessage = "Ready";
 let isEditingProfile = false;
-let currentTheme = "obsidian";
+let currentTheme = "dark";
 
 async function apiGet(params) {
   const url = new URL(SCRIPT_URL);
@@ -245,10 +281,29 @@ function getCategoryDotColor(catName, index) {
   return CATEGORY_DOT_PALETTE[index % CATEGORY_DOT_PALETTE.length];
 }
 
+function isLightMode() {
+  return currentTheme === "light";
+}
+
+function getColorTheme(col) {
+  const light = isLightMode();
+  return {
+    accent: col.accent,
+    bg: light ? col.lightBg : col.bg,
+    surface: light ? col.lightSurface : col.surface,
+    border: light ? col.lightBorder : col.border,
+    badgeBg: light ? col.lightBadgeBg : col.badgeBg,
+    badgeText: light ? col.lightBadgeText : col.badgeText
+  };
+}
+
 function renderColorPicker(containerId, activeKey, onPick) {
   const wrap = document.getElementById(containerId);
   if (!wrap) return;
   wrap.textContent = "";
+  const activeRing = isLightMode()
+    ? "ring-2 ring-slate-900 ring-offset-2 ring-offset-white scale-105"
+    : "ring-2 ring-white ring-offset-2 ring-offset-[#151B2B] scale-105";
   NOTE_COLORS.forEach((c) => {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -257,9 +312,7 @@ function renderColorPicker(containerId, activeKey, onPick) {
     btn.style.backgroundColor = c.swatch;
     btn.className =
       "h-5 w-5 sm:h-6 sm:w-6 rounded-full transition-transform hover:scale-110 " +
-      (c.key === activeKey
-        ? "ring-2 ring-white ring-offset-2 ring-offset-[#151B2B] scale-105"
-        : "opacity-80 hover:opacity-100");
+      (c.key === activeKey ? activeRing : "opacity-80 hover:opacity-100");
     btn.addEventListener("click", () => onPick(c.key));
     wrap.appendChild(btn);
   });
@@ -268,9 +321,12 @@ function renderColorPicker(containerId, activeKey, onPick) {
 function applyComposerSurface() {
   const form = document.getElementById("composer-form");
   const bar = document.getElementById("composer-accent-bar");
-  const surf = getColorObj(selectedColor);
+  const surf = getColorTheme(getColorObj(selectedColor));
   if (form) {
-    form.style.borderColor = selectedColor === "white" ? "rgba(255,255,255,0.09)" : surf.border;
+    form.style.borderColor =
+      selectedColor === "white"
+        ? (isLightMode() ? "#E2E8F0" : "rgba(255,255,255,0.09)")
+        : surf.border;
   }
   if (bar) {
     bar.style.background =
@@ -283,7 +339,7 @@ function applyComposerSurface() {
 function applyEditSurface() {
   const form = document.getElementById("edit-form");
   const bar = document.getElementById("edit-accent-bar");
-  const surf = getColorObj(editColor);
+  const surf = getColorTheme(getColorObj(editColor));
   if (form) form.style.borderColor = surf.border;
   if (bar) bar.style.backgroundColor = surf.accent;
 }
@@ -706,14 +762,15 @@ function renderWorkspace() {
   } else {
     emptyBox.classList.add("hidden");
     visible.forEach((note) => {
-      const col = getColorObj(note.Color);
+      const col = getColorTheme(getColorObj(note.Color));
       const card = document.createElement("article");
       card.dataset.noteId = note.Note_ID;
-      card.style.backgroundColor = "#151B2B";
+      card.style.backgroundColor = col.bg;
       card.style.backgroundImage = col.surface;
       card.style.backgroundRepeat = "no-repeat";
       card.style.borderColor = col.border;
-      card.className = "note-card rounded-2xl border flex flex-col justify-between shadow-lg shadow-black/25";
+      card.className = "note-card rounded-2xl border flex flex-col justify-between " +
+        (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
 
       // Luminous colored top accent strip matching the reference bento cards
       const topBar = document.createElement("div");
@@ -1350,36 +1407,59 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", () =>
   notify("success", "Profile Updated", "Display preferences saved for this workspace.");
 });
 
-// Dark Obsidian vs Midnight Slate Theme Toggle
+// Dark Mode ON (Dark Obsidian) vs Dark Mode OFF (Full White Light Mode)
 function applyTheme(mode) {
-  currentTheme = mode === "midnight" ? "midnight" : "obsidian";
-  const isObsidian = currentTheme === "obsidian";
-  const bg = isObsidian ? "#0B0F17" : "#111A2E";
-  document.documentElement.style.setProperty("--bg-canvas", bg);
+  const normalized = mode === "light" ? "light" : "dark";
+  currentTheme = normalized;
+  const isDark = currentTheme === "dark";
+
+  const root = document.documentElement;
+  root.classList.toggle("dark", isDark);
+  root.classList.toggle("light-mode", !isDark);
+  root.dataset.theme = currentTheme;
+
+  const bg = isDark ? "#0B0F17" : "#F8FAFC";
+  root.style.setProperty("--bg-canvas", bg);
   const body = document.getElementById("app-body");
   if (body) body.style.backgroundColor = bg;
 
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute("content", isDark ? "#0B0F17" : "#FFFFFF");
+
   const btn = document.getElementById("theme-toggle-btn");
   const knob = document.getElementById("theme-toggle-knob");
+  const stateLabel = document.getElementById("theme-toggle-state");
   if (btn) {
-    btn.setAttribute("aria-checked", String(isObsidian));
-    btn.classList.toggle("bg-indigo-600", isObsidian);
-    btn.classList.toggle("bg-slate-600", !isObsidian);
+    btn.setAttribute("aria-checked", String(isDark));
+    btn.classList.toggle("bg-indigo-600", isDark);
+    btn.classList.toggle("bg-slate-300", !isDark);
+    btn.classList.remove("bg-slate-600");
   }
   if (knob) {
-    knob.classList.toggle("translate-x-6", isObsidian);
-    knob.classList.toggle("translate-x-1", !isObsidian);
+    knob.classList.toggle("translate-x-6", isDark);
+    knob.classList.toggle("translate-x-1", !isDark);
   }
+  if (stateLabel) {
+    stateLabel.textContent = isDark ? "On" : "Off";
+  }
+
   safeStorage.set("sheetkeep_theme", currentTheme);
+
+  if (typeof pickComposerColor === "function") {
+    renderColorPicker("composer-colors", selectedColor, pickComposerColor);
+  }
+  applyComposerSurface();
+  applyEditSurface();
+  if (session) renderWorkspace();
 }
 
 document.getElementById("theme-toggle-btn").addEventListener("click", () => {
-  const next = currentTheme === "obsidian" ? "midnight" : "obsidian";
+  const next = currentTheme === "dark" ? "light" : "dark";
   applyTheme(next);
   notify(
     "info",
-    next === "obsidian" ? "Dark Obsidian Theme" : "Midnight Slate Theme",
-    next === "obsidian" ? "Switched to deep obsidian dark mode." : "Switched to softer midnight slate contrast."
+    next === "dark" ? "Dark Mode On" : "Light Mode On",
+    next === "dark" ? "Switched workspace to Dark Obsidian theme." : "Switched workspace to clean White Light theme."
   );
 });
 
@@ -1471,12 +1551,10 @@ window.addEventListener("offline", () => notify("info", "Offline Mode", "Showing
 window.addEventListener("online", () => notify("success", "Back Online", "Connection restored.", 3000));
 
 // Init
-applyTheme(safeStorage.get("sheetkeep_theme") || "obsidian");
-startISTClock();
 const pickComposerColor = (k) => {
   selectedColor = k;
   renderColorPicker("composer-colors", selectedColor, pickComposerColor);
   applyComposerSurface();
 };
-renderColorPicker("composer-colors", selectedColor, pickComposerColor);
-applyComposerSurface();
+applyTheme(safeStorage.get("sheetkeep_theme") || "dark");
+startISTClock();

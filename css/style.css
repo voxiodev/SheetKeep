@@ -112,3 +112,243 @@ h4,
     transition-duration: 0.01ms !important;
   }
 }
+
+/* =========================================================================
+   FULL-SITE LIGHT MODE (Activated when Dark Mode toggle is OFF)
+   ========================================================================= */
+html.light-mode {
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  color-scheme: light;
+}
+
+html.light-mode,
+html.light-mode body {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+/* Header, Sidebar, Mobile Bottom Navigation */
+html.light-mode header,
+html.light-mode aside,
+html.light-mode #mobile-bottom-nav {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+/* Primary Cards, Panels, Modals, Notifications */
+html.light-mode [class*="bg-[#141A29]"],
+html.light-mode [class*="bg-[#151B2B]"],
+html.light-mode [class*="bg-[#161D2E]"],
+html.light-mode [class*="bg-[#131926]"] {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.09) !important;
+}
+
+/* Inputs, Recessed Wells, Auth Segmented Tab Track */
+html.light-mode [class*="bg-[#0D121D]"],
+html.light-mode [class*="bg-[#0E1320]"],
+html.light-mode [class*="bg-[#12192B]"] {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+/* Secondary Buttons & Active Auth Tab */
+html.light-mode [class*="bg-[#182034]"],
+html.light-mode [class*="bg-[#1B2338]"],
+html.light-mode [class*="bg-[#1C2438]"],
+html.light-mode [class*="bg-[#1E273D]"],
+html.light-mode [class*="bg-[#242D45]"],
+html.light-mode .bg-white\/\[0\.04\],
+html.light-mode .bg-white\/\[0\.06\],
+html.light-mode .bg-white\/\[0\.08\] {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #composer-save-btn {
+  background-image: linear-gradient(90deg, #5e5ce6 0%, #7c5cff 100%) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
+html.light-mode #composer-save-btn:hover {
+  filter: brightness(1.06);
+}
+
+html.light-mode #auth-tablist [aria-selected="true"] {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12) !important;
+}
+
+html.light-mode [class*="bg-[#182034]"]:hover,
+html.light-mode [class*="bg-[#1B2338]"]:hover,
+html.light-mode [class*="bg-[#1C2438]"]:hover,
+html.light-mode [class*="hover:bg-white/"]:hover {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+/* Light Mode Profile Hero Banner */
+html.light-mode #profile-hero-banner {
+  background-image: linear-gradient(135deg, #ffffff 0%, #eef2ff 58%, #f5f3ff 100%) !important;
+  border-color: rgba(99, 102, 241, 0.28) !important;
+  box-shadow: 0 10px 28px -12px rgba(79, 70, 229, 0.18) !important;
+}
+
+html.light-mode #profile-edit-btn {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #profile-edit-btn:hover {
+  background-color: #eef2ff !important;
+  border-color: #818cf8 !important;
+}
+
+/* Crisp Borders & Dividers in Light Mode */
+html.light-mode [class*="border-white/"] {
+  border-color: #e2e8f0 !important;
+}
+
+/* Storage Progress Track */
+html.light-mode .bg-white\/\[0\.07\] {
+  background-color: #e2e8f0 !important;
+}
+
+/* High-Contrast Typography in Light Mode */
+html.light-mode .text-white,
+html.light-mode .text-slate-100,
+html.light-mode .text-slate-200 {
+  color: #0f172a !important;
+}
+
+html.light-mode .text-slate-300,
+html.light-mode [class*="text-slate-300/"] {
+  color: #334155 !important;
+}
+
+html.light-mode .text-slate-400 {
+  color: #475569 !important;
+}
+
+html.light-mode .text-slate-500 {
+  color: #64748b !important;
+}
+
+html.light-mode input::placeholder,
+html.light-mode textarea::placeholder {
+  color: #64748b !important;
+}
+
+/* Semantic Accent Colors Adapted for Clear Contrast on White */
+html.light-mode .text-emerald-400,
+html.light-mode .text-emerald-300 {
+  color: #047857 !important;
+}
+
+html.light-mode .text-indigo-400 {
+  color: #4f46e5 !important;
+}
+
+html.light-mode .text-sky-300,
+html.light-mode .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+html.light-mode .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html.light-mode .text-red-200,
+html.light-mode .text-red-300,
+html.light-mode .text-red-400 {
+  color: #b91c1c !important;
+}
+
+/* Restore, Delete Forever, Sign Out & Security Pills in Light Mode (exact classes, not hover:*) */
+html.light-mode .bg-sky-500\/15 {
+  background-color: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+}
+
+html.light-mode .bg-sky-500\/15:hover {
+  background-color: #bae6fd !important;
+}
+
+html.light-mode .bg-red-500\/15 {
+  background-color: #fee2e2 !important;
+  border-color: #fca5a5 !important;
+}
+
+html.light-mode .bg-red-500\/15:hover,
+html.light-mode #header-logout-btn:hover {
+  background-color: #fee2e2 !important;
+  border-color: #fca5a5 !important;
+  color: #b91c1c !important;
+}
+
+html.light-mode .bg-emerald-500\/10,
+html.light-mode .bg-emerald-500\/15 {
+  background-color: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+}
+
+html.light-mode .bg-indigo-500\/15 {
+  background-color: #eef2ff !important;
+  border-color: #c7d2fe !important;
+}
+
+/* Preserve White Text & Icons on Solid / Gradient Primary Buttons & Avatars */
+html.light-mode .from-\[\#5E5CE6\],
+html.light-mode .from-\[\#4F46E5\],
+html.light-mode .from-red-600,
+html.light-mode #sidebar-avatar,
+html.light-mode #mobile-header-avatar,
+html.light-mode #profile-avatar {
+  color: #ffffff !important;
+}
+
+html.light-mode .from-\[\#5E5CE6\] *,
+html.light-mode .from-\[\#4F46E5\] *,
+html.light-mode .from-red-600 * {
+  color: #ffffff !important;
+}
+
+html.light-mode .from-\[\#4F46E5\] .bg-white\/15 {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+html.light-mode #theme-toggle-knob {
+  background-color: #ffffff !important;
+}
+
+html.light-mode #theme-toggle-btn.bg-slate-300 {
+  background-color: #cbd5e1 !important;
+}
+
+html.light-mode .note-card:hover {
+  box-shadow: 0 12px 24px -10px rgba(15, 23, 42, 0.16) !important;
+}
+
+html.light-mode #edit-modal,
+html.light-mode #install-modal,
+html.light-mode #empty-bin-modal,
+html.light-mode #change-pass-modal {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+html.light-mode ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.3);
+}
+html.light-mode ::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.5);
+}
