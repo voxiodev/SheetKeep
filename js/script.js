@@ -246,6 +246,10 @@ let shareModalData = null;
 let shareCopyResetTimer = null;
 let publicShareToken = "";
 let publicShareData = null;
+let gasPostMode = "text"; // Switches to "form" automatically if deployed Code.gs only reads e.parameter
+let mutationEpoch = 0;
+const pendingAdds = new Map(); // tempId -> Promise<string realNoteId>
+const resolvedTempIds = new Map(); // tempId -> realNoteId
 
 function getAppBaseUrl() {
   if (window.SheetKeepUtils && typeof window.SheetKeepUtils.resolveAppBaseUrl === "function") {
@@ -350,19 +354,30 @@ async function apiGet(params) {
 
 async function apiPost(params) {
   const payload = params && typeof params === "object" ? params : {};
+
+  if (gasPostMode === "form") {
+    const directForm = await fetchJsonWithTimeout(
+      SCRIPT_URL,
+      getGasFormPostFetchOptions(payload),
+      15000
+    );
+    return directForm.json || { success: false };
+  }
+
   // Use Content-Type: text/plain;charset=utf-8 + redirect: "follow" + credentials: "omit"
   // so browsers treat this as a CORS simple request (zero OPTIONS preflight with Apps Script).
   const result = await fetchJsonWithTimeout(SCRIPT_URL, getGasPostFetchOptions(payload), 15000);
   const data = result.json || { success: false };
 
-  // Backwards-compatible fallback if an older Apps Script deployment only reads e.parameter:
-  // retry once using CORS-safelisted x-www-form-urlencoded (also zero preflight).
+  // Backwards-compatible fallback if deployed Apps Script hasn't been updated to parse e.postData.contents yet:
+  // remember "form" for this session so every subsequent save executes in 1 fast round-trip instead of 2.
   if (
     data &&
     data.success === false &&
     typeof data.message === "string" &&
     data.message.toLowerCase().includes("unsupported post action")
   ) {
+    gasPostMode = "form";
     const fallbackResult = await fetchJsonWithTimeout(
       SCRIPT_URL,
       getGasFormPostFetchOptions(payload),
@@ -1136,6 +1151,149 @@ async function logoutUser(options) {
   }
 }
 
+async function resolveServerNoteId(noteId) {
+  const rawId = String(noteId || "").trim();
+  if (!rawId) return "";
+  if (resolvedTempIds.has(rawId)) {
+    return resolvedTempIds.get(rawId);
+  }
+  if (pendingAdds.has(rawId)) {
+    try {
+      const resolved = await pendingAdds.get(rawId);
+      if (resolved) return resolved;
+    } catch (_) {}
+  }
+  return resolvedTempIds.get(rawId) || rawId;
+}
+
+function syncCreateNoteToServer(tempId, notePayload) {
+  if (!session || !session.userId || !session.sessionToken) {
+    return Promise.resolve("");
+  }
+
+  const task = (async () => {
+    try {
+      const res = await apiPost({
+        action: "add",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        title: notePayload.title,
+        category: notePayload.category,
+        content: notePayload.content,
+        color: notePayload.color,
+        pinned: String(Boolean(notePayload.pinned))
+      });
+
+      if (res && res.success && res.data && res.data.Note_ID) {
+        const realId = String(res.data.Note_ID);
+        resolvedTempIds.set(tempId, realId);
+
+        let followUpEdit = null;
+        let followUpTrash = false;
+        let followUpPin = null;
+
+        if (window.SheetKeepUtils && typeof window.SheetKeepUtils.reconcileOptimisticNote === "function") {
+          const rec = window.SheetKeepUtils.reconcileOptimisticNote(notes, tempId, res.data);
+          notes = rec.notes;
+          if (rec.localEdited && rec.mergedNote) followUpEdit = rec.mergedNote;
+          if (rec.localTrashed) followUpTrash = true;
+          if (rec.localPinnedChanged && rec.mergedNote) followUpPin = Boolean(rec.mergedNote.Pinned);
+        } else {
+          notes = notes.map((n) =>
+            n.Note_ID === tempId ? Object.assign({}, res.data, { Note_ID: realId, Pinned: n.Pinned }) : n
+          );
+        }
+
+        // Migrate pin override & active edit modal ID if open
+        if (session) {
+          const pinMap = loadPinOverrides(session.userId);
+          if (Object.prototype.hasOwnProperty.call(pinMap, tempId)) {
+            pinMap[realId] = pinMap[tempId];
+            delete pinMap[tempId];
+            savePinOverrides(session.userId, pinMap);
+          }
+          if (typeof res.data.Pinned === "boolean" && followUpPin === null) {
+            clearPinOverride(realId);
+          }
+        }
+        const editIdInp = document.getElementById("edit-id");
+        if (editIdInp && editIdInp.value === tempId) {
+          editIdInp.value = realId;
+        }
+        if (shareModalNote && shareModalNote.Note_ID === tempId) {
+          shareModalNote = Object.assign({}, shareModalNote, { Note_ID: realId });
+        }
+
+        saveCache();
+        renderWorkspace();
+
+        if (followUpEdit && session) {
+          apiPost({
+            action: "edit",
+            userId: session.userId,
+            sessionToken: session.sessionToken,
+            noteId: realId,
+            title: followUpEdit.Title,
+            category: followUpEdit.Category,
+            content: followUpEdit.Content,
+            color: followUpEdit.Color,
+            pinned: String(Boolean(followUpEdit.Pinned))
+          }).catch(() => {});
+        } else if (followUpPin !== null && session) {
+          apiPost({
+            action: "pin",
+            userId: session.userId,
+            sessionToken: session.sessionToken,
+            noteId: realId,
+            pinned: String(followUpPin)
+          }).catch(() => {});
+        }
+        if (followUpTrash && session) {
+          apiPost({
+            action: "trash",
+            userId: session.userId,
+            sessionToken: session.sessionToken,
+            noteId: realId
+          }).catch(() => {});
+        }
+        return realId;
+      }
+
+      if (res && typeof res.message === "string" && res.message.toLowerCase().includes("unauthorized")) {
+        notify("error", "Session Expired", "Please sign out and sign back in to sync changes.");
+      } else if (res && res.success === false && res.message) {
+        notify("error", "Sync Issue", res.message);
+      }
+      return "";
+    } catch (err) {
+      // Keep optimistic note in localStorage cache so user never loses work offline;
+      // syncFromSheets() will flush pending TEMP_ notes when connection is restored.
+      return "";
+    } finally {
+      pendingAdds.delete(tempId);
+    }
+  })();
+
+  pendingAdds.set(tempId, task);
+  return task;
+}
+
+async function flushPendingLocalNotes() {
+  if (!session || navigator.onLine === false) return;
+  const unsynced = notes.filter(
+    (n) => n && typeof n.Note_ID === "string" && n.Note_ID.startsWith("TEMP_") && n.Status === "Active" && !pendingAdds.has(n.Note_ID)
+  );
+  for (const item of unsynced) {
+    await syncCreateNoteToServer(item.Note_ID, {
+      title: item.Title,
+      category: item.Category || "General",
+      content: item.Content || "",
+      color: item.Color || "white",
+      pinned: isNotePinned(item)
+    });
+  }
+}
+
 async function syncFromSheets(silent, notifyOnSuccess) {
   if (!session) return;
   const spinA = document.getElementById("manual-sync-icon");
@@ -1145,13 +1303,23 @@ async function syncFromSheets(silent, notifyOnSuccess) {
     if (spinB) spinB.classList.add("animate-spin");
   }
   try {
+    await flushPendingLocalNotes();
+    const startEpoch = mutationEpoch;
     const res = await apiGet({
       action: "fetch",
       userId: session.userId,
       sessionToken: session.sessionToken
     });
     if (res.success && Array.isArray(res.data)) {
-      notes = mergeWithPinOverrides(res.data);
+      // Protect optimistic local edits/creates that happened while fetch was in flight
+      if (mutationEpoch !== startEpoch || pendingAdds.size > 0) {
+        return;
+      }
+      const mergedServer = mergeWithPinOverrides(res.data);
+      notes =
+        window.SheetKeepUtils && typeof window.SheetKeepUtils.mergeNotesWithUnsynced === "function"
+          ? window.SheetKeepUtils.mergeNotesWithUnsynced(mergedServer, notes)
+          : mergedServer;
       saveCache();
       if (res.theme === "light" || res.theme === "dark") {
         if (res.theme !== currentTheme) {
@@ -1746,10 +1914,15 @@ async function togglePinNote(noteId) {
   if (!target) return;
   const nextPinned = !isNotePinned(target);
   const istNow = formatIST(new Date());
+  mutationEpoch++;
 
   notes = notes.map((n) =>
     n.Note_ID === noteId
-      ? Object.assign({}, n, { Pinned: nextPinned, Updated_At: istNow })
+      ? Object.assign({}, n, {
+          Pinned: nextPinned,
+          Updated_At: istNow,
+          _localPinDirty: n.Note_ID.startsWith("TEMP_") ? true : n._localPinDirty
+        })
       : n
   );
   setPinOverride(noteId, nextPinned);
@@ -1763,16 +1936,18 @@ async function togglePinNote(noteId) {
   );
 
   if (navigator.onLine === false) return;
+  const targetId = await resolveServerNoteId(noteId);
+  if (!targetId || targetId.startsWith("TEMP_")) return;
   try {
     const res = await apiPost({
       action: "pin",
       userId: session.userId,
       sessionToken: session.sessionToken,
-      noteId,
+      noteId: targetId,
       pinned: String(nextPinned)
     });
     if (res && res.success) {
-      clearPinOverride(noteId);
+      clearPinOverride(targetId);
     }
   } catch (e) {
     // Keep optimistic local pin state
@@ -2067,9 +2242,13 @@ function renderShareModalState() {
 
 async function openShareModal(note) {
   if (!session || !note) return;
-  shareModalNote = note;
-  shareModalData = ownedSharesMap.get(note.Note_ID) || {
-    noteId: note.Note_ID,
+  const resolvedId = await resolveServerNoteId(note.Note_ID);
+  const activeNote =
+    notes.find((n) => n.Note_ID === resolvedId) ||
+    Object.assign({}, note, { Note_ID: resolvedId || note.Note_ID });
+  shareModalNote = activeNote;
+  shareModalData = ownedSharesMap.get(activeNote.Note_ID) || {
+    noteId: activeNote.Note_ID,
     publicEnabled: false,
     publicPermission: "view",
     publicToken: "",
@@ -2089,10 +2268,10 @@ async function openShareModal(note) {
 
   if (navigator.onLine === false) return;
   try {
-    const res = await shareApiFetch("/api/shares/note/" + encodeURIComponent(note.Note_ID), { method: "GET" });
-    if (res.ok && res.json && res.json.success && res.json.data && shareModalNote && shareModalNote.Note_ID === note.Note_ID) {
+    const res = await shareApiFetch("/api/shares/note/" + encodeURIComponent(activeNote.Note_ID), { method: "GET" });
+    if (res.ok && res.json && res.json.success && res.json.data && shareModalNote && shareModalNote.Note_ID === activeNote.Note_ID) {
       shareModalData = res.json.data;
-      ownedSharesMap.set(note.Note_ID, res.json.data);
+      ownedSharesMap.set(activeNote.Note_ID, res.json.data);
       renderShareModalState();
     }
   } catch (e) {
@@ -2337,43 +2516,61 @@ function openEditModal(note) {
 }
 
 async function trashNote(noteId) {
+  if (!session || !noteId) return;
   const istNow = formatIST(new Date());
+  mutationEpoch++;
   clearPinOverride(noteId);
   notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Pinned: false, Trashed_At: istNow, Updated_At: istNow }) : n);
   saveCache(); renderWorkspace();
+  notify("info", "Moved to Recycle Bin", "Moved to Recycle Bin (auto-deletes in 30 days).");
+
+  if (navigator.onLine === false) return;
+  const targetId = await resolveServerNoteId(noteId);
+  if (!targetId || targetId.startsWith("TEMP_")) return;
   try {
-    const res = await apiPost({ action: "trash", userId: session.userId, sessionToken: session.sessionToken, noteId });
-    if (res.success) notify("info", "Moved to Recycle Bin", "Moved to Recycle Bin (auto-deletes in 30 days).");
-    else { notify("error", "Trash Failed", res.message || "Failed to move note to Recycle Bin."); syncFromSheets(true, false); }
+    const res = await apiPost({ action: "trash", userId: session.userId, sessionToken: session.sessionToken, noteId: targetId });
+    if (!res.success) { notify("error", "Trash Failed", res.message || "Failed to move note to Recycle Bin."); syncFromSheets(true, false); }
   } catch (e) {
     notify("error", "Trash Failed", "Network error."); syncFromSheets(true, false);
   }
 }
 
 async function restoreNote(noteId) {
+  if (!session || !noteId) return;
   const istNow = formatIST(new Date());
+  mutationEpoch++;
   notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Active", Trashed_At: "N/A", Updated_At: istNow }) : n);
   saveCache(); renderWorkspace();
+  notify("success", "Note Restored", "Note restored to Active Notes.");
+
+  if (navigator.onLine === false) return;
+  const targetId = await resolveServerNoteId(noteId);
+  if (!targetId || targetId.startsWith("TEMP_")) return;
   try {
-    const res = await apiPost({ action: "restore", userId: session.userId, sessionToken: session.sessionToken, noteId });
-    if (res.success) notify("success", "Note Restored", "Note restored to Active Notes.");
-    else { notify("error", "Restore Failed", res.message || "Could not restore note."); syncFromSheets(true, false); }
+    const res = await apiPost({ action: "restore", userId: session.userId, sessionToken: session.sessionToken, noteId: targetId });
+    if (!res.success) { notify("error", "Restore Failed", res.message || "Could not restore note."); syncFromSheets(true, false); }
   } catch (e) {
     notify("error", "Restore Failed", "Network error."); syncFromSheets(true, false);
   }
 }
 
 async function deleteForever(noteId) {
+  if (!session || !noteId) return;
+  mutationEpoch++;
   notes = notes.filter((n) => n.Note_ID !== noteId);
   if (ownedSharesMap.has(noteId)) {
     ownedSharesMap.delete(noteId);
     shareApiFetch("/api/shares/note/" + encodeURIComponent(noteId), { method: "DELETE" }).catch(() => {});
   }
   saveCache(); renderWorkspace();
+  notify("info", "Deleted Permanently", "Note deleted permanently.");
+
+  if (navigator.onLine === false) return;
+  const targetId = await resolveServerNoteId(noteId);
+  if (!targetId || targetId.startsWith("TEMP_")) return;
   try {
-    const res = await apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId });
-    if (res.success) notify("info", "Deleted Permanently", "Note deleted permanently.");
-    else { notify("error", "Delete Failed", res.message || "Failed to delete note."); syncFromSheets(true, false); }
+    const res = await apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId: targetId });
+    if (!res.success) { notify("error", "Delete Failed", res.message || "Failed to delete note."); syncFromSheets(true, false); }
   } catch (e) {
     notify("error", "Delete Failed", "Network error."); syncFromSheets(true, false);
   }
@@ -2649,51 +2846,83 @@ if (editPinBtn) {
   });
 }
 
+const composerContentEl = document.getElementById("note-content");
+if (composerContentEl) {
+  composerContentEl.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      const formEl = document.getElementById("composer-form");
+      if (formEl) formEl.requestSubmit();
+    }
+  });
+}
+
 document.getElementById("composer-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const title = document.getElementById("note-title").value.trim();
-  const category = document.getElementById("note-category").value.trim() || "General";
-  const content = document.getElementById("note-content").value.trim();
-  const pinOnCreate = selectedPinned;
-  if (!title && !content) {
+  if (!session || !session.userId || !session.sessionToken) {
+    notify("error", "Session Expired", "Please sign in again before saving notes.");
+    return;
+  }
+  const titleEl = document.getElementById("note-title");
+  const categoryEl = document.getElementById("note-category");
+  const contentEl = document.getElementById("note-content");
+  const rawTitle = (titleEl && titleEl.value ? titleEl.value : "").trim();
+  const category = (categoryEl && categoryEl.value ? categoryEl.value : "").trim() || "General";
+  const content = (contentEl && contentEl.value ? contentEl.value : "").trim();
+  const colorOnCreate = selectedColor;
+  const pinOnCreate = Boolean(selectedPinned);
+  if (!rawTitle && !content) {
     notify("error", "Empty Note", "Enter a note title or write some content before saving.");
     return;
   }
-  const btn = document.getElementById("composer-save-btn");
-  btn.disabled = true; btn.textContent = "Saving...";
-  try {
-    const res = await apiPost({
-      action: "add",
-      userId: session.userId,
-      sessionToken: session.sessionToken,
-      title, category, content, color: selectedColor, pinned: String(pinOnCreate)
+
+  const istNow = formatIST(new Date());
+  const tempId = "TEMP_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+  const optimisticNote = {
+    Note_ID: tempId,
+    User_ID: session.userId,
+    Date_Time: istNow,
+    Updated_At: istNow,
+    Title: rawTitle || "Untitled Note",
+    Category: category,
+    Content: content,
+    Color: colorOnCreate,
+    Status: "Active",
+    Trashed_At: "N/A",
+    Sort_Order: 0,
+    Pinned: pinOnCreate
+  };
+
+  mutationEpoch++;
+  if (pinOnCreate) {
+    setPinOverride(tempId, true);
+  }
+  notes.forEach((n) => {
+    if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order || 0) + 1;
+  });
+  notes.unshift(optimisticNote);
+  saveCache();
+
+  if (titleEl) titleEl.value = "";
+  if (contentEl) contentEl.value = "";
+  if (categoryEl) categoryEl.value = "General";
+  selectedColor = "white";
+  selectedPinned = false;
+  syncPinToggleButton("composer-pin-btn", "composer-pin-label", false);
+  renderColorPicker("composer-colors", selectedColor, pickComposerColor);
+  applyComposerSurface();
+  if (window.innerWidth < 1024) setComposerExpanded(false);
+  renderWorkspace();
+  notify("success", "Note Saved", pinOnCreate ? "Saved and pinned to top." : "Saved successfully.");
+
+  if (navigator.onLine !== false) {
+    syncCreateNoteToServer(tempId, {
+      title: rawTitle,
+      category,
+      content,
+      color: colorOnCreate,
+      pinned: pinOnCreate
     });
-    if (res.success && res.data) {
-      const createdNote = Object.assign({}, res.data, { Pinned: pinOnCreate });
-      if (pinOnCreate && typeof res.data.Pinned !== "boolean") {
-        setPinOverride(createdNote.Note_ID, true);
-      }
-      notes.forEach((n) => { if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order) + 1; });
-      notes.unshift(createdNote);
-      saveCache();
-      notify("success", "Note Saved", pinOnCreate ? "Saved and pinned to top." : "Saved successfully.");
-      document.getElementById("note-title").value = "";
-      document.getElementById("note-content").value = "";
-      document.getElementById("note-category").value = "General";
-      selectedColor = "white";
-      selectedPinned = false;
-      syncPinToggleButton("composer-pin-btn", "composer-pin-label", false);
-      renderColorPicker("composer-colors", selectedColor, pickComposerColor);
-      applyComposerSurface();
-      if (window.innerWidth < 1024) setComposerExpanded(false);
-      renderWorkspace();
-    } else {
-      notify("error", "Save Failed", res.message || "Failed to save note.");
-    }
-  } catch (err) {
-    notify("error", "Save Failed", "Network error while saving note.");
-  } finally {
-    btn.disabled = false; btn.textContent = "Save Note";
   }
 });
 
@@ -3173,7 +3402,7 @@ window.addEventListener("keydown", (e) => {
 
 document.getElementById("edit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const noteId = document.getElementById("edit-id").value;
+  let noteId = document.getElementById("edit-id").value;
   const sharedOwnerId = (document.getElementById("edit-shared-owner") && document.getElementById("edit-shared-owner").value) || "";
   const title = document.getElementById("edit-title").value.trim();
   const category = document.getElementById("edit-category").value.trim() || "General";
@@ -3223,9 +3452,36 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   }
 
   // Owner editing their own note
+  if (!session || !session.userId || !session.sessionToken) {
+    notify("error", "Session Expired", "Please sign in again before saving notes.");
+    return;
+  }
+  mutationEpoch++;
+  const editSnapshot = {
+    Title: title || "Untitled Note",
+    Category: category,
+    Content: content,
+    Color: editColor,
+    Pinned: nextPinned,
+    Updated_At: istNow
+  };
   setPinOverride(noteId, nextPinned);
-  notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Title: title || "Untitled Note", Category: category, Content: content, Color: editColor, Pinned: nextPinned, Updated_At: istNow }) : n);
+  notes = notes.map((n) =>
+    n.Note_ID === noteId
+      ? Object.assign({}, n, editSnapshot, {
+          _localEdited: n.Note_ID.startsWith("TEMP_") ? true : n._localEdited,
+          _localPinDirty: n.Note_ID.startsWith("TEMP_") ? true : n._localPinDirty
+        })
+      : n
+  );
   saveCache(); renderWorkspace(); closeEditModal();
+  notify("success", "Note Updated", "Saved successfully.");
+
+  const resolvedId = await resolveServerNoteId(noteId);
+  if (!resolvedId || resolvedId.startsWith("TEMP_")) {
+    return;
+  }
+  noteId = resolvedId;
 
   // Keep shared snapshot updated if this note is shared
   if (ownedSharesMap.has(noteId)) {
@@ -3233,22 +3489,28 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
       method: "POST",
       body: JSON.stringify({
         note: {
-          Title: title || "Untitled Note",
-          Category: category,
-          Content: content,
-          Color: editColor,
+          Title: editSnapshot.Title,
+          Category: editSnapshot.Category,
+          Content: editSnapshot.Content,
+          Color: editSnapshot.Color,
           Updated_At: istNow
         }
       })
     }).catch(() => {});
   }
 
+  if (navigator.onLine === false) return;
   try {
     const res = await apiPost({
       action: "edit",
       userId: session.userId,
       sessionToken: session.sessionToken,
-      noteId, title: title || "Untitled Note", category, content, color: editColor, pinned: String(nextPinned)
+      noteId,
+      title: editSnapshot.Title,
+      category: editSnapshot.Category,
+      content: editSnapshot.Content,
+      color: editSnapshot.Color,
+      pinned: String(nextPinned)
     });
     if (res.success && res.data) {
       if (typeof res.data.Pinned === "boolean") {
@@ -3257,9 +3519,11 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
       const updated = Object.assign({}, res.data, {
         Pinned: typeof res.data.Pinned === "boolean" ? res.data.Pinned : nextPinned
       });
-      notes = notes.map((n) => n.Note_ID === noteId ? updated : n);
+      // Only overwrite if user hasn't made another newer local edit while in flight
+      notes = notes.map((n) =>
+        n.Note_ID === noteId && n.Updated_At === istNow ? updated : n
+      );
       saveCache(); renderWorkspace();
-      notify("success", "Note Updated", "Saved successfully.");
     } else {
       notify("error", "Update Failed", res.message || "Could not update note.");
     }

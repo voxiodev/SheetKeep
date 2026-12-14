@@ -202,6 +202,50 @@
     };
   }
 
+  function reconcileOptimisticNote(notesList, tempId, serverNote) {
+    const list = Array.isArray(notesList) ? notesList.slice() : [];
+    if (!tempId || !serverNote || !serverNote.Note_ID) return { notes: list, localEdited: false, localTrashed: false, localPinnedChanged: false };
+    const idx = list.findIndex((n) => n && n.Note_ID === tempId);
+    if (idx === -1) {
+      return { notes: list, localEdited: false, localTrashed: false, localPinnedChanged: false };
+    }
+    const localNote = list[idx];
+    const localEdited = Boolean(localNote._localEdited);
+    const localTrashed = localNote.Status === "Trashed";
+    const localPinned = isNotePinned(localNote);
+    const serverPinned = isNotePinned(serverNote);
+    const localPinnedChanged = Boolean(localNote._localPinDirty) && localPinned !== serverPinned;
+
+    const merged = Object.assign({}, serverNote, {
+      Note_ID: serverNote.Note_ID,
+      Title: localEdited ? localNote.Title : serverNote.Title,
+      Category: localEdited ? localNote.Category : serverNote.Category,
+      Content: localEdited ? localNote.Content : serverNote.Content,
+      Color: localEdited ? localNote.Color : serverNote.Color,
+      Status: localTrashed ? "Trashed" : serverNote.Status,
+      Trashed_At: localTrashed ? localNote.Trashed_At : serverNote.Trashed_At,
+      Updated_At: localEdited || localTrashed ? localNote.Updated_At : serverNote.Updated_At,
+      Pinned: localNote._localPinDirty ? localPinned : (typeof serverNote.Pinned === "boolean" ? serverNote.Pinned : localPinned)
+    });
+
+    list[idx] = merged;
+    return {
+      notes: list,
+      mergedNote: merged,
+      localEdited: localEdited,
+      localTrashed: localTrashed,
+      localPinnedChanged: localPinnedChanged
+    };
+  }
+
+  function mergeNotesWithUnsynced(serverNotes, localNotes) {
+    const server = Array.isArray(serverNotes) ? serverNotes.slice() : [];
+    const local = Array.isArray(localNotes) ? localNotes : [];
+    const unsynced = local.filter((n) => n && typeof n.Note_ID === "string" && n.Note_ID.startsWith("TEMP_"));
+    if (unsynced.length === 0) return server;
+    return unsynced.concat(server);
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -217,6 +261,8 @@
     resolveAppBaseUrl: resolveAppBaseUrl,
     buildGasGetOptions: buildGasGetOptions,
     buildGasPostOptions: buildGasPostOptions,
-    buildGasFormPostOptions: buildGasFormPostOptions
+    buildGasFormPostOptions: buildGasFormPostOptions,
+    reconcileOptimisticNote: reconcileOptimisticNote,
+    mergeNotesWithUnsynced: mergeNotesWithUnsynced
   };
 });

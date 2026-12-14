@@ -15,7 +15,9 @@ const {
   resolveAppBaseUrl,
   buildGasGetOptions,
   buildGasPostOptions,
-  buildGasFormPostOptions
+  buildGasFormPostOptions,
+  reconcileOptimisticNote,
+  mergeNotesWithUnsynced
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -168,4 +170,49 @@ test("buildGasGetOptions and buildGasPostOptions configure CORS-safe headers wit
   assert.equal(formOpts.mode, "cors");
   assert.equal(formOpts.credentials, "omit");
   assert.ok(formOpts.body.includes("action=login"));
+});
+
+test("reconcileOptimisticNote swaps TEMP_ ID with server Note_ID while preserving concurrent local edits and pins", () => {
+  const localList = [
+    {
+      Note_ID: "TEMP_123",
+      Title: "Updated Locally",
+      Category: "Work",
+      Content: "Edited before server replied",
+      Color: "mint",
+      Status: "Active",
+      Pinned: true,
+      Updated_At: "14-12-2026 08:10:00 PM",
+      _localEdited: true,
+      _localPinDirty: true
+    }
+  ];
+  const serverNote = {
+    Note_ID: "NOTE_real_999",
+    Title: "Original Title",
+    Category: "General",
+    Content: "Original content",
+    Color: "white",
+    Status: "Active",
+    Pinned: false,
+    Updated_At: "14-12-2026 08:09:58 PM"
+  };
+
+  const result = reconcileOptimisticNote(localList, "TEMP_123", serverNote);
+  assert.equal(result.notes[0].Note_ID, "NOTE_real_999");
+  assert.equal(result.notes[0].Title, "Updated Locally");
+  assert.equal(result.notes[0].Pinned, true);
+  assert.equal(result.localEdited, true);
+  assert.equal(result.localPinnedChanged, true);
+});
+
+test("mergeNotesWithUnsynced keeps TEMP_ offline notes ahead of fetched server notes", () => {
+  const merged = mergeNotesWithUnsynced(
+    [{ Note_ID: "NOTE_1", Title: "Cloud Note" }],
+    [{ Note_ID: "TEMP_1", Title: "Offline Note" }, { Note_ID: "NOTE_1", Title: "Old Cached" }]
+  );
+  assert.deepEqual(
+    merged.map((n) => n.Note_ID),
+    ["TEMP_1", "NOTE_1"]
+  );
 });
