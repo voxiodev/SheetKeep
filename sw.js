@@ -1,23 +1,23 @@
-const CACHE_VERSION = "v10";
+const CACHE_VERSION = "v11";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
 const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE];
 
-const SHELL_ASSETS = [
-  "/",
-  "/index.html",
-  "/manifest.json",
-  "/css/style.css?v=10",
-  "/js/auth-session.js?v=10",
-  "/js/pwa.js?v=10",
-  "/js/workspace-utils.js?v=10",
-  "/js/script.js?v=10",
-  "/apple-touch-icon.png",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/icon-maskable-192.png",
-  "/icons/icon-maskable-512.png"
+const RELATIVE_SHELL_ASSETS = [
+  "./",
+  "./index.html",
+  "./manifest.json",
+  "./css/style.css?v=11",
+  "./js/auth-session.js?v=11",
+  "./js/pwa.js?v=11",
+  "./js/workspace-utils.js?v=11",
+  "./js/script.js?v=11",
+  "./apple-touch-icon.png",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-192.png",
+  "./icons/icon-maskable-512.png"
 ];
 
 const STATIC_ASSET_RE =
@@ -30,28 +30,56 @@ const EXTERNAL_STATIC_HOSTS = new Set([
   "cdn.tailwindcss.com"
 ]);
 
-const API_HOSTS = new Set([
+// Let the browser handle Google Apps Script CORS + 302 redirects natively without SW interference
+const BYPASS_HOSTS = new Set([
   "script.google.com",
   "script.googleusercontent.com"
 ]);
+
+function getScopeUrl() {
+  if (self.registration && self.registration.scope) {
+    return self.registration.scope;
+  }
+  return new URL("./", self.location.href).href;
+}
+
+function resolveScopeAsset(relativePath) {
+  return new URL(relativePath, getScopeUrl()).href;
+}
+
+function getScopePathPrefix() {
+  try {
+    return new URL(getScopeUrl()).pathname;
+  } catch (_) {
+    return "/";
+  }
+}
 
 function isHtmlRequest(request, url) {
   if (request.mode === "navigate") return true;
   const accept = request.headers.get("accept") || "";
   if (accept.includes("text/html")) return true;
-  return url.origin === self.location.origin && (url.pathname === "/" || url.pathname.endsWith(".html"));
+  const scopePrefix = getScopePathPrefix();
+  return (
+    url.origin === self.location.origin &&
+    (url.pathname === scopePrefix ||
+      url.pathname === scopePrefix.replace(/\/$/, "") ||
+      url.pathname.endsWith(".html"))
+  );
 }
 
-function isApiRequest(url) {
-  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {
-    return true;
-  }
-  return API_HOSTS.has(url.hostname);
+function isLocalApiRequest(url) {
+  if (url.origin !== self.location.origin) return false;
+  const scopePrefix = getScopePathPrefix();
+  return (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith(scopePrefix + "api/")
+  );
 }
 
 function isStaticAssetRequest(request, url) {
   if (url.origin === self.location.origin) {
-    if (url.pathname === "/sw.js" || url.pathname === "/service-worker.js") {
+    if (url.pathname.endsWith("/sw.js") || url.pathname.endsWith("/service-worker.js")) {
       return false;
     }
     return STATIC_ASSET_RE.test(url.pathname);
@@ -90,7 +118,7 @@ async function networkFirst(request, cacheName, fallbackUrl, allowCache) {
       const fallback = await caches.match(fallbackUrl);
       if (fallback) return fallback;
     }
-    if (new URL(request.url).pathname.startsWith("/api/")) {
+    if (isLocalApiRequest(new URL(request.url))) {
       return new Response(
         JSON.stringify({ success: false, authenticated: false, offline: true, message: "Offline" }),
         {
@@ -145,13 +173,14 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
       Promise.allSettled(
-        SHELL_ASSETS.map((assetUrl) =>
-          fetch(assetUrl, { cache: "no-cache" })
+        RELATIVE_SHELL_ASSETS.map((relPath) => {
+          const assetUrl = resolveScopeAsset(relPath);
+          return fetch(assetUrl, { cache: "no-cache" })
             .then((res) => {
               if (res && res.ok) return cache.put(assetUrl, res);
             })
-            .catch(() => {})
-        )
+            .catch(() => {});
+        })
       )
     )
   );
@@ -185,19 +214,20 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
+  // Never intercept Google Apps Script requests — avoids SW CORS/302 redirect issues across devices
+  if (BYPASS_HOSTS.has(url.hostname)) return;
+
   // 1. Network-First for HTML documents
   if (isHtmlRequest(request, url)) {
-    event.respondWith(networkFirst(request, SHELL_CACHE, "/index.html", true));
+    event.respondWith(
+      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./index.html"), true)
+    );
     return;
   }
 
-  // 2. Network-First for API calls (never cache sensitive /api/* no-store payloads)
-  if (isApiRequest(url)) {
-    const isSensitiveApi =
-      url.origin === self.location.origin && url.pathname.startsWith("/api/");
-    event.respondWith(
-      networkFirst(request, RUNTIME_CACHE, null, !isSensitiveApi)
-    );
+  // 2. Network-First for local /api/* calls (never cache sensitive no-store payloads)
+  if (isLocalApiRequest(url)) {
+    event.respondWith(networkFirst(request, RUNTIME_CACHE, null, false));
     return;
   }
 

@@ -243,7 +243,11 @@ app.get('/apple-touch-icon.png', (_req, res) => {
   res.sendFile(path.join(__dirname, 'apple-touch-icon.png'));
 });
 
-app.get(['/', '/index.html', '/share/:token'], (_req, res) => {
+app.get('/share/:token', (req, res) => {
+  res.redirect(302, '/?share=' + encodeURIComponent(req.params.token || ''));
+});
+
+app.get(['/', '/index.html'], (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'index.html'));
 });

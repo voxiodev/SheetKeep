@@ -2,6 +2,12 @@
  * ============================================================================
  * SheetKeep — Enterprise Multi-User Notes Backend (Google Apps Script)
  * ============================================================================
+ * Web App Deployment Checklist (Required for GitHub Pages & All Devices):
+ *   1. Click Deploy -> Manage deployments -> Edit (pencil icon) -> Version: New version
+ *   2. Execute as: Me (your Google account)
+ *   3. Who has access: Anyone  <-- MUST be "Anyone" (NOT "Anyone with Google account")
+ *   4. Click Deploy and copy the /exec Web App URL into js/script.js (SCRIPT_URL).
+ *
  * Architecture & Safety Guarantees:
  * 1. ZERO JSON in Cells: Every field resides in its own row and column.
  * 2. Auto-Healing Schema: ensureSchema() recreates deleted tabs/headers without
@@ -15,6 +21,8 @@
  * 6. Strict IST (Asia/Kolkata): All timestamps formatted dd-MM-yyyy hh:mm:ss a.
  * 7. 30-Day Recycle Bin Auto-Cleanup on every login and fetch.
  * 8. Cloud Theme Sync: Dark/Light theme preference saved per user in Users_Data.
+ * 9. CORS-Safe Payload Parsing: Accepts JSON sent as text/plain;charset=utf-8
+ *    (avoids CORS OPTIONS preflight) as well as form/query e.parameter values.
  * ============================================================================
  */
 
@@ -60,12 +68,69 @@ var SCHEMA_CONFIG = {
 };
 
 /* ============================================================================
- * 1. HTTP ENTRY POINTS (doGet for Reads, doPost with e.parameter for Writes)
+ * 1. HTTP ENTRY POINTS (CORS-Safe doGet & doPost with text/plain JSON support)
  * ========================================================================== */
+
+/**
+ * Parses request parameters from both URL query/form params (e.parameter) and
+ * raw POST bodies (e.postData.contents). Supports JSON sent with
+ * Content-Type: text/plain;charset=utf-8 (CORS simple request, no preflight)
+ * as well as application/x-www-form-urlencoded strings.
+ */
+function parseRequestParams_(e) {
+  var params = {};
+
+  if (e && e.parameter) {
+    var paramKeys = Object.keys(e.parameter);
+    for (var i = 0; i < paramKeys.length; i++) {
+      var key = paramKeys[i];
+      params[key] = e.parameter[key];
+    }
+  }
+
+  if (e && e.postData && typeof e.postData.contents === "string") {
+    var raw = e.postData.contents.trim();
+    if (raw) {
+      if (raw.charAt(0) === "{") {
+        try {
+          var parsedJson = JSON.parse(raw);
+          if (parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson)) {
+            var jsonKeys = Object.keys(parsedJson);
+            for (var j = 0; j < jsonKeys.length; j++) {
+              var jk = jsonKeys[j];
+              if (parsedJson[jk] !== undefined && parsedJson[jk] !== null) {
+                params[jk] = parsedJson[jk];
+              }
+            }
+          }
+        } catch (jsonErr) {
+          // Fall through to any e.parameter values
+        }
+      } else if (raw.indexOf("=") !== -1) {
+        var pairs = raw.split("&");
+        for (var p = 0; p < pairs.length; p++) {
+          var segment = pairs[p];
+          if (!segment) continue;
+          var eqIdx = segment.indexOf("=");
+          if (eqIdx === -1) continue;
+          try {
+            var formKey = decodeURIComponent(segment.slice(0, eqIdx).replace(/\+/g, " "));
+            var formVal = decodeURIComponent(segment.slice(eqIdx + 1).replace(/\+/g, " "));
+            if (formKey) params[formKey] = formVal;
+          } catch (decodeErr) {
+            // Ignore malformed pair
+          }
+        }
+      }
+    }
+  }
+
+  return params;
+}
 
 function doGet(e) {
   try {
-    var params = (e && e.parameter) ? e.parameter : {};
+    var params = parseRequestParams_(e);
     var action = String(params.action || "health").trim().toLowerCase();
 
     if (action === "health") {
@@ -101,12 +166,20 @@ function doPost(e) {
     lock.waitLock(SCHEMA_CONFIG.LOCK_TIMEOUT_MS);
     lockAcquired = true;
 
-    var params = (e && e.parameter) ? e.parameter : {};
+    var params = parseRequestParams_(e);
     var action = String(params.action || "").trim().toLowerCase();
 
     ensureSchema_();
 
     switch (action) {
+      case "health":
+        return jsonResponse_({
+          success: true,
+          message: "SheetKeep Apps Script API is online.",
+          serverTimeIST: getISTNow_()
+        });
+      case "fetch":
+        return handleFetchNotes_(params);
       case "signup":
         return handleSignup_(params);
       case "login":

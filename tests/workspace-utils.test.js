@@ -11,7 +11,11 @@ const {
   isNotePinned,
   sortActiveNotes,
   mergePinOverrides,
-  buildSharePayload
+  buildSharePayload,
+  resolveAppBaseUrl,
+  buildGasGetOptions,
+  buildGasPostOptions,
+  buildGasFormPostOptions
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -116,4 +120,52 @@ test("buildSharePayload formats title, category, and content cleanly", () => {
   const minimal = buildSharePayload({ Title: "", Category: "N/A", Content: "" });
   assert.equal(minimal.title, "Untitled Note");
   assert.equal(minimal.text, "Untitled Note");
+});
+
+test("resolveAppBaseUrl handles root hosts and GitHub Pages subdirectories", () => {
+  assert.equal(
+    resolveAppBaseUrl({ origin: "http://localhost:3000", pathname: "/" }),
+    "http://localhost:3000/"
+  );
+  assert.equal(
+    resolveAppBaseUrl({ origin: "https://alice.github.io", pathname: "/sheetkeep" }),
+    "https://alice.github.io/sheetkeep/"
+  );
+  assert.equal(
+    resolveAppBaseUrl({ origin: "https://alice.github.io", pathname: "/sheetkeep/" }),
+    "https://alice.github.io/sheetkeep/"
+  );
+  assert.equal(
+    resolveAppBaseUrl({ origin: "https://alice.github.io", pathname: "/sheetkeep/index.html" }),
+    "https://alice.github.io/sheetkeep/"
+  );
+  assert.equal(
+    resolveAppBaseUrl({ origin: "https://alice.github.io", pathname: "/sheetkeep/share/abc1234567890" }),
+    "https://alice.github.io/sheetkeep/"
+  );
+});
+
+test("buildGasGetOptions and buildGasPostOptions configure CORS-safe headers without preflight", () => {
+  const getOpts = buildGasGetOptions();
+  assert.equal(getOpts.method, "GET");
+  assert.equal(getOpts.mode, "cors");
+  assert.equal(getOpts.credentials, "omit");
+  assert.equal(getOpts.redirect, "follow");
+  assert.equal(getOpts.cache, "no-store");
+
+  const postOpts = buildGasPostOptions({ action: "login", email: "a@b.com" });
+  assert.equal(postOpts.method, "POST");
+  assert.equal(postOpts.mode, "cors");
+  assert.equal(postOpts.credentials, "omit");
+  assert.equal(postOpts.redirect, "follow");
+  assert.equal(postOpts.cache, "no-store");
+  assert.equal(postOpts.headers["Content-Type"], "text/plain;charset=utf-8");
+  assert.deepEqual(JSON.parse(postOpts.body), { action: "login", email: "a@b.com" });
+
+  const formOpts = buildGasFormPostOptions({ action: "login", email: "a@b.com" });
+  assert.equal(formOpts.headers["Content-Type"], "application/x-www-form-urlencoded;charset=UTF-8");
+  assert.equal(formOpts.redirect, "follow");
+  assert.equal(formOpts.mode, "cors");
+  assert.equal(formOpts.credentials, "omit");
+  assert.ok(formOpts.body.includes("action=login"));
 });

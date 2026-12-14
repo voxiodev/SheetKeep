@@ -225,6 +225,7 @@ function notify(type, title, message, durationMs) {
 // =========================================================================
 let session = null;
 let serverApiToken = "";
+let localApiAvailable = null; // null = unknown, true = Express server present, false = static host (e.g. GitHub Pages)
 let isAuthLoading = true;
 let notes = [];
 let sharedWithMe = [];
@@ -246,6 +247,30 @@ let shareCopyResetTimer = null;
 let publicShareToken = "";
 let publicShareData = null;
 
+function getAppBaseUrl() {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.resolveAppBaseUrl === "function") {
+    return window.SheetKeepUtils.resolveAppBaseUrl(window.location);
+  }
+  if (!window.location || !window.location.origin || window.location.origin === "null") {
+    return "./";
+  }
+  let pathname = String(window.location.pathname || "/");
+  pathname = pathname.replace(/\/share\/[A-Za-z0-9_-]{12,128}\/?$/, "/");
+  pathname = pathname.replace(/\/[^/]+\.html$/i, "/");
+  if (!pathname.startsWith("/")) pathname = "/" + pathname;
+  if (!pathname.endsWith("/")) pathname += "/";
+  return window.location.origin + pathname;
+}
+
+function resolveRelativeAppUrl(relativePath) {
+  const clean = String(relativePath || "").replace(/^\/+/, "");
+  try {
+    return new URL("./" + clean, getAppBaseUrl()).toString();
+  } catch (e) {
+    return "./" + clean;
+  }
+}
+
 async function fetchJsonWithTimeout(url, options, timeoutMs) {
   const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 15000;
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -255,38 +280,98 @@ async function fetchJsonWithTimeout(url, options, timeoutMs) {
     if (controller) fetchOpts.signal = controller.signal;
     const res = await fetch(url, fetchOpts);
     const text = await res.text();
+    const trimmed = String(text || "").trim();
+    const isHtml = trimmed.startsWith("<");
     let json = null;
+    if (isHtml) {
+      json = { success: false, message: "Unable to connect right now. Please try again." };
+      return { ok: false, status: res.status, isHtml: true, json };
+    }
     try {
-      json = text ? JSON.parse(text) : {};
+      json = trimmed ? JSON.parse(trimmed) : {};
     } catch (parseErr) {
       json = { success: false, message: "Unexpected response from server." };
     }
-    return { ok: res.ok, status: res.status, json };
+    return { ok: res.ok, status: res.status, isHtml: false, json };
   } finally {
     if (timerId !== null) clearTimeout(timerId);
   }
 }
 
+function getGasGetFetchOptions() {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildGasGetOptions === "function") {
+    return window.SheetKeepUtils.buildGasGetOptions();
+  }
+  return {
+    method: "GET",
+    mode: "cors",
+    credentials: "omit",
+    redirect: "follow",
+    cache: "no-store"
+  };
+}
+
+function getGasPostFetchOptions(params) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildGasPostOptions === "function") {
+    return window.SheetKeepUtils.buildGasPostOptions(params);
+  }
+  return {
+    method: "POST",
+    mode: "cors",
+    credentials: "omit",
+    redirect: "follow",
+    cache: "no-store",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(params || {})
+  };
+}
+
+function getGasFormPostFetchOptions(params) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildGasFormPostOptions === "function") {
+    return window.SheetKeepUtils.buildGasFormPostOptions(params);
+  }
+  return {
+    method: "POST",
+    mode: "cors",
+    credentials: "omit",
+    redirect: "follow",
+    cache: "no-store",
+    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+    body: new URLSearchParams(params || {}).toString()
+  };
+}
+
 async function apiGet(params) {
   const url = new URL(SCRIPT_URL);
-  Object.keys(params).forEach((k) => url.searchParams.set(k, params[k]));
-  const result = await fetchJsonWithTimeout(url.toString(), { method: "GET", redirect: "follow" }, 15000);
+  Object.keys(params || {}).forEach((k) => url.searchParams.set(k, params[k]));
+  const result = await fetchJsonWithTimeout(url.toString(), getGasGetFetchOptions(), 15000);
   return result.json || { success: false };
 }
 
 async function apiPost(params) {
-  const body = new URLSearchParams(params);
-  const result = await fetchJsonWithTimeout(
-    SCRIPT_URL,
-    {
-      method: "POST",
-      redirect: "follow",
-      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: body.toString()
-    },
-    15000
-  );
-  return result.json || { success: false };
+  const payload = params && typeof params === "object" ? params : {};
+  // Use Content-Type: text/plain;charset=utf-8 + redirect: "follow" + credentials: "omit"
+  // so browsers treat this as a CORS simple request (zero OPTIONS preflight with Apps Script).
+  const result = await fetchJsonWithTimeout(SCRIPT_URL, getGasPostFetchOptions(payload), 15000);
+  const data = result.json || { success: false };
+
+  // Backwards-compatible fallback if an older Apps Script deployment only reads e.parameter:
+  // retry once using CORS-safelisted x-www-form-urlencoded (also zero preflight).
+  if (
+    data &&
+    data.success === false &&
+    typeof data.message === "string" &&
+    data.message.toLowerCase().includes("unsupported post action")
+  ) {
+    const fallbackResult = await fetchJsonWithTimeout(
+      SCRIPT_URL,
+      getGasFormPostFetchOptions(payload),
+      15000
+    );
+    return fallbackResult.json || { success: false };
+  }
+
+  return data;
 }
 
 function setSyncStatus() {
@@ -633,10 +718,11 @@ function clearLocalSession() {
 
 async function persistSessionCookie(authData) {
   if (!authData || !authData.userId || !authData.sessionToken) return "";
+  if (localApiAvailable === false) return "";
   if (typeof navigator !== "undefined" && navigator.onLine === false) return serverApiToken;
   try {
     const res = await fetchJsonWithTimeout(
-      "/api/session",
+      resolveRelativeAppUrl("./api/session"),
       {
         method: "POST",
         credentials: "same-origin",
@@ -654,7 +740,12 @@ async function persistSessionCookie(authData) {
       },
       5000
     );
+    if (res.isHtml || res.status === 404 || res.status === 405) {
+      localApiAvailable = false;
+      return "";
+    }
     if (res.ok && res.json && res.json.apiToken) {
+      localApiAvailable = true;
       serverApiToken = String(res.json.apiToken);
     }
     return serverApiToken;
@@ -664,12 +755,21 @@ async function persistSessionCookie(authData) {
 }
 
 async function ensureServerApiToken() {
+  if (localApiAvailable === false) return "";
   if (serverApiToken) return serverApiToken;
   if (!session) return "";
   return persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
 }
 
 async function shareApiFetch(url, options) {
+  if (localApiAvailable === false) {
+    return {
+      ok: false,
+      status: 404,
+      staticHost: true,
+      json: { success: false, message: "Shared links are not available on static hosting." }
+    };
+  }
   const opts = Object.assign({}, options || {});
   const headers = Object.assign(
     { "X-Requested-With": "SheetKeep" },
@@ -680,6 +780,14 @@ async function shareApiFetch(url, options) {
   }
   if (opts.requireAuth !== false && session) {
     const token = await ensureServerApiToken();
+    if (localApiAvailable === false) {
+      return {
+        ok: false,
+        status: 404,
+        staticHost: true,
+        json: { success: false, message: "Shared links are not available on static hosting." }
+      };
+    }
     if (token) headers.Authorization = "Bearer " + token;
   } else if (serverApiToken && !headers.Authorization) {
     headers.Authorization = "Bearer " + serverApiToken;
@@ -688,14 +796,22 @@ async function shareApiFetch(url, options) {
   opts.headers = headers;
   opts.credentials = "same-origin";
   opts.cache = "no-store";
-  return fetchJsonWithTimeout(url, opts, 10000);
+  const resolvedUrl = resolveRelativeAppUrl(url);
+  const res = await fetchJsonWithTimeout(resolvedUrl, opts, 10000);
+  if (res.isHtml || res.status === 405) {
+    localApiAvailable = false;
+  } else if (res.ok) {
+    localApiAvailable = true;
+  }
+  return res;
 }
 
 async function clearSessionCookie() {
   serverApiToken = "";
+  if (localApiAvailable === false) return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
   try {
-    await fetch("/api/session", {
+    await fetch(resolveRelativeAppUrl("./api/session"), {
       method: "DELETE",
       credentials: "same-origin",
       headers: { "X-Requested-With": "SheetKeep" }
@@ -710,7 +826,7 @@ function getPublicShareTokenFromLocation() {
     const params = new URLSearchParams(window.location.search || "");
     const fromQuery = String(params.get("share") || "").trim();
     if (fromQuery) return fromQuery;
-    const match = String(window.location.pathname || "").match(/^\/share\/([A-Za-z0-9_-]{12,128})\/?$/);
+    const match = String(window.location.pathname || "").match(/\/share\/([A-Za-z0-9_-]{12,128})\/?$/);
     if (match && match[1]) return match[1];
   } catch (e) {}
   return "";
@@ -736,6 +852,7 @@ function showAuthScreenFallback() {
 }
 
 async function fetchServerCookieSession(timeoutMs) {
+  if (localApiAvailable === false) return null;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return null;
   }
@@ -749,10 +866,18 @@ async function fetchServerCookieSession(timeoutMs) {
       cache: "no-store"
     };
     if (controller) fetchOpts.signal = controller.signal;
-    const res = await fetch("/api/session", fetchOpts);
+    const res = await fetch(resolveRelativeAppUrl("./api/session"), fetchOpts);
+    if (res.status === 404 || res.status === 405) {
+      localApiAvailable = false;
+      return null;
+    }
     if (!res.ok) return null;
     const contentType = (res.headers && res.headers.get("content-type")) || "";
-    if (!contentType.toLowerCase().includes("application/json")) return null;
+    if (!contentType.toLowerCase().includes("application/json")) {
+      localApiAvailable = false;
+      return null;
+    }
+    localApiAvailable = true;
     const json = await res.json();
     if (json && json.authenticated && json.data && json.data.userId && json.data.sessionToken) {
       if (json.apiToken) serverApiToken = String(json.apiToken);
@@ -1725,7 +1850,7 @@ function buildNoteSnapshot(note) {
 
 function buildPublicShareUrl(token) {
   if (!token) return "";
-  return window.location.origin + "/?share=" + encodeURIComponent(token);
+  return getAppBaseUrl() + "?share=" + encodeURIComponent(token);
 }
 
 function loadAppliedShareVersions(userId) {
@@ -2168,7 +2293,7 @@ function exitPublicShareScreen() {
   publicShareData = null;
   try {
     if (window.history && typeof window.history.pushState === "function") {
-      window.history.pushState({}, "", "/");
+      window.history.pushState({}, "", getAppBaseUrl());
     }
   } catch (e) {}
   const sharedScreen = document.getElementById("shared-note-screen");
@@ -2904,7 +3029,7 @@ if (sharePreviewLink) {
       return;
     }
     e.preventDefault();
-    const url = "/?share=" + encodeURIComponent(token);
+    const url = buildPublicShareUrl(token);
     closeShareModal();
     try {
       if (window.history && typeof window.history.pushState === "function") {

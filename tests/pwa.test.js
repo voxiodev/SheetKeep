@@ -112,22 +112,26 @@ test("getConnectivityState returns exact offline banner warning message and visi
   });
 });
 
-test("buildManifestConfig and manifest.json satisfy WebAPK standalone requirements", () => {
+test("buildManifestConfig and manifest.json satisfy WebAPK and GitHub Pages subdirectory requirements", () => {
   const manifestFromHelper = pwa.buildManifestConfig();
   const manifestFromDisk = JSON.parse(
     fs.readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8")
   );
 
   for (const manifest of [manifestFromHelper, manifestFromDisk]) {
-    assert.equal(manifest.id, "/");
+    assert.equal(manifest.id, "./");
     assert.equal(manifest.name, "SheetKeep");
     assert.equal(manifest.short_name, "SheetKeep");
     assert.ok(manifest.short_name.length <= 12);
-    assert.equal(manifest.start_url, "/");
-    assert.equal(manifest.scope, "/");
+    assert.equal(manifest.start_url, "./");
+    assert.equal(manifest.scope, "./");
     assert.equal(manifest.display, "standalone");
     assert.ok(manifest.background_color);
     assert.ok(manifest.theme_color);
+    assert.ok(
+      manifest.icons.every((i) => i.src.startsWith("./icons/")),
+      "all icon paths should be relative for GitHub Pages subdirectory support"
+    );
     assert.ok(
       manifest.icons.some((i) => i.sizes === "192x192" && i.purpose.includes("maskable")),
       "must include 192x192 maskable PNG"

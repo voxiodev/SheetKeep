@@ -74,19 +74,19 @@
 
   function buildManifestConfig(iconOverrides) {
     const icons = iconOverrides || {
-      icon192: "/icons/icon-192.png",
-      icon512: "/icons/icon-512.png",
-      maskable192: "/icons/icon-maskable-192.png",
-      maskable512: "/icons/icon-maskable-512.png"
+      icon192: "./icons/icon-192.png",
+      icon512: "./icons/icon-512.png",
+      maskable192: "./icons/icon-maskable-192.png",
+      maskable512: "./icons/icon-maskable-512.png"
     };
     return {
-      id: "/",
+      id: "./",
       name: "SheetKeep",
       short_name: "SheetKeep",
       description:
         "Fast, private multi-user notes workspace with offline access and note sharing.",
-      start_url: "/",
-      scope: "/",
+      start_url: "./",
+      scope: "./",
       display: "standalone",
       orientation: "portrait-primary",
       theme_color: "#0B0F17",
@@ -180,7 +180,7 @@
   async function ensureIconsAndManifest() {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     try {
-      const res = await fetch("/icons/icon-192.png", { method: "HEAD" });
+      const res = await fetch("./icons/icon-192.png", { method: "HEAD" });
       if (res && res.ok) return;
     } catch (_) {
       // Static icon check failed (e.g. offline); keep static <link rel="manifest"> intact
@@ -416,7 +416,7 @@
 
       const registerSW = () => {
         navigator.serviceWorker
-          .register("/sw.js", { scope: "/", updateViaCache: "none" })
+          .register("./sw.js", { scope: "./", updateViaCache: "none" })
           .then((reg) => {
             swRegistration = reg;
             if (reg.waiting) {

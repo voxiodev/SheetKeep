@@ -141,6 +141,67 @@
     };
   }
 
+  function resolveAppBaseUrl(locationLike) {
+    const loc =
+      locationLike ||
+      (typeof window !== "undefined" && window.location ? window.location : null);
+    if (!loc || !loc.origin || loc.origin === "null") {
+      return "./";
+    }
+    let pathname = String(loc.pathname || "/");
+    // Strip /share/<token> virtual route if present
+    pathname = pathname.replace(/\/share\/[A-Za-z0-9_-]{12,128}\/?$/, "/");
+    // Strip explicit HTML file name (e.g., /repo/index.html -> /repo/)
+    pathname = pathname.replace(/\/[^/]+\.html$/i, "/");
+    if (!pathname.startsWith("/")) {
+      pathname = "/" + pathname;
+    }
+    if (!pathname.endsWith("/")) {
+      pathname += "/";
+    }
+    return loc.origin + pathname;
+  }
+
+  function buildGasGetOptions() {
+    return {
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "follow",
+      cache: "no-store"
+    };
+  }
+
+  function buildGasPostOptions(params) {
+    const payload = params && typeof params === "object" ? params : {};
+    return {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "follow",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      body: JSON.stringify(payload)
+    };
+  }
+
+  function buildGasFormPostOptions(params) {
+    const payload = params && typeof params === "object" ? params : {};
+    return {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "follow",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+      },
+      body: new URLSearchParams(payload).toString()
+    };
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -152,6 +213,10 @@
     isNotePinned: isNotePinned,
     sortActiveNotes: sortActiveNotes,
     mergePinOverrides: mergePinOverrides,
-    buildSharePayload: buildSharePayload
+    buildSharePayload: buildSharePayload,
+    resolveAppBaseUrl: resolveAppBaseUrl,
+    buildGasGetOptions: buildGasGetOptions,
+    buildGasPostOptions: buildGasPostOptions,
+    buildGasFormPostOptions: buildGasFormPostOptions
   };
 });
