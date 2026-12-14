@@ -195,6 +195,8 @@ let editColor = "white";
 let sortableInstance = null;
 let reorderTimer = null;
 let syncMessage = "Ready";
+let isEditingProfile = false;
+let currentTheme = "obsidian";
 
 async function apiGet(params) {
   const url = new URL(SCRIPT_URL);
@@ -355,6 +357,74 @@ function switchAuthTab(tab) {
 // =========================================================================
 // WORKSPACE NAVIGATION & RENDERING
 // =========================================================================
+function loadProfilePrefs(userId) {
+  if (!userId) return {};
+  const raw = safeStorage.get("sheetkeep_profile_" + userId);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveProfilePrefs(userId, prefs) {
+  if (!userId) return;
+  safeStorage.set("sheetkeep_profile_" + userId, JSON.stringify(prefs || {}));
+}
+
+function syncProfileIdentityUI() {
+  if (!session) return;
+  const prefs = loadProfilePrefs(session.userId);
+  const displayName = (prefs.fullName || session.fullName || "User").trim();
+  const phoneVal = prefs.phone || "";
+  session.fullName = displayName;
+
+  const initials = getInitials(displayName);
+  document.getElementById("sidebar-avatar").textContent = initials;
+  document.getElementById("mobile-header-avatar").textContent = initials;
+  document.getElementById("sidebar-fullname").textContent = displayName;
+  document.getElementById("sidebar-email").textContent = session.email || "";
+  document.getElementById("profile-avatar").textContent = initials;
+  document.getElementById("profile-fullname").textContent = displayName;
+  document.getElementById("profile-email").textContent = session.email || "";
+  document.getElementById("profile-userid").textContent = session.userId || "";
+
+  const nameField = document.getElementById("profile-field-name");
+  const uidField = document.getElementById("profile-field-userid");
+  const emailField = document.getElementById("profile-field-email");
+  const phoneField = document.getElementById("profile-field-phone");
+  if (nameField) nameField.value = displayName;
+  if (uidField) uidField.value = session.userId || "";
+  if (emailField) emailField.value = session.email || "";
+  if (phoneField) phoneField.value = phoneVal;
+}
+
+function setProfileEditMode(editing) {
+  isEditingProfile = Boolean(editing);
+  const nameField = document.getElementById("profile-field-name");
+  const phoneField = document.getElementById("profile-field-phone");
+  const actionsWrap = document.getElementById("profile-edit-actions");
+  const editBtn = document.getElementById("profile-edit-btn");
+
+  [nameField, phoneField].forEach((inp) => {
+    if (!inp) return;
+    inp.readOnly = !isEditingProfile;
+    inp.classList.toggle("border-indigo-500/60", isEditingProfile);
+    inp.classList.toggle("bg-[#12192B]", isEditingProfile);
+    inp.classList.toggle("border-white/[0.08]", !isEditingProfile);
+    inp.classList.toggle("bg-[#0E1320]", !isEditingProfile);
+  });
+
+  if (actionsWrap) actionsWrap.classList.toggle("hidden", !isEditingProfile);
+  if (editBtn) editBtn.setAttribute("aria-pressed", String(isEditingProfile));
+  if (isEditingProfile && nameField) {
+    nameField.focus();
+    nameField.select();
+  }
+}
+
 function setWorkspaceTab(tab) {
   activeTab = tab;
   const isNotes = tab === "notes";
@@ -363,6 +433,26 @@ function setWorkspaceTab(tab) {
 
   document.getElementById("notes-workspace-view").classList.toggle("hidden", isProfile);
   document.getElementById("profile-view").classList.toggle("hidden", !isProfile);
+
+  // Swap contextual search placeholder & primary header CTA (Empty Bin on Recycle Bin, + New Note otherwise)
+  const searchPlaceholder = isTrash
+    ? "Search deleted notes..."
+    : isProfile
+      ? "Search profile & settings..."
+      : "Search notes, titles, or categories...";
+  const deskSearch = document.getElementById("search-input");
+  const mobSearch = document.getElementById("mobile-search-input");
+  if (deskSearch) deskSearch.placeholder = searchPlaceholder;
+  if (mobSearch) mobSearch.placeholder = searchPlaceholder;
+
+  const headerNewBtn = document.getElementById("header-new-note-btn");
+  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
+  if (headerNewBtn) {
+    headerNewBtn.classList.toggle("sm:inline-flex", !isTrash);
+  }
+  if (headerEmptyBtn) {
+    headerEmptyBtn.classList.toggle("sm:inline-flex", isTrash);
+  }
 
   const deskActive = "bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-md shadow-indigo-500/20";
   const deskIdle = "text-slate-300 hover:bg-white/[0.05] hover:text-white";
@@ -393,15 +483,8 @@ function enterWorkspace(authData, purgedCount) {
   document.getElementById("mobile-bottom-nav").classList.remove("hidden");
   if (pwaController) pwaController.syncVisibility(true);
 
-  const initials = getInitials(session.fullName);
-  document.getElementById("sidebar-avatar").textContent = initials;
-  document.getElementById("mobile-header-avatar").textContent = initials;
-  document.getElementById("sidebar-fullname").textContent = session.fullName;
-  document.getElementById("sidebar-email").textContent = session.email || "";
-  document.getElementById("profile-avatar").textContent = initials;
-  document.getElementById("profile-fullname").textContent = session.fullName;
-  document.getElementById("profile-email").textContent = session.email || "";
-  document.getElementById("profile-userid").textContent = session.userId;
+  syncProfileIdentityUI();
+  setProfileEditMode(false);
 
   notes = loadCache();
   setWorkspaceTab("notes");
@@ -413,26 +496,34 @@ function enterWorkspace(authData, purgedCount) {
   syncFromSheets(notes.length > 0, false);
 }
 
-async function logoutUser() {
+async function logoutUser(silentToast) {
   if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
   if (session) {
     apiPost({ action: "logout", userId: session.userId, sessionToken: session.sessionToken }).catch(() => {});
   }
   session = null;
   notes = [];
+  closeEditModal();
+  closeEmptyBinModal();
+  closeChangePassModal();
+  setProfileEditMode(false);
 
   document.getElementById("brand-badge-loggedout").classList.remove("hidden");
   document.getElementById("brand-badge-signedin").classList.add("hidden");
   document.getElementById("header-loggedout-pill").classList.remove("hidden");
   document.getElementById("header-search-wrap").classList.remove("lg:flex");
   document.getElementById("header-signedin-actions").classList.add("hidden");
+  document.getElementById("header-empty-bin-btn").classList.remove("sm:inline-flex");
+  document.getElementById("header-new-note-btn").classList.add("sm:inline-flex");
   document.getElementById("mobile-search-bar").classList.add("hidden");
   document.getElementById("app-screen").classList.add("hidden");
   document.getElementById("mobile-bottom-nav").classList.add("hidden");
   document.getElementById("auth-screen").classList.remove("hidden");
   if (pwaController) pwaController.syncVisibility(false);
   switchAuthTab("login");
-  notify("info", "Signed Out", "Session ended safely.");
+  if (!silentToast) {
+    notify("info", "Signed Out", "Session ended safely.");
+  }
 }
 
 async function syncFromSheets(silent, notifyOnSuccess) {
@@ -528,21 +619,45 @@ function renderWorkspace() {
   document.getElementById("profile-trash-count").textContent = String(trashedList.length);
   document.getElementById("profile-cat-count").textContent = String(catSet.size);
 
+  // Real computed local workspace storage metrics for Profile KPI card
+  const utils = window.SheetKeepUtils;
+  const noteBytes = utils ? utils.computeNotesByteSize(notes) : JSON.stringify(notes).length;
+  const storageText = utils ? utils.formatStorageBytes(noteBytes) : noteBytes + " B";
+  const storagePct = utils ? utils.computeStoragePercent(noteBytes) : 2;
+  const storageUsedEl = document.getElementById("profile-storage-used");
+  const storageBarEl = document.getElementById("profile-storage-bar");
+  if (storageUsedEl) storageUsedEl.textContent = storageText;
+  if (storageBarEl) storageBarEl.style.width = storagePct + "%";
+
+  // Update Recycle Bin banner counts & Empty Bin button disabled state
+  const trashCount = trashedList.length;
+  const binCountEl = document.getElementById("bin-banner-title-count");
+  const bannerEmptyLabel = document.getElementById("banner-empty-bin-label");
+  const bannerEmptyBtn = document.getElementById("banner-empty-bin-btn");
+  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
+  if (binCountEl) binCountEl.textContent = "(" + trashCount + ")";
+  if (bannerEmptyLabel) {
+    bannerEmptyLabel.textContent = "Empty Bin (" + trashCount + (trashCount === 1 ? " item)" : " items)");
+  }
+  if (bannerEmptyBtn) bannerEmptyBtn.disabled = trashCount === 0;
+  if (headerEmptyBtn) headerEmptyBtn.disabled = trashCount === 0;
+
   const isTrash = activeTab === "trash";
   renderSidebarCategories(categories, isTrash);
 
   if (activeTab === "profile") return;
 
+  const binBanner = document.getElementById("recycle-bin-banner");
+  if (binBanner) binBanner.classList.toggle("hidden", !isTrash);
+
   const contextBar = document.getElementById("workspace-context-bar");
   const resetCatBtn = document.getElementById("reset-category-btn");
-  const showContext = isTrash || selectedCategory !== "All";
+  const showContext = !isTrash && selectedCategory !== "All";
   contextBar.classList.toggle("hidden", !showContext);
   if (showContext) {
-    document.getElementById("workspace-heading").textContent = isTrash ? "Recycle Bin" : selectedCategory;
-    document.getElementById("workspace-subheading").textContent = isTrash
-      ? "Trashed notes are permanently deleted automatically 30 days after moving here"
-      : "Showing active notes in " + selectedCategory;
-    resetCatBtn.classList.toggle("hidden", isTrash || selectedCategory === "All");
+    document.getElementById("workspace-heading").textContent = selectedCategory;
+    document.getElementById("workspace-subheading").textContent = "Showing active notes in " + selectedCategory;
+    resetCatBtn.classList.toggle("hidden", selectedCategory === "All");
   }
 
   document.getElementById("composer-form").classList.toggle("hidden", isTrash);
@@ -611,6 +726,14 @@ function renderWorkspace() {
       inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3";
 
       const top = document.createElement("div");
+
+      if (isTrash) {
+        const deletedKicker = document.createElement("span");
+        deletedKicker.className = "block text-[11px] font-medium text-slate-400 mb-1";
+        deletedKicker.textContent = "Deleted";
+        top.appendChild(deletedKicker);
+      }
+
       const titleRow = document.createElement("div");
       titleRow.className = "flex items-start justify-between gap-2";
 
@@ -636,38 +759,38 @@ function renderWorkspace() {
         top.appendChild(bodyEl);
       }
 
-      // Clean unboxed category + timestamp + action icons footer
-      const foot = document.createElement("div");
-      foot.className = "pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-2";
-
-      const metaWrap = document.createElement("div");
-      metaWrap.className = "min-w-0 flex flex-col gap-0.5";
-
-      const catEl = document.createElement("span");
-      catEl.className = "text-[11px] font-medium truncate";
-      catEl.style.color = col.badgeText;
-      catEl.textContent = note.Category || "General";
-
-      const rawTime = String(isTrash ? note.Trashed_At : note.Updated_At || "");
-      const shortDate = rawTime.split(" ")[0] || rawTime;
-      const timeEl = document.createElement("span");
-      timeEl.className = "font-mono tabular-nums text-[10px] text-slate-500 truncate";
-      const deskTime = document.createElement("span");
-      deskTime.className = "hidden sm:inline";
-      deskTime.textContent = (isTrash ? "Trashed " : "") + rawTime;
-      const mobTime = document.createElement("span");
-      mobTime.className = "sm:hidden";
-      mobTime.textContent = shortDate;
-      timeEl.appendChild(deskTime);
-      timeEl.appendChild(mobTime);
-
-      metaWrap.appendChild(catEl);
-      metaWrap.appendChild(timeEl);
-
-      const actions = document.createElement("div");
-      actions.className = "flex items-center gap-0.5 shrink-0";
-
       if (!isTrash) {
+        // Active note clean footer: category + timestamp + Edit/Trash icon buttons
+        const foot = document.createElement("div");
+        foot.className = "pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-2";
+
+        const metaWrap = document.createElement("div");
+        metaWrap.className = "min-w-0 flex flex-col gap-0.5";
+
+        const catEl = document.createElement("span");
+        catEl.className = "text-[11px] font-medium truncate";
+        catEl.style.color = col.badgeText;
+        catEl.textContent = note.Category || "General";
+
+        const rawTime = String(note.Updated_At || "");
+        const shortDate = rawTime.split(" ")[0] || rawTime;
+        const timeEl = document.createElement("span");
+        timeEl.className = "font-mono tabular-nums text-[10px] text-slate-500 truncate";
+        const deskTime = document.createElement("span");
+        deskTime.className = "hidden sm:inline";
+        deskTime.textContent = rawTime;
+        const mobTime = document.createElement("span");
+        mobTime.className = "sm:hidden";
+        mobTime.textContent = shortDate;
+        timeEl.appendChild(deskTime);
+        timeEl.appendChild(mobTime);
+
+        metaWrap.appendChild(catEl);
+        metaWrap.appendChild(timeEl);
+
+        const actions = document.createElement("div");
+        actions.className = "flex items-center gap-0.5 shrink-0";
+
         const editBtn = document.createElement("button");
         editBtn.type = "button";
         editBtn.setAttribute("aria-label", "Edit " + (note.Title || "note"));
@@ -686,27 +809,59 @@ function renderWorkspace() {
 
         actions.appendChild(editBtn);
         actions.appendChild(trashBtn);
+        foot.appendChild(metaWrap);
+        foot.appendChild(actions);
+        inner.appendChild(top);
+        inner.appendChild(foot);
       } else {
+        // Recycle Bin card footer matching mockup: category tag + dual Restore & Delete Forever buttons
+        const trashFoot = document.createElement("div");
+        trashFoot.className = "space-y-2.5";
+
+        const metaRow = document.createElement("div");
+        metaRow.className = "flex items-center justify-between gap-2";
+
+        const catTag = document.createElement("span");
+        catTag.className = "inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold truncate max-w-[140px]";
+        catTag.style.backgroundColor = col.badgeBg;
+        catTag.style.color = col.badgeText;
+        catTag.textContent = note.Category || "General";
+        metaRow.appendChild(catTag);
+
+        const trashedDate = String(note.Trashed_At || "").split(" ")[0];
+        if (trashedDate && trashedDate !== "N/A") {
+          const dateSpan = document.createElement("span");
+          dateSpan.className = "hidden sm:inline font-mono tabular-nums text-[10px] text-slate-500 shrink-0";
+          dateSpan.textContent = trashedDate;
+          metaRow.appendChild(dateSpan);
+        }
+
+        const btnRow = document.createElement("div");
+        btnRow.className = "grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 pt-2.5 border-t border-white/[0.07]";
+
         const restoreBtn = document.createElement("button");
         restoreBtn.type = "button";
-        restoreBtn.className = "rounded-lg px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/15 transition-colors";
-        restoreBtn.textContent = "Restore";
+        restoreBtn.setAttribute("aria-label", "Restore " + (note.Title || "note"));
+        restoreBtn.className = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/25 bg-sky-500/15 px-2.5 py-2 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25 transition-colors whitespace-nowrap min-h-[34px]";
+        restoreBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg><span>Restore</span>';
         restoreBtn.addEventListener("click", () => restoreNote(note.Note_ID));
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
-        delBtn.className = "rounded-lg px-2 py-1 text-[11px] font-semibold text-red-300 hover:bg-red-500/15 transition-colors";
-        delBtn.textContent = "Delete";
+        delBtn.setAttribute("aria-label", "Delete forever " + (note.Title || "note"));
+        delBtn.className = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-400/25 bg-red-500/15 px-2.5 py-2 text-[11px] font-semibold text-red-300 hover:bg-red-500/25 transition-colors whitespace-nowrap min-h-[34px]";
+        delBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>Delete Forever</span>';
         delBtn.addEventListener("click", () => deleteForever(note.Note_ID));
 
-        actions.appendChild(restoreBtn);
-        actions.appendChild(delBtn);
+        btnRow.appendChild(restoreBtn);
+        btnRow.appendChild(delBtn);
+
+        trashFoot.appendChild(metaRow);
+        trashFoot.appendChild(btnRow);
+        inner.appendChild(top);
+        inner.appendChild(trashFoot);
       }
 
-      foot.appendChild(metaWrap);
-      foot.appendChild(actions);
-      inner.appendChild(top);
-      inner.appendChild(foot);
       card.appendChild(inner);
       grid.appendChild(card);
     });
@@ -809,6 +964,33 @@ async function deleteForever(noteId) {
   }
 }
 
+async function emptyRecycleBin() {
+  if (!session) return;
+  const trashed = notes.filter((n) => n.Status === "Trashed");
+  if (trashed.length === 0) {
+    closeEmptyBinModal();
+    return;
+  }
+  const ids = trashed.map((n) => n.Note_ID);
+  notes = notes.filter((n) => n.Status !== "Trashed");
+  saveCache();
+  closeEmptyBinModal();
+  renderWorkspace();
+  notify("info", "Recycle Bin Emptied", "Permanently removed " + ids.length + (ids.length === 1 ? " note." : " notes."));
+
+  const results = await Promise.allSettled(
+    ids.map((noteId) =>
+      apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId })
+    )
+  );
+  const failed = results.filter((r) => r.status === "rejected" || (r.value && !r.value.success));
+  if (failed.length > 0) {
+    setSyncStatus("Some deletions pending sync");
+  } else {
+    setSyncStatus("Synced " + formatIST(new Date()) + " IST");
+  }
+}
+
 // =========================================================================
 // EVENT LISTENERS
 // =========================================================================
@@ -824,8 +1006,10 @@ document.getElementById("toggle-password-btn").addEventListener("click", () => {
   document.getElementById("toggle-password-btn").setAttribute("aria-label", show ? "Hide password" : "Show password");
 });
 
-["signup-pin", "forgot-pin"].forEach((id) => {
-  document.getElementById(id).addEventListener("input", (e) => {
+["signup-pin", "forgot-pin", "change-pass-pin"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
   });
 });
@@ -939,10 +1123,18 @@ document.getElementById("profile-sync-btn").addEventListener("click", () => sync
 // Desktop & Mobile Search Wiring + Cmd/Ctrl+K Shortcut
 document.getElementById("search-input").addEventListener("input", (e) => {
   syncSearchInputs(e.target.value);
+  if (activeTab === "profile" && e.target.value.trim()) {
+    setWorkspaceTab("notes");
+    return;
+  }
   renderWorkspace();
 });
 document.getElementById("mobile-search-input").addEventListener("input", (e) => {
   syncSearchInputs(e.target.value);
+  if (activeTab === "profile" && e.target.value.trim()) {
+    setWorkspaceTab("notes");
+    return;
+  }
   renderWorkspace();
 });
 document.getElementById("clear-search-btn").addEventListener("click", () => {
@@ -1051,7 +1243,190 @@ document.getElementById("edit-close-x").addEventListener("click", closeEditModal
 document.getElementById("edit-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("edit-modal")) closeEditModal();
 });
-window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeEditModal(); });
+
+// Empty Bin Confirmation Modal
+function openEmptyBinModal() {
+  const count = notes.filter((n) => n.Status === "Trashed").length;
+  if (count === 0) return;
+  const desc = document.getElementById("empty-bin-modal-desc");
+  if (desc) {
+    desc.textContent =
+      "This will permanently delete " +
+      count +
+      (count === 1 ? " trashed note" : " trashed notes") +
+      " from Google Sheets. This action cannot be undone.";
+  }
+  document.getElementById("empty-bin-modal").classList.remove("hidden");
+}
+function closeEmptyBinModal() {
+  const modal = document.getElementById("empty-bin-modal");
+  if (modal) modal.classList.add("hidden");
+}
+document.getElementById("header-empty-bin-btn").addEventListener("click", openEmptyBinModal);
+document.getElementById("banner-empty-bin-btn").addEventListener("click", openEmptyBinModal);
+document.getElementById("empty-bin-cancel-btn").addEventListener("click", closeEmptyBinModal);
+document.getElementById("empty-bin-close-x").addEventListener("click", closeEmptyBinModal);
+document.getElementById("empty-bin-confirm-btn").addEventListener("click", emptyRecycleBin);
+document.getElementById("empty-bin-modal").addEventListener("click", (e) => {
+  if (e.target === document.getElementById("empty-bin-modal")) closeEmptyBinModal();
+});
+
+// Change Password Modal (Apps Script reset_password via 4-Digit Security PIN)
+function openChangePassModal() {
+  document.getElementById("change-pass-pin").value = "";
+  document.getElementById("change-pass-new").value = "";
+  document.getElementById("change-pass-modal").classList.remove("hidden");
+  document.getElementById("change-pass-pin").focus();
+}
+function closeChangePassModal() {
+  const modal = document.getElementById("change-pass-modal");
+  if (modal) modal.classList.add("hidden");
+}
+document.getElementById("profile-change-pass-btn").addEventListener("click", openChangePassModal);
+document.getElementById("change-pass-cancel-btn").addEventListener("click", closeChangePassModal);
+document.getElementById("change-pass-close-x").addEventListener("click", closeChangePassModal);
+document.getElementById("change-pass-modal").addEventListener("click", (e) => {
+  if (e.target === document.getElementById("change-pass-modal")) closeChangePassModal();
+});
+
+document.getElementById("change-pass-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!session) return;
+  const pin = document.getElementById("change-pass-pin").value.trim();
+  const newPassword = document.getElementById("change-pass-new").value;
+  if (!/^\d{4}$/.test(pin)) {
+    notify("error", "Invalid PIN", "Enter your 4-digit numeric Security PIN.");
+    return;
+  }
+  if (newPassword.length < 6) {
+    notify("error", "Weak Password", "New password must be at least 6 characters.");
+    return;
+  }
+  const btn = document.getElementById("change-pass-submit-btn");
+  btn.disabled = true;
+  btn.textContent = "Updating...";
+  try {
+    const res = await apiPost({
+      action: "reset_password",
+      email: session.email,
+      pin,
+      newPassword
+    });
+    if (res.success) {
+      closeChangePassModal();
+      notify("success", "Password Updated", "Password updated in Google Sheets. Please sign in with your new password.", 5000);
+      logoutUser(true);
+    } else {
+      notify("error", "Verification Failed", res.message || "Incorrect Security PIN.");
+    }
+  } catch (err) {
+    notify("error", "Connection Error", "Could not reach Google Sheets backend.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Update Password";
+  }
+});
+
+// Profile Inline Editing (Display Name & Local Mobile/Note Tag)
+document.getElementById("profile-edit-btn").addEventListener("click", () => {
+  if (!session) return;
+  setProfileEditMode(!isEditingProfile);
+});
+document.getElementById("profile-edit-cancel-btn").addEventListener("click", () => {
+  syncProfileIdentityUI();
+  setProfileEditMode(false);
+});
+document.getElementById("profile-edit-save-btn").addEventListener("click", () => {
+  if (!session) return;
+  const newName = document.getElementById("profile-field-name").value.trim();
+  const newPhone = document.getElementById("profile-field-phone").value.trim();
+  if (newName.length < 2) {
+    notify("error", "Invalid Name", "Full name must be at least 2 characters.");
+    return;
+  }
+  saveProfilePrefs(session.userId, { fullName: newName, phone: newPhone });
+  syncProfileIdentityUI();
+  setProfileEditMode(false);
+  notify("success", "Profile Updated", "Display preferences saved for this workspace.");
+});
+
+// Dark Obsidian vs Midnight Slate Theme Toggle
+function applyTheme(mode) {
+  currentTheme = mode === "midnight" ? "midnight" : "obsidian";
+  const isObsidian = currentTheme === "obsidian";
+  const bg = isObsidian ? "#0B0F17" : "#111A2E";
+  document.documentElement.style.setProperty("--bg-canvas", bg);
+  const body = document.getElementById("app-body");
+  if (body) body.style.backgroundColor = bg;
+
+  const btn = document.getElementById("theme-toggle-btn");
+  const knob = document.getElementById("theme-toggle-knob");
+  if (btn) {
+    btn.setAttribute("aria-checked", String(isObsidian));
+    btn.classList.toggle("bg-indigo-600", isObsidian);
+    btn.classList.toggle("bg-slate-600", !isObsidian);
+  }
+  if (knob) {
+    knob.classList.toggle("translate-x-6", isObsidian);
+    knob.classList.toggle("translate-x-1", !isObsidian);
+  }
+  safeStorage.set("sheetkeep_theme", currentTheme);
+}
+
+document.getElementById("theme-toggle-btn").addEventListener("click", () => {
+  const next = currentTheme === "obsidian" ? "midnight" : "obsidian";
+  applyTheme(next);
+  notify(
+    "info",
+    next === "obsidian" ? "Dark Obsidian Theme" : "Midnight Slate Theme",
+    next === "obsidian" ? "Switched to deep obsidian dark mode." : "Switched to softer midnight slate contrast."
+  );
+});
+
+// Export Notes (CSV & JSON)
+function triggerFileDownload(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.getElementById("export-csv-btn").addEventListener("click", () => {
+  if (!notes.length) {
+    notify("info", "Nothing to Export", "Create at least one note before exporting.");
+    return;
+  }
+  const csv = window.SheetKeepUtils ? window.SheetKeepUtils.buildNotesCsv(notes) : "";
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerFileDownload("sheetkeep-notes-" + stamp + ".csv", csv, "text/csv;charset=utf-8;");
+  notify("success", "CSV Exported", "Downloaded " + notes.length + " note(s) as CSV.");
+});
+
+document.getElementById("export-json-btn").addEventListener("click", () => {
+  if (!notes.length) {
+    notify("info", "Nothing to Export", "Create at least one note before exporting.");
+    return;
+  }
+  const json = window.SheetKeepUtils
+    ? window.SheetKeepUtils.buildNotesJson(notes, { userId: session ? session.userId : "" })
+    : JSON.stringify(notes, null, 2);
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerFileDownload("sheetkeep-notes-" + stamp + ".json", json, "application/json;charset=utf-8;");
+  notify("success", "JSON Exported", "Downloaded " + notes.length + " note(s) as JSON.");
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeEditModal();
+    closeEmptyBinModal();
+    closeChangePassModal();
+  }
+});
 
 document.getElementById("edit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1096,6 +1471,7 @@ window.addEventListener("offline", () => notify("info", "Offline Mode", "Showing
 window.addEventListener("online", () => notify("success", "Back Online", "Connection restored.", 3000));
 
 // Init
+applyTheme(safeStorage.get("sheetkeep_theme") || "obsidian");
 startISTClock();
 const pickComposerColor = (k) => {
   selectedColor = k;
