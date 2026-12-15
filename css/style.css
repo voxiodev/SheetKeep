@@ -300,11 +300,23 @@ html.light-mode .bg-red-500\/15 {
   border-color: #fca5a5 !important;
 }
 
-html.light-mode .bg-red-500\/15:hover,
-html.light-mode #header-logout-btn:hover {
+html.light-mode .bg-red-500\/15:hover {
   background-color: #fee2e2 !important;
   border-color: #fca5a5 !important;
   color: #b91c1c !important;
+}
+
+html.light-mode #profile-logout-btn {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #profile-logout-btn:hover,
+html.light-mode #header-logout-btn:hover {
+  background-color: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
 }
 
 html.light-mode .bg-emerald-500\/10,
