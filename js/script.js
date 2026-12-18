@@ -800,6 +800,7 @@ function getPublicShareTokenFromLocation() {
 }
 
 function showAuthScreenFallback() {
+  applyLoggedOutWhiteTheme();
   const pill = document.getElementById("header-loggedout-pill");
   const authScreen = document.getElementById("auth-screen");
   const appScreen = document.getElementById("app-screen");
@@ -987,9 +988,11 @@ function enterWorkspace(authData, purgedCount, options) {
   selectedCategory = "All";
   syncSearchInputs("");
 
-  if (authData && (authData.theme === "light" || authData.theme === "dark")) {
-    applyTheme(authData.theme);
-  }
+  const targetTheme =
+    authData && (authData.theme === "light" || authData.theme === "dark")
+      ? authData.theme
+      : (safeStorage.get("sheetkeep_theme") === "light" ? "light" : "dark");
+  applyTheme(targetTheme);
   const sessionToPersist = Object.assign({}, session, { theme: currentTheme });
   persistLocalSession(sessionToPersist);
   const cookiePromise = !opts.skipPersist
@@ -1022,6 +1025,7 @@ function enterWorkspace(authData, purgedCount, options) {
   setProfileEditMode(false);
 
   notes = loadCache();
+  setComposerExpanded(false);
   setWorkspaceTab(startTab);
 
   if (purgedCount && purgedCount > 0) {
@@ -1094,6 +1098,7 @@ async function logoutUser(options) {
   if (sharedScreen) sharedScreen.classList.add("hidden");
   if (mobNav) mobNav.classList.add("hidden");
   if (authScreen) authScreen.classList.remove("hidden");
+  applyLoggedOutWhiteTheme();
   setAuthLoading(false);
   if (pwaController) pwaController.syncVisibility(false);
   switchAuthTab("login");
@@ -1439,9 +1444,7 @@ function renderWorkspace() {
   if (composerForm) {
     if (!isNotes) {
       composerForm.classList.add("hidden");
-      composerForm.classList.remove("lg:block");
     } else {
-      composerForm.classList.add("lg:block");
       composerForm.classList.toggle("hidden", !isComposerExpanded);
     }
   }
@@ -2845,18 +2848,30 @@ function setComposerExpanded(expanded) {
   if (isComposerExpanded) {
     if (composerForm && activeTab === "notes") {
       composerForm.classList.remove("hidden");
-      composerForm.classList.add("lg:block");
+      composerForm.classList.remove("lg:block");
     }
-    if (expandedBox) expandedBox.classList.remove("hidden");
+    if (expandedBox) {
+      expandedBox.classList.remove("hidden");
+      expandedBox.classList.remove("lg:block");
+    }
     if (titleInput) titleInput.focus();
   } else {
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement &&
+      composerForm &&
+      composerForm.contains(document.activeElement) &&
+      typeof document.activeElement.blur === "function"
+    ) {
+      document.activeElement.blur();
+    }
     if (composerForm) {
       composerForm.classList.add("hidden");
-      composerForm.classList.toggle("lg:block", activeTab === "notes");
+      composerForm.classList.remove("lg:block");
     }
     if (expandedBox) {
       expandedBox.classList.add("hidden");
-      expandedBox.classList.add("lg:block");
+      expandedBox.classList.remove("lg:block");
     }
   }
 }
@@ -2866,7 +2881,13 @@ if (composerExpandText) composerExpandText.addEventListener("click", () => setCo
 const composerExpandBtn = document.getElementById("composer-expand-btn");
 if (composerExpandBtn) composerExpandBtn.addEventListener("click", () => setComposerExpanded(true));
 const composerCancelBtn = document.getElementById("composer-cancel-btn");
-if (composerCancelBtn) composerCancelBtn.addEventListener("click", () => setComposerExpanded(false));
+if (composerCancelBtn) {
+  composerCancelBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setComposerExpanded(false);
+  });
+}
 const headerNewNoteBtn = document.getElementById("header-new-note-btn");
 if (headerNewNoteBtn) {
   headerNewNoteBtn.addEventListener("click", () => {
@@ -2958,7 +2979,7 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
   syncPinToggleButton("composer-pin-btn", "composer-pin-label", false);
   renderColorPicker("composer-colors", selectedColor, pickComposerColor);
   applyComposerSurface();
-  if (window.innerWidth < 1024) setComposerExpanded(false);
+  setComposerExpanded(false);
   renderWorkspace();
   notify("success", "Note Saved", pinOnCreate ? "Saved and pinned to top." : "Saved successfully.");
 
@@ -3092,6 +3113,20 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", () =>
   notify("success", "Profile Updated", "Display preferences saved for this workspace.");
 });
 
+function applyLoggedOutWhiteTheme() {
+  const root = document.documentElement;
+  root.classList.remove("dark");
+  root.classList.add("light-mode", "auth-white");
+  root.dataset.theme = "light";
+
+  root.style.setProperty("--bg-canvas", "#FFFFFF");
+  const body = document.getElementById("app-body");
+  if (body) body.style.backgroundColor = "#FFFFFF";
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute("content", "#FFFFFF");
+}
+
 // Dark Mode ON (Dark Obsidian) vs Dark Mode OFF (Full White Light Mode)
 function applyTheme(mode) {
   const normalized = mode === "light" ? "light" : "dark";
@@ -3099,6 +3134,7 @@ function applyTheme(mode) {
   const isDark = currentTheme === "dark";
 
   const root = document.documentElement;
+  root.classList.remove("auth-white");
   root.classList.toggle("dark", isDark);
   root.classList.toggle("light-mode", !isDark);
   root.dataset.theme = currentTheme;
@@ -3660,6 +3696,19 @@ const pickComposerColor = (k) => {
   renderColorPicker("composer-colors", selectedColor, pickComposerColor);
   applyComposerSurface();
 };
-applyTheme(safeStorage.get("sheetkeep_theme") || "dark");
+const initialLocalSession =
+  window.SheetKeepAuth && typeof window.SheetKeepAuth.loadPersistedSession === "function"
+    ? window.SheetKeepAuth.loadPersistedSession(safeStorage)
+    : null;
+if (initialLocalSession) {
+  applyTheme(initialLocalSession.theme || safeStorage.get("sheetkeep_theme") || "dark");
+} else {
+  currentTheme = safeStorage.get("sheetkeep_theme") === "light" ? "light" : "dark";
+  if (getPublicShareTokenFromLocation()) {
+    applyTheme(currentTheme);
+  } else {
+    applyLoggedOutWhiteTheme();
+  }
+}
 startISTClock();
 restoreSessionOnLoad();

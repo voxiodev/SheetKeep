@@ -68,7 +68,7 @@ test("buildNotesJson wraps notes with metadata and computeNotesByteSize returns 
   const sample = [{ Note_ID: "N1", Title: "Roadmap 🚀", Content: "Ship PWA" }];
   assert.ok(computeNotesByteSize(sample) > 20);
   const parsed = JSON.parse(buildNotesJson(sample, { userId: "USR-1", exportedAt: "2026-12-14T12:00:00Z" }));
-  assert.equal(parsed.app, "SheetKeep Pro");
+  assert.equal(parsed.app, "SheetKeep");
   assert.equal(parsed.userId, "USR-1");
   assert.equal(parsed.totalNotes, 1);
   assert.equal(parsed.notes[0].Title, "Roadmap 🚀");

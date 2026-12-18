@@ -134,6 +134,35 @@ html.light-mode body {
   color: #0f172a !important;
 }
 
+/* Logged-out / Auth page is always pure white */
+html.light-mode.auth-white {
+  --bg-canvas: #ffffff;
+}
+
+html.light-mode.auth-white,
+html.light-mode.auth-white body {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.auth-white header:nth-of-type(1),
+html.auth-white header:nth-of-type(1) > div:nth-of-type(1) {
+  display: none !important;
+}
+
+html.auth-white #offline-banner {
+  top: 0 !important;
+}
+
+html.light-mode #auth-screen .hover\:text-white:hover,
+html.light-mode header .hover\:text-white:hover {
+  color: #0f172a !important;
+}
+
+html.light-mode #auth-screen .hover\:text-indigo-300:hover {
+  color: #4338ca !important;
+}
+
 /* Header, Sidebar, Mobile Bottom Navigation */
 html.light-mode header,
 html.light-mode aside,

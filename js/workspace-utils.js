@@ -71,7 +71,7 @@
   function buildNotesJson(notes, meta) {
     const list = Array.isArray(notes) ? notes : [];
     const payload = {
-      app: "SheetKeep Pro",
+      app: "SheetKeep",
       exportedAt: meta && meta.exportedAt ? meta.exportedAt : new Date().toISOString(),
       userId: meta && meta.userId ? meta.userId : "",
       totalNotes: list.length,

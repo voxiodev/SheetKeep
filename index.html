@@ -22,6 +22,22 @@
       e.preventDefault();
       window.__deferredPWAInstallPrompt = e;
     });
+    (function () {
+      try {
+        var hasSession = Boolean(window.localStorage.getItem('sheetkeep_auth_session'));
+        var isShareView = /(?:^|[?&])share=/.test(window.location.search || '') || /\/share\/[A-Za-z0-9_-]{12,128}\/?$/.test(window.location.pathname || '');
+        if (!hasSession && !isShareView) {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.classList.add('light-mode', 'auth-white');
+          document.documentElement.dataset.theme = 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#FFFFFF');
+        }
+      } catch (e) {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.classList.add('light-mode', 'auth-white');
+      }
+    })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -44,7 +60,7 @@
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=19" />
+  <link rel="stylesheet" href="./css/style.css?v=22" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Navigation Bar -->
@@ -67,7 +83,7 @@
           </svg>
         </div>
         <span class="font-display text-[15px] sm:text-[17px] font-bold tracking-tight whitespace-nowrap shrink-0 text-white">
-          SheetKeep Pro
+          SheetKeep
         </span>
       </div>
 
@@ -439,9 +455,9 @@
   </main>
 
   <!-- ==================== SIGNED-IN WORKSPACE (DARK BENTO PRO LAYOUT) ==================== -->
-  <div id="app-screen" class="hidden flex-1 mx-auto w-full max-w-[1440px] flex pb-20 lg:pb-6">
+  <div id="app-screen" class="hidden flex-1 lg:flex-none lg:h-[calc(100dvh-4rem)] lg:overflow-hidden mx-auto w-full max-w-[1440px] flex pb-20 lg:pb-0">
     <!-- Desktop Sidebar (260px) -->
-    <aside class="hidden lg:flex w-[260px] shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#101521] px-4 py-5">
+    <aside class="hidden lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain w-[260px] shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#101521] px-4 py-5">
       <div class="space-y-6">
         <!-- User Account Card -->
         <button type="button" id="sidebar-profile-card" class="w-full text-left flex items-center gap-3 rounded-2xl bg-[#161D2E] border border-white/[0.08] p-3 hover:border-white/15 transition-colors">
@@ -496,7 +512,7 @@
     </aside>
 
     <!-- Main Workspace Canvas -->
-    <main class="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-7 py-4 sm:py-6 space-y-4 sm:space-y-5">
+    <main class="flex-1 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain px-3.5 sm:px-6 lg:px-7 py-4 sm:py-6 lg:pb-8 space-y-4 sm:space-y-5">
       <!-- Mobile Expandable Search Input -->
       <div id="mobile-search-bar" class="hidden lg:hidden relative">
         <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -546,8 +562,8 @@
           </div>
         </section>
 
-        <!-- Prominent Dark Bento Note Composer (Hidden on mobile/tablet until + New Note is clicked) -->
-        <form id="composer-form" novalidate class="hidden lg:block rounded-2xl border border-white/[0.09] bg-[#151B2B] transition-colors shadow-xl shadow-black/25 overflow-hidden" aria-label="Create a new note">
+        <!-- Prominent Dark Bento Note Composer (Hidden until + New Note is clicked) -->
+        <form id="composer-form" novalidate class="hidden rounded-2xl border border-white/[0.09] bg-[#151B2B] transition-colors shadow-xl shadow-black/25 overflow-hidden" aria-label="Create a new note">
           <div id="composer-accent-bar" class="h-[3px] w-full bg-gradient-to-r from-[#5E5CE6] via-[#7C5CFF] to-cyan-400 transition-colors"></div>
 
           <!-- Hidden Compact Trigger (Composer opens directly via + New Note) -->
@@ -564,8 +580,8 @@
             </button>
           </div>
 
-          <!-- Expanded Rich Composer (Open by default on desktop, opened via + New Note on mobile/tablet) -->
-          <div id="composer-expanded" class="hidden lg:block p-4 sm:p-5 space-y-3">
+          <!-- Expanded Rich Composer (Opened via + New Note, hidden on Cancel) -->
+          <div id="composer-expanded" class="hidden p-4 sm:p-5 space-y-3">
             <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
               <div class="sm:col-span-9">
                 <input id="note-title" type="text" placeholder="Note title or sprint goal..." class="w-full bg-transparent text-base sm:text-lg font-display font-bold text-white placeholder:text-slate-500 focus:outline-none py-1" />
@@ -596,7 +612,7 @@
                 </button>
               </div>
               <div class="flex items-center gap-2">
-                <button type="button" id="composer-cancel-btn" class="lg:hidden rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors whitespace-nowrap min-h-[38px]">Cancel</button>
+                <button type="button" id="composer-cancel-btn" class="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors whitespace-nowrap min-h-[38px]">Cancel</button>
                 <button type="submit" id="composer-save-btn" class="rounded-xl bg-[#242D45] border border-white/[0.1] px-4 py-2 text-xs font-semibold text-white hover:bg-gradient-to-r hover:from-[#5E5CE6] hover:to-[#7C5CFF] hover:border-transparent disabled:opacity-60 transition-all whitespace-nowrap min-h-[38px]">Save Note</button>
               </div>
             </div>
@@ -1057,10 +1073,10 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=19"></script>
-  <script src="./js/pwa.js?v=19"></script>
-  <script src="./js/workspace-utils.js?v=19"></script>
-  <script src="./js/script.js?v=19"></script>
+  <script src="./js/auth-session.js?v=22"></script>
+  <script src="./js/pwa.js?v=22"></script>
+  <script src="./js/workspace-utils.js?v=22"></script>
+  <script src="./js/script.js?v=22"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
@@ -1077,6 +1093,12 @@
       ) {
         loader.classList.add("hidden");
         if (auth) auth.classList.remove("hidden");
+        document.documentElement.classList.remove("dark");
+        document.documentElement.classList.add("light-mode", "auth-white");
+        document.documentElement.dataset.theme = "light";
+        document.documentElement.style.setProperty("--bg-canvas", "#FFFFFF");
+        var body = document.getElementById("app-body");
+        if (body) body.style.backgroundColor = "#FFFFFF";
         document.documentElement.dataset.authLoading = "false";
         document.documentElement.dataset.authState = "unauthenticated";
       }
