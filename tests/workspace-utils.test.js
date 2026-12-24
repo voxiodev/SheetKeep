@@ -16,6 +16,12 @@ const {
   buildPublicShareLink,
   generateClientShareToken,
   computeHorizontalWheelDelta,
+  parseNoteTags,
+  collectTagsWithCounts,
+  toggleTagSelection,
+  pruneSelectedTags,
+  noteMatchesSelectedTags,
+  formatSelectedTagsSummary,
   buildGasGetOptions,
   buildGasPostOptions,
   buildGasFormPostOptions,
@@ -258,4 +264,66 @@ test("computeHorizontalWheelDelta maps vertical mouse wheel deltas to horizontal
   assert.equal(computeHorizontalWheelDelta({ deltaX: 0, deltaY: 1, deltaMode: 2 }, 400), 400);
   assert.equal(computeHorizontalWheelDelta({ deltaX: 60, deltaY: 10, deltaMode: 0 }, 360), 0);
   assert.equal(computeHorizontalWheelDelta({ deltaX: 0, deltaY: 0, deltaMode: 0 }, 360), 0);
+});
+
+test("parseNoteTags extracts deduplicated tags from comma-separated categories and content hashtags", () => {
+  assert.deepEqual(
+    parseNoteTags({
+      Category: "Work, Urgent, work",
+      Content: "Ship release #frontend and #urgent (#Q4-goal)"
+    }),
+    ["Work", "Urgent", "frontend", "Q4-goal"]
+  );
+  assert.deepEqual(parseNoteTags({ Category: "N/A", Content: "Plain text" }), []);
+  assert.deepEqual(parseNoteTags({ Category: "All", Content: "Check #123 numbers only" }), []);
+});
+
+test("collectTagsWithCounts counts unique tags across notes sorted by frequency then name", () => {
+  const sample = [
+    { Category: "Work, Urgent", Content: "#frontend" },
+    { Category: "Work", Content: "" },
+    { Category: "Personal, Urgent", Content: "" },
+    { Category: "Ideas", Content: "#frontend" }
+  ];
+  assert.deepEqual(collectTagsWithCounts(sample), [
+    { tag: "frontend", key: "frontend", count: 2 },
+    { tag: "Urgent", key: "urgent", count: 2 },
+    { tag: "Work", key: "work", count: 2 },
+    { tag: "Ideas", key: "ideas", count: 1 },
+    { tag: "Personal", key: "personal", count: 1 }
+  ]);
+});
+
+test("toggleTagSelection, pruneSelectedTags, noteMatchesSelectedTags, and formatSelectedTagsSummary work cleanly", () => {
+  let selected = [];
+  selected = toggleTagSelection(selected, "Work");
+  selected = toggleTagSelection(selected, "Urgent");
+  assert.deepEqual(selected, ["Work", "Urgent"]);
+
+  assert.deepEqual(toggleTagSelection(selected, "work"), ["Urgent"]);
+  assert.deepEqual(toggleTagSelection(selected, "All"), []);
+
+  assert.deepEqual(
+    pruneSelectedTags(["Work", "DeletedTag", "urgent"], [{ tag: "Work" }, { tag: "Urgent" }]),
+    ["Work", "urgent"]
+  );
+
+  const noteBoth = { Category: "Work, Urgent", Content: "#frontend" };
+  const noteWork = { Category: "Work", Content: "" };
+  const noteOther = { Category: "Ideas", Content: "" };
+
+  assert.equal(noteMatchesSelectedTags(noteOther, [], "all"), true);
+  assert.equal(noteMatchesSelectedTags(noteWork, ["Work", "Urgent"], "any"), true);
+  assert.equal(noteMatchesSelectedTags(noteWork, ["Work", "Urgent"], "all"), false);
+  assert.equal(noteMatchesSelectedTags(noteBoth, ["work", "URGENT"], "all"), true);
+  assert.equal(noteMatchesSelectedTags(noteOther, ["Work", "Urgent"], "any"), false);
+
+  assert.deepEqual(formatSelectedTagsSummary(["Work"], "any", 1), {
+    heading: "Work",
+    subheading: "Showing 1 note tagged Work"
+  });
+  assert.deepEqual(formatSelectedTagsSummary(["Work", "Urgent"], "all", 2), {
+    heading: "2 Tags Selected",
+    subheading: "Showing 2 notes matching Work and Urgent"
+  });
 });

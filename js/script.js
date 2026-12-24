@@ -231,7 +231,8 @@ let notes = [];
 let sharedWithMe = [];
 let ownedSharesMap = new Map();
 let activeTab = "notes"; // 'notes' | 'shared' | 'trash' | 'profile'
-let selectedCategory = "All";
+let selectedTags = [];
+let tagMatchMode = "any"; // 'any' | 'all'
 let selectedColor = "white";
 let selectedPinned = false;
 let editColor = "white";
@@ -985,7 +986,8 @@ function enterWorkspace(authData, purgedCount, options) {
       ? opts.initialTab
       : "notes";
   activeTab = startTab;
-  selectedCategory = "All";
+  selectedTags = [];
+  tagMatchMode = "any";
   syncSearchInputs("");
 
   const targetTheme =
@@ -1309,50 +1311,172 @@ async function syncFromSheets(silent, notifyOnSuccess) {
   }
 }
 
-function renderSidebarCategories(categories, isTrash) {
+function getNoteTags(note) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.parseNoteTags === "function") {
+    return window.SheetKeepUtils.parseNoteTags(note);
+  }
+  const cat = String((note && note.Category) || "").trim();
+  if (!cat || cat === "N/A") return [];
+  return cat.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+function getTagKey(tag) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeTagKey === "function") {
+    return window.SheetKeepUtils.normalizeTagKey(tag);
+  }
+  return String(tag || "").trim().toLowerCase();
+}
+
+function isTagSelected(tag) {
+  const key = getTagKey(tag);
+  if (!key) return false;
+  return selectedTags.some((t) => getTagKey(t) === key);
+}
+
+function toggleTagFilter(tag, switchToNotes) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.toggleTagSelection === "function") {
+    selectedTags = window.SheetKeepUtils.toggleTagSelection(selectedTags, tag);
+  } else {
+    const key = getTagKey(tag);
+    if (!key || key === "all") selectedTags = [];
+    else if (isTagSelected(tag)) selectedTags = selectedTags.filter((t) => getTagKey(t) !== key);
+    else selectedTags = selectedTags.concat(tag);
+  }
+  if (switchToNotes && activeTab !== "notes") {
+    setWorkspaceTab("notes");
+  } else {
+    renderWorkspace();
+  }
+}
+
+function clearTagFilters() {
+  selectedTags = [];
+  tagMatchMode = "any";
+  renderWorkspace();
+}
+
+function setTagMatchMode(mode) {
+  tagMatchMode = mode === "all" ? "all" : "any";
+  renderWorkspace();
+}
+
+function syncTagMatchButtons() {
+  ["sidebar-match-any", "grid-match-any"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.setAttribute("aria-pressed", String(tagMatchMode !== "all"));
+  });
+  ["sidebar-match-all", "grid-match-all"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.setAttribute("aria-pressed", String(tagMatchMode === "all"));
+  });
+}
+
+function renderSidebarCategories(tagEntries, totalActiveCount, isNotNotesTab) {
   const list = document.getElementById("sidebar-category-list");
+  const clearBtn = document.getElementById("sidebar-clear-tags-btn");
+  const matchWrap = document.getElementById("sidebar-tag-match-wrap");
   if (!list) return;
   list.textContent = "";
 
-  const displayCats = categories.length > 1 ? categories : ["All", "General"];
-  displayCats.forEach((cat, idx) => {
+  const hasSelected = selectedTags.length > 0;
+  if (clearBtn) clearBtn.classList.toggle("hidden", !hasSelected);
+  if (matchWrap) matchWrap.classList.toggle("hidden", selectedTags.length < 2);
+  syncTagMatchButtons();
+
+  // "All Notes" clear-filter row
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  const allActive = !isNotNotesTab && !hasSelected;
+  allBtn.setAttribute("aria-pressed", String(allActive));
+  allBtn.className =
+    "w-full flex items-center justify-between gap-2 rounded-xl border border-transparent px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap " +
+    (allActive
+      ? "bg-white/[0.08] text-white font-semibold"
+      : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200");
+
+  const allLeft = document.createElement("span");
+  allLeft.className = "flex items-center gap-2.5 min-w-0";
+  const allDot = document.createElement("span");
+  allDot.setAttribute("aria-hidden", "true");
+  allDot.className = "h-2 w-2 rounded-full shrink-0";
+  allDot.style.backgroundColor = "#94A3B8";
+  const allLbl = document.createElement("span");
+  allLbl.className = "truncate";
+  allLbl.textContent = "All Notes";
+  allLeft.appendChild(allDot);
+  allLeft.appendChild(allLbl);
+
+  const allCount = document.createElement("span");
+  allCount.className = "font-mono tabular-nums text-[11px] text-slate-500 shrink-0";
+  allCount.textContent = String(totalActiveCount || 0);
+
+  allBtn.appendChild(allLeft);
+  allBtn.appendChild(allCount);
+  allBtn.addEventListener("click", () => {
+    selectedTags = [];
+    if (activeTab !== "notes") {
+      setWorkspaceTab("notes");
+    } else {
+      renderWorkspace();
+    }
+  });
+  list.appendChild(allBtn);
+
+  const entries = tagEntries.length > 0 ? tagEntries : [{ tag: "General", key: "general", count: 0 }];
+  entries.forEach((entry, idx) => {
+    const tag = entry.tag;
+    const isActive = !isNotNotesTab && isTagSelected(tag);
     const btn = document.createElement("button");
     btn.type = "button";
-    const isActive = !isTrash && selectedCategory === cat;
+    btn.dataset.tag = tag;
+    btn.setAttribute("aria-pressed", String(isActive));
     btn.className =
-      "w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap " +
+      "sidebar-tag-btn w-full flex items-center justify-between gap-2 rounded-xl border border-transparent px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap " +
       (isActive
-        ? "bg-white/[0.08] text-white font-semibold"
+        ? "font-semibold"
         : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200");
 
-    const dot = document.createElement("span");
-    dot.setAttribute("aria-hidden", "true");
-    dot.className = "h-2 w-2 rounded-full shrink-0";
-    dot.style.backgroundColor = cat === "All" ? "#94A3B8" : getCategoryDotColor(cat, idx);
+    const left = document.createElement("span");
+    left.className = "flex items-center gap-2.5 min-w-0";
+
+    const indicator = document.createElement("span");
+    indicator.setAttribute("aria-hidden", "true");
+    indicator.className = "sidebar-tag-check h-4 w-4 rounded-[5px] flex items-center justify-center shrink-0 transition-colors";
+    if (isActive) {
+      indicator.innerHTML = '<svg class="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+    } else {
+      const dot = document.createElement("span");
+      dot.className = "h-2 w-2 rounded-full";
+      dot.style.backgroundColor = getCategoryDotColor(tag, idx + 1);
+      indicator.appendChild(dot);
+    }
 
     const lbl = document.createElement("span");
     lbl.className = "truncate";
-    lbl.textContent = cat === "All" ? "All Categories" : cat;
+    lbl.textContent = tag;
 
-    btn.appendChild(dot);
-    btn.appendChild(lbl);
+    left.appendChild(indicator);
+    left.appendChild(lbl);
+
+    const countEl = document.createElement("span");
+    countEl.className = "font-mono tabular-nums text-[11px] shrink-0 " + (isActive ? "text-indigo-200" : "text-slate-500");
+    countEl.textContent = String(entry.count || 0);
+
+    btn.appendChild(left);
+    btn.appendChild(countEl);
     btn.addEventListener("click", () => {
-      selectedCategory = cat;
-      if (activeTab !== "notes") {
-        setWorkspaceTab("notes");
-      } else {
-        renderWorkspace();
-      }
+      toggleTagFilter(tag, true);
     });
     list.appendChild(btn);
   });
 }
 
 function renderWorkspace() {
+  const utils = window.SheetKeepUtils;
   const rawActive = notes.filter((n) => n.Status === "Active");
   const activeList =
-    window.SheetKeepUtils && typeof window.SheetKeepUtils.sortActiveNotes === "function"
-      ? window.SheetKeepUtils.sortActiveNotes(rawActive)
+    utils && typeof utils.sortActiveNotes === "function"
+      ? utils.sortActiveNotes(rawActive)
       : rawActive.sort((a, b) => {
           const ap = isNotePinned(a) ? 1 : 0;
           const bp = isNotePinned(b) ? 1 : 0;
@@ -1360,10 +1484,14 @@ function renderWorkspace() {
           return Number(a.Sort_Order) - Number(b.Sort_Order);
         });
   const trashedList = notes.filter((n) => n.Status === "Trashed");
-  const catSet = new Set();
-  activeList.forEach((n) => { if (n.Category && n.Category !== "N/A") catSet.add(n.Category); });
-  const categories = ["All"].concat(Array.from(catSet).sort());
-  if (!categories.includes(selectedCategory)) selectedCategory = "All";
+  const tagEntries =
+    utils && typeof utils.collectTagsWithCounts === "function"
+      ? utils.collectTagsWithCounts(activeList)
+      : [];
+  if (utils && typeof utils.pruneSelectedTags === "function") {
+    selectedTags = utils.pruneSelectedTags(selectedTags, tagEntries);
+  }
+  const hasTagFilter = selectedTags.length > 0;
 
   const deskActiveEl = document.getElementById("desk-active-count");
   const deskSharedEl = document.getElementById("desk-shared-count");
@@ -1389,10 +1517,9 @@ function renderWorkspace() {
   if (profPinnedEl) profPinnedEl.textContent = String(pinnedCount);
   if (profSharedEl) profSharedEl.textContent = String(sharedWithMe.length);
   if (profTrashEl) profTrashEl.textContent = String(trashedList.length);
-  if (profCatEl) profCatEl.textContent = String(catSet.size);
+  if (profCatEl) profCatEl.textContent = String(tagEntries.length);
 
   // Real computed local workspace storage metrics for Profile KPI card
-  const utils = window.SheetKeepUtils;
   const noteBytes = utils ? utils.computeNotesByteSize(notes) : JSON.stringify(notes).length;
   const storageText = utils ? utils.formatStorageBytes(noteBytes) : noteBytes + " B";
   const storagePct = utils ? utils.computeStoragePercent(noteBytes) : 2;
@@ -1416,16 +1543,32 @@ function renderWorkspace() {
   const isTrash = activeTab === "trash";
   const isShared = activeTab === "shared";
   const isNotes = activeTab === "notes";
-  renderSidebarCategories(categories, !isNotes);
+  renderSidebarCategories(tagEntries, activeList.length, !isNotes);
 
   if (activeTab === "profile") return;
 
   const binBanner = document.getElementById("recycle-bin-banner");
   if (binBanner) binBanner.classList.toggle("hidden", !isTrash);
 
+  const query = getSearchQuery();
+  const source = isTrash ? trashedList : activeList;
+  const visible = source.filter((n) => {
+    if (!isTrash && hasTagFilter) {
+      const matchesTags =
+        utils && typeof utils.noteMatchesSelectedTags === "function"
+          ? utils.noteMatchesSelectedTags(n, selectedTags, tagMatchMode)
+          : true;
+      if (!matchesTags) return false;
+    }
+    if (!query) return true;
+    return (String(n.Title) + " " + String(n.Content) + " " + String(n.Category)).toLowerCase().includes(query);
+  });
+
   const contextBar = document.getElementById("workspace-context-bar");
   const resetCatBtn = document.getElementById("reset-category-btn");
-  const showContext = isShared || (isNotes && selectedCategory !== "All");
+  const gridMatchWrap = document.getElementById("grid-tag-match-wrap");
+  const activeChipsWrap = document.getElementById("active-tag-chips");
+  const showContext = isShared || (isNotes && hasTagFilter);
   if (contextBar) contextBar.classList.toggle("hidden", !showContext);
   if (showContext) {
     const headingEl = document.getElementById("workspace-heading");
@@ -1434,11 +1577,41 @@ function renderWorkspace() {
       if (headingEl) headingEl.textContent = "Shared with Me";
       if (subEl) subEl.textContent = "Notes shared with you by other SheetKeep users";
       if (resetCatBtn) resetCatBtn.classList.add("hidden");
+      if (gridMatchWrap) gridMatchWrap.classList.add("hidden");
+      if (activeChipsWrap) { activeChipsWrap.classList.add("hidden"); activeChipsWrap.textContent = ""; }
     } else {
-      if (headingEl) headingEl.textContent = selectedCategory;
-      if (subEl) subEl.textContent = "Showing active notes in " + selectedCategory;
-      if (resetCatBtn) resetCatBtn.classList.toggle("hidden", selectedCategory === "All");
+      const summary =
+        utils && typeof utils.formatSelectedTagsSummary === "function"
+          ? utils.formatSelectedTagsSummary(selectedTags, tagMatchMode, visible.length)
+          : { heading: selectedTags.join(", "), subheading: "Showing " + visible.length + " matching notes" };
+      if (headingEl) headingEl.textContent = summary.heading;
+      if (subEl) subEl.textContent = summary.subheading;
+      if (resetCatBtn) resetCatBtn.classList.remove("hidden");
+      if (gridMatchWrap) gridMatchWrap.classList.toggle("hidden", selectedTags.length < 2);
+      if (activeChipsWrap) {
+        activeChipsWrap.textContent = "";
+        activeChipsWrap.classList.remove("hidden");
+        selectedTags.forEach((tag) => {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.dataset.removeTag = tag;
+          chip.setAttribute("aria-label", "Remove tag filter " + tag);
+          chip.className = "active-tag-chip inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 transition-colors whitespace-nowrap";
+          const labelSpan = document.createElement("span");
+          labelSpan.textContent = tag;
+          const xSvg = document.createElement("span");
+          xSvg.setAttribute("aria-hidden", "true");
+          xSvg.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+          chip.appendChild(labelSpan);
+          chip.appendChild(xSvg);
+          chip.addEventListener("click", () => toggleTagFilter(tag, false));
+          activeChipsWrap.appendChild(chip);
+        });
+      }
     }
+  } else {
+    if (gridMatchWrap) gridMatchWrap.classList.add("hidden");
+    if (activeChipsWrap) { activeChipsWrap.classList.add("hidden"); activeChipsWrap.textContent = ""; }
   }
 
   const composerForm = document.getElementById("composer-form");
@@ -1450,20 +1623,44 @@ function renderWorkspace() {
     }
   }
 
-  // Mobile/Tablet Category Filter Chips
+  // Mobile/Tablet Multi-Select Tag Filter Chips
   const catWrap = document.getElementById("category-filters");
   if (catWrap) {
     catWrap.textContent = "";
-    if (isNotes && categories.length > 1) {
+    if (isNotes && tagEntries.length > 0) {
       catWrap.classList.remove("hidden");
-      categories.forEach((cat) => {
+
+      const allChip = document.createElement("button");
+      allChip.type = "button";
+      allChip.setAttribute("aria-pressed", String(!hasTagFilter));
+      allChip.textContent = "All";
+      allChip.className = "rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
+        (!hasTagFilter ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
+      allChip.addEventListener("click", clearTagFilters);
+      catWrap.appendChild(allChip);
+
+      tagEntries.forEach((entry) => {
+        const active = isTagSelected(entry.tag);
         const btn = document.createElement("button");
         btn.type = "button";
-        const active = selectedCategory === cat;
-        btn.textContent = cat;
-        btn.className = "rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
+        btn.dataset.tag = entry.tag;
+        btn.setAttribute("aria-pressed", String(active));
+        btn.className = "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
           (active ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
-        btn.addEventListener("click", () => { selectedCategory = cat; renderWorkspace(); });
+        if (active) {
+          const check = document.createElement("span");
+          check.setAttribute("aria-hidden", "true");
+          check.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+          btn.appendChild(check);
+        }
+        const txt = document.createElement("span");
+        txt.textContent = entry.tag;
+        const cnt = document.createElement("span");
+        cnt.className = "font-mono tabular-nums text-[10px] " + (active ? "text-white/80" : "text-slate-500");
+        cnt.textContent = String(entry.count);
+        btn.appendChild(txt);
+        btn.appendChild(cnt);
+        btn.addEventListener("click", () => toggleTagFilter(entry.tag, false));
         catWrap.appendChild(btn);
       });
     } else {
@@ -1471,7 +1668,6 @@ function renderWorkspace() {
     }
   }
 
-  const query = getSearchQuery();
   const grid = document.getElementById("notes-grid");
   const emptyBox = document.getElementById("empty-state");
   if (!grid || !emptyBox) return;
@@ -1615,23 +1811,20 @@ function renderWorkspace() {
     return;
   }
 
-  const source = isTrash ? trashedList : activeList;
-  const visible = source.filter((n) => {
-    if (!isTrash && selectedCategory !== "All" && n.Category !== selectedCategory) return false;
-    if (!query) return true;
-    return (String(n.Title) + " " + String(n.Content) + " " + String(n.Category)).toLowerCase().includes(query);
-  });
-
   if (visible.length === 0) {
     emptyBox.classList.remove("hidden");
     document.getElementById("empty-state-title").textContent = query
       ? 'No notes match "' + query + '"'
-      : isTrash ? "Recycle Bin is empty" : "No notes yet";
+      : (!isTrash && hasTagFilter)
+        ? "No notes match selected tags"
+        : isTrash ? "Recycle Bin is empty" : "No notes yet";
     document.getElementById("empty-state-desc").textContent = query
       ? "Try another keyword or clear your search filter."
-      : isTrash
-        ? "Deleted notes appear here for 30 days before automatic permanent removal."
-        : "Use the composer above to capture your first note.";
+      : (!isTrash && hasTagFilter)
+        ? "Try removing a tag filter, switching between Any and All, or clearing all filters."
+        : isTrash
+          ? "Deleted notes appear here for 30 days before automatic permanent removal."
+          : "Use the composer above to capture your first note.";
   } else {
     emptyBox.classList.add("hidden");
     visible.forEach((note) => {
@@ -1708,7 +1901,7 @@ function renderWorkspace() {
         pinBtn.addEventListener("click", () => togglePinNote(note.Note_ID));
         headerControls.appendChild(pinBtn);
 
-        if (!query && selectedCategory === "All" && visible.length > 1) {
+        if (!query && !hasTagFilter && visible.length > 1) {
           const handle = document.createElement("span");
           handle.className = "drag-handle cursor-grab text-slate-500 hover:text-slate-200 select-none px-0.5 sm:px-1 text-xs shrink-0";
           handle.title = "Drag to reorder";
@@ -1730,18 +1923,35 @@ function renderWorkspace() {
 
       if (!isTrash) {
         const foot = document.createElement("div");
-        foot.className = "pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-1.5 sm:gap-2";
+        foot.className = "pt-2.5 border-t border-white/[0.07] flex flex-col gap-2";
 
-        const metaWrap = document.createElement("div");
-        metaWrap.className = "min-w-0 flex flex-col gap-0.5";
+        const tagsWrap = document.createElement("div");
+        tagsWrap.className = "flex flex-wrap items-center gap-1 min-w-0";
+        const cardTags = getNoteTags(note);
+        const tagsToShow = cardTags.length > 0 ? cardTags : [note.Category || "General"];
+        tagsToShow.forEach((tag) => {
+          const tagBtn = document.createElement("button");
+          tagBtn.type = "button";
+          tagBtn.dataset.tag = tag;
+          const active = isTagSelected(tag);
+          tagBtn.setAttribute("aria-pressed", String(active));
+          tagBtn.setAttribute("aria-label", (active ? "Remove tag filter " : "Filter by tag ") + tag);
+          tagBtn.title = active ? "Remove tag filter" : "Filter by " + tag;
+          tagBtn.className = "note-tag-pill rounded-md px-1.5 py-0.5 text-[10px] font-medium truncate max-w-[110px] transition-colors";
+          tagBtn.style.color = active ? "" : col.badgeText;
+          tagBtn.textContent = tag;
+          tagBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleTagFilter(tag, false);
+          });
+          tagsWrap.appendChild(tagBtn);
+        });
 
-        const catEl = document.createElement("span");
-        catEl.className = "text-[11px] font-medium truncate";
-        catEl.style.color = col.badgeText;
-        catEl.textContent = note.Category || "General";
+        const metaRow = document.createElement("div");
+        metaRow.className = "flex items-center justify-between gap-1.5 sm:gap-2 min-w-0";
 
         const rawTime = String(note.Updated_At || "");
-        const shortDate = rawTime.split(" ")[0] || rawTime;
+        const shortDate = rawTime.split(/[ T]/)[0] || rawTime;
         const timeEl = document.createElement("span");
         timeEl.className = "font-mono tabular-nums text-[10px] text-slate-500 truncate";
         const deskTime = document.createElement("span");
@@ -1752,9 +1962,6 @@ function renderWorkspace() {
         mobTime.textContent = shortDate;
         timeEl.appendChild(deskTime);
         timeEl.appendChild(mobTime);
-
-        metaWrap.appendChild(catEl);
-        metaWrap.appendChild(timeEl);
 
         const actions = document.createElement("div");
         actions.className = "flex items-center gap-0 sm:gap-0.5 shrink-0";
@@ -1789,8 +1996,10 @@ function renderWorkspace() {
         actions.appendChild(shareBtn);
         actions.appendChild(editBtn);
         actions.appendChild(trashBtn);
-        foot.appendChild(metaWrap);
-        foot.appendChild(actions);
+        metaRow.appendChild(timeEl);
+        metaRow.appendChild(actions);
+        foot.appendChild(tagsWrap);
+        foot.appendChild(metaRow);
         inner.appendChild(top);
         inner.appendChild(foot);
       } else {
@@ -1846,7 +2055,7 @@ function renderWorkspace() {
     });
   }
 
-  setupSortable(isNotes && !query && selectedCategory === "All" && visible.length > 1);
+  setupSortable(isNotes && !query && !hasTagFilter && visible.length > 1);
 }
 
 function setupSortable(enabled) {
@@ -2857,9 +3066,16 @@ if (mobNavShared) mobNavShared.addEventListener("click", () => setWorkspaceTab("
 document.getElementById("mob-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("mob-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 
-document.getElementById("reset-category-btn").addEventListener("click", () => {
-  selectedCategory = "All";
-  renderWorkspace();
+document.getElementById("reset-category-btn").addEventListener("click", clearTagFilters);
+const sidebarClearTagsBtn = document.getElementById("sidebar-clear-tags-btn");
+if (sidebarClearTagsBtn) sidebarClearTagsBtn.addEventListener("click", clearTagFilters);
+["sidebar-match-any", "grid-match-any"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("click", () => setTagMatchMode("any"));
+});
+["sidebar-match-all", "grid-match-all"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("click", () => setTagMatchMode("all"));
 });
 
 document.getElementById("manual-sync-btn").addEventListener("click", () => syncFromSheets(false, true));

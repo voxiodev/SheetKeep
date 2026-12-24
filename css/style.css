@@ -494,3 +494,90 @@ html.light-mode #edit-mode-btn[aria-pressed="true"] {
 html.light-mode #edit-view-category {
   color: #4338ca !important;
 }
+
+/* Multi-Select Tag Filtering */
+.tag-match-btn[aria-pressed="true"] {
+  background-color: #24304d;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+html.light-mode .tag-match-btn[aria-pressed="true"] {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12) !important;
+}
+
+.sidebar-tag-btn[aria-pressed="true"] {
+  background-color: rgba(99, 102, 241, 0.16);
+  border-color: rgba(129, 140, 248, 0.38);
+  color: #eef2ff;
+}
+
+.sidebar-tag-check {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background-color: transparent;
+}
+
+.sidebar-tag-btn[aria-pressed="true"] .sidebar-tag-check {
+  background: linear-gradient(135deg, #5e5ce6 0%, #7c5cff 100%);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+html.light-mode .sidebar-tag-btn[aria-pressed="true"] {
+  background-color: #eef2ff !important;
+  border-color: #818cf8 !important;
+  color: #312e81 !important;
+}
+
+html.light-mode .sidebar-tag-check {
+  border-color: #cbd5e1 !important;
+}
+
+html.light-mode .sidebar-tag-btn[aria-pressed="true"] .sidebar-tag-check {
+  color: #ffffff !important;
+  border-color: transparent !important;
+}
+
+.note-tag-pill {
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.note-tag-pill:hover {
+  background-color: rgba(99, 102, 241, 0.18);
+  border-color: rgba(129, 140, 248, 0.4);
+}
+
+.note-tag-pill[aria-pressed="true"] {
+  background-color: rgba(99, 102, 241, 0.24);
+  border-color: rgba(129, 140, 248, 0.55);
+  color: #e0e7ff !important;
+}
+
+html.light-mode .note-tag-pill {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.light-mode .note-tag-pill:hover {
+  background-color: #eef2ff !important;
+  border-color: #818cf8 !important;
+}
+
+html.light-mode .note-tag-pill[aria-pressed="true"] {
+  background-color: #e0e7ff !important;
+  border-color: #6366f1 !important;
+  color: #312e81 !important;
+}
+
+html.light-mode #active-tag-chips .active-tag-chip {
+  background-color: #eef2ff !important;
+  border-color: #818cf8 !important;
+  color: #312e81 !important;
+}
+
+html.light-mode #sidebar-clear-tags-btn {
+  color: #4f46e5 !important;
+}

@@ -305,6 +305,134 @@
     return dy * multiplier;
   }
 
+  function normalizeTagKey(tag) {
+    return String(tag === undefined || tag === null ? "" : tag).trim().toLowerCase();
+  }
+
+  function parseNoteTags(note) {
+    const item = note && typeof note === "object" ? note : {};
+    const seen = new Set();
+    const tags = [];
+
+    function addTag(raw) {
+      const clean = String(raw === undefined || raw === null ? "" : raw).trim().replace(/^#+/, "");
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (key === "n/a" || key === "all") return;
+      if (seen.has(key)) return;
+      seen.add(key);
+      tags.push(clean);
+    }
+
+    const rawCategory = String(item.Category || "");
+    if (rawCategory) {
+      rawCategory.split(",").forEach(addTag);
+    }
+
+    const rawContent = String(item.Content || "");
+    if (rawContent) {
+      const hashRe = /(?:^|[\s,(])#([A-Za-z][A-Za-z0-9_-]{0,30})/g;
+      let match;
+      while ((match = hashRe.exec(rawContent)) !== null) {
+        addTag(match[1]);
+      }
+    }
+
+    return tags;
+  }
+
+  function collectTagsWithCounts(notes) {
+    const list = Array.isArray(notes) ? notes : [];
+    const map = new Map();
+
+    list.forEach(function (note) {
+      const noteTags = parseNoteTags(note);
+      noteTags.forEach(function (tag) {
+        const key = normalizeTagKey(tag);
+        if (!key) return;
+        const existing = map.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          map.set(key, { tag: tag, key: key, count: 1 });
+        }
+      });
+    });
+
+    return Array.from(map.values()).sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.tag.localeCompare(b.tag, undefined, { sensitivity: "base" });
+    });
+  }
+
+  function toggleTagSelection(selectedTags, tag) {
+    const current = Array.isArray(selectedTags) ? selectedTags.slice() : [];
+    const clean = String(tag === undefined || tag === null ? "" : tag).trim().replace(/^#+/, "");
+    const key = normalizeTagKey(clean);
+    if (!key || key === "all") return [];
+
+    const existingIdx = current.findIndex(function (t) {
+      return normalizeTagKey(t) === key;
+    });
+    if (existingIdx !== -1) {
+      current.splice(existingIdx, 1);
+      return current;
+    }
+    current.push(clean);
+    return current;
+  }
+
+  function pruneSelectedTags(selectedTags, tagEntries) {
+    const current = Array.isArray(selectedTags) ? selectedTags : [];
+    if (current.length === 0) return [];
+    const availableKeys = new Set(
+      (Array.isArray(tagEntries) ? tagEntries : []).map(function (entry) {
+        return typeof entry === "string" ? normalizeTagKey(entry) : normalizeTagKey(entry && entry.tag);
+      })
+    );
+    return current.filter(function (t) {
+      return availableKeys.has(normalizeTagKey(t));
+    });
+  }
+
+  function noteMatchesSelectedTags(note, selectedTags, matchMode) {
+    const selected = Array.isArray(selectedTags) ? selectedTags : [];
+    if (selected.length === 0) return true;
+    const noteKeys = new Set(parseNoteTags(note).map(normalizeTagKey));
+    const selectedKeys = selected.map(normalizeTagKey).filter(Boolean);
+    if (selectedKeys.length === 0) return true;
+
+    if (matchMode === "all") {
+      return selectedKeys.every(function (k) {
+        return noteKeys.has(k);
+      });
+    }
+    return selectedKeys.some(function (k) {
+      return noteKeys.has(k);
+    });
+  }
+
+  function formatSelectedTagsSummary(selectedTags, matchMode, visibleCount) {
+    const selected = Array.isArray(selectedTags) ? selectedTags : [];
+    const count = Math.max(0, Number(visibleCount) || 0);
+    const noun = count === 1 ? "note" : "notes";
+    if (selected.length === 0) {
+      return { heading: "Notes", subheading: "" };
+    }
+    if (selected.length === 1) {
+      return {
+        heading: selected[0],
+        subheading: "Showing " + count + " " + noun + " tagged " + selected[0]
+      };
+    }
+    const joiner = matchMode === "all" ? " and " : " or ";
+    const labelList = selected.slice(0, -1).join(", ") + joiner + selected[selected.length - 1];
+    return {
+      heading: selected.length + " Tags Selected",
+      subheading: "Showing " + count + " " + noun + " matching " + labelList
+    };
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -321,6 +449,13 @@
     buildPublicShareLink: buildPublicShareLink,
     generateClientShareToken: generateClientShareToken,
     computeHorizontalWheelDelta: computeHorizontalWheelDelta,
+    normalizeTagKey: normalizeTagKey,
+    parseNoteTags: parseNoteTags,
+    collectTagsWithCounts: collectTagsWithCounts,
+    toggleTagSelection: toggleTagSelection,
+    pruneSelectedTags: pruneSelectedTags,
+    noteMatchesSelectedTags: noteMatchesSelectedTags,
+    formatSelectedTagsSummary: formatSelectedTagsSummary,
     buildGasGetOptions: buildGasGetOptions,
     buildGasPostOptions: buildGasPostOptions,
     buildGasFormPostOptions: buildGasFormPostOptions,
