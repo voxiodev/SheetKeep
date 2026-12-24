@@ -178,13 +178,51 @@ html.light-mode #auth-screen .hover\:text-indigo-300:hover {
   color: #4338ca !important;
 }
 
-/* Header, Sidebar, Mobile Bottom Navigation */
-html.light-mode header,
-html.light-mode aside,
-html.light-mode #mobile-bottom-nav {
-  background-color: rgba(255, 255, 255, 0.96) !important;
+/* Header (transparent wrapper, floating frosted capsule), Sidebar, Mobile Bottom Navigation */
+header > div {
+  background-color: rgba(16, 21, 33, 0.86);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+#mobile-bottom-nav {
+  background-color: rgba(16, 21, 33, 0.86);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+html.light-mode header {
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+
+html.light-mode header > div {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+  color: #0f172a !important;
+}
+
+html.light-mode aside {
+  background-color: rgba(255, 255, 255, 0.94) !important;
   border-color: #e2e8f0 !important;
   color: #0f172a !important;
+}
+
+html.light-mode #mobile-bottom-nav {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 14px 34px -10px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.94) !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #mobile-bottom-nav .mob-nav-active {
+  background-color: #eef2ff !important;
+  color: #4338ca !important;
+}
+
+html.light-mode #mob-nav-home-badge {
+  border-color: #f8fafc !important;
+  box-shadow: 0 10px 22px -4px rgba(94, 92, 230, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
 }
 
 /* Primary Cards, Panels, Modals, Notifications */
@@ -471,12 +509,19 @@ html.light-mode #share-public-knob {
 
 /* Mobile PWA safe-area insets (iPhone notch / Android gesture bar) */
 header {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 640px) {
+  header {
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  }
 }
 
 #mobile-bottom-nav {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  height: calc(62px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  height: 60px;
+  padding-bottom: 0;
 }
 
 /* Prevent iOS Safari forced viewport zoom on editable mobile inputs while keeping readonly share links compact */
@@ -630,6 +675,79 @@ html.light-mode #change-pass-strength-track {
 }
 
 html.light-mode #toggle-change-pass-new-btn:hover,
-html.light-mode #toggle-change-pass-confirm-btn:hover {
+html.light-mode #toggle-change-pass-confirm-btn:hover,
+html.light-mode #toggle-change-pin-password-btn:hover {
   color: #0f172a !important;
+}
+
+/* Install App button: subtle pulse glow & smooth scale on hover */
+@keyframes pwa-install-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.32), 0 4px 14px -4px rgba(99, 102, 241, 0.28);
+    border-color: rgba(129, 140, 248, 0.32);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(99, 102, 241, 0), 0 6px 20px -2px rgba(99, 102, 241, 0.48);
+    border-color: rgba(129, 140, 248, 0.62);
+  }
+}
+
+@keyframes pwa-install-pulse-light {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.24), 0 3px 10px -3px rgba(79, 70, 229, 0.2);
+    border-color: rgba(99, 102, 241, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(79, 70, 229, 0), 0 6px 16px -2px rgba(79, 70, 229, 0.36);
+    border-color: rgba(79, 70, 229, 0.58);
+  }
+}
+
+#pwa-install-btn {
+  animation: pwa-install-pulse 2.6s ease-in-out infinite;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease;
+  will-change: transform, box-shadow;
+}
+
+#pwa-install-btn:hover {
+  animation-play-state: paused;
+  transform: scale(1.05);
+  box-shadow: 0 8px 22px -4px rgba(99, 102, 241, 0.52);
+  border-color: rgba(129, 140, 248, 0.72);
+}
+
+#pwa-install-btn:active {
+  transform: scale(0.97);
+}
+
+html.light-mode #pwa-install-btn {
+  animation-name: pwa-install-pulse-light;
+}
+
+html.light-mode #pwa-install-btn:hover {
+  box-shadow: 0 8px 20px -4px rgba(79, 70, 229, 0.36) !important;
+  border-color: #6366f1 !important;
+}
+
+/* Native-app feel when launched as an installed standalone PWA */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  header,
+  #mobile-bottom-nav,
+  aside,
+  button {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
 }

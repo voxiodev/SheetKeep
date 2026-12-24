@@ -88,6 +88,8 @@
       start_url: "./",
       scope: "./",
       display: "standalone",
+      display_override: ["standalone", "minimal-ui"],
+      prefer_related_applications: false,
       orientation: "portrait-primary",
       theme_color: "#0B0F17",
       background_color: "#0B0F17",
@@ -108,13 +110,13 @@
           src: icons.maskable192 || icons.icon192,
           sizes: "192x192",
           type: "image/png",
-          purpose: "any maskable"
+          purpose: "maskable"
         },
         {
           src: icons.maskable512,
           sizes: "512x512",
           type: "image/png",
-          purpose: "any maskable"
+          purpose: "maskable"
         }
       ]
     };

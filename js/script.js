@@ -978,12 +978,25 @@ function setWorkspaceTab(tab) {
 
   const mobNotes = document.getElementById("mob-nav-notes");
   const mobShared = document.getElementById("mob-nav-shared");
+  const mobHome = document.getElementById("mob-nav-home");
+  const mobHomeBadge = document.getElementById("mob-nav-home-badge");
   const mobTrash = document.getElementById("mob-nav-trash");
   const mobProfile = document.getElementById("mob-nav-profile");
-  if (mobNotes) mobNotes.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isNotes ? "text-indigo-400" : "text-slate-400");
-  if (mobShared) mobShared.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isShared ? "text-indigo-400" : "text-slate-400");
-  if (mobTrash) mobTrash.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isTrash ? "text-indigo-400" : "text-slate-400");
-  if (mobProfile) mobProfile.className = "flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold " + (isProfile ? "text-indigo-400" : "text-slate-400");
+  const mobBtnBase = "flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl gap-0.5 text-[10px] font-semibold transition-all duration-150 active:scale-95 whitespace-nowrap ";
+  const mobBtnActive = "mob-nav-active bg-indigo-500/15 text-indigo-300";
+  const mobBtnIdle = "text-slate-400 hover:text-slate-200";
+  if (mobNotes) mobNotes.className = mobBtnBase + (isNotes ? mobBtnActive : mobBtnIdle);
+  if (mobShared) mobShared.className = mobBtnBase + (isShared ? mobBtnActive : mobBtnIdle);
+  if (mobHome) mobHome.className = "group flex flex-col items-center justify-center h-full gap-0.5 text-[10px] font-semibold whitespace-nowrap " + (isNotes ? "text-indigo-300" : "text-slate-400");
+  if (mobHomeBadge) {
+    mobHomeBadge.className =
+      "-mt-6 h-[46px] w-[46px] rounded-[16px] bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] border-[3px] border-[#0B0F17] flex items-center justify-center transition-all duration-200 group-hover:scale-105 group-active:scale-95 " +
+      (isNotes
+        ? "shadow-[0_10px_24px_-4px_rgba(94,92,230,0.68),inset_0_1px_0_rgba(255,255,255,0.28)] scale-[1.03]"
+        : "shadow-[0_8px_18px_-6px_rgba(94,92,230,0.48),inset_0_1px_0_rgba(255,255,255,0.22)] opacity-90");
+  }
+  if (mobTrash) mobTrash.className = mobBtnBase + (isTrash ? mobBtnActive : mobBtnIdle);
+  if (mobProfile) mobProfile.className = mobBtnBase + (isProfile ? mobBtnActive : mobBtnIdle);
 
   renderWorkspace();
   if (isShared && navigator.onLine !== false) {
@@ -3077,6 +3090,18 @@ document.getElementById("sidebar-profile-card").addEventListener("click", () => 
 document.getElementById("mob-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
 const mobNavShared = document.getElementById("mob-nav-shared");
 if (mobNavShared) mobNavShared.addEventListener("click", () => setWorkspaceTab("shared"));
+const mobNavHome = document.getElementById("mob-nav-home");
+if (mobNavHome) {
+  mobNavHome.addEventListener("click", () => {
+    syncSearchInputs("");
+    selectedTags = [];
+    const mobSearchBar = document.getElementById("mobile-search-bar");
+    if (mobSearchBar) mobSearchBar.classList.add("hidden");
+    setComposerExpanded(false);
+    setWorkspaceTab("notes");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
 document.getElementById("mob-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("mob-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 
@@ -3519,12 +3544,26 @@ function openChangePinModal() {
   document.getElementById("change-pin-password").value = "";
   document.getElementById("change-pin-new").value = "";
   document.getElementById("change-pin-confirm").value = "";
+  setPasswordFieldVisibility("change-pin-password", "toggle-change-pin-password-btn", "change-pin-password-eye-icon", false, "current password");
   document.getElementById("change-pin-modal").classList.remove("hidden");
   document.getElementById("change-pin-password").focus();
 }
 function closeChangePinModal() {
   const modal = document.getElementById("change-pin-modal");
   if (modal) modal.classList.add("hidden");
+}
+const toggleChangePinPassBtn = document.getElementById("toggle-change-pin-password-btn");
+if (toggleChangePinPassBtn) {
+  toggleChangePinPassBtn.addEventListener("click", () => {
+    const inp = document.getElementById("change-pin-password");
+    setPasswordFieldVisibility(
+      "change-pin-password",
+      "toggle-change-pin-password-btn",
+      "change-pin-password-eye-icon",
+      inp ? inp.type === "password" : false,
+      "current password"
+    );
+  });
 }
 const profileChangePinBtn = document.getElementById("profile-change-pin-btn");
 if (profileChangePinBtn) profileChangePinBtn.addEventListener("click", openChangePinModal);

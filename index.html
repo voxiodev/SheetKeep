@@ -12,6 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SheetKeep" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="msapplication-TileColor" content="#0B0F17" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png" />
@@ -60,42 +62,42 @@
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=32" />
+  <link rel="stylesheet" href="./css/style.css?v=36" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
-  <!-- Top Navigation Bar -->
-  <header class="sticky top-0 z-30 h-14 sm:h-16 bg-[#101521]/95 backdrop-blur-md border-b border-white/[0.08]">
-    <div class="mx-auto max-w-[1440px] h-full px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
+  <!-- Top Floating Navigation Bar -->
+  <header class="fixed top-0 left-0 right-0 z-30 pointer-events-none px-2.5 sm:px-5 pt-2 sm:pt-3">
+    <div class="pointer-events-auto mx-auto w-full max-w-[1180px] h-[46px] sm:h-[52px] px-2.5 sm:px-3.5 rounded-2xl border border-white/[0.12] bg-[#101521]/85 backdrop-blur-xl shadow-[0_12px_32px_-10px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.08)] flex items-center justify-between gap-2 sm:gap-3.5 transition-all duration-200">
       <!-- Zone 1: Brand Wordmark -->
-      <div class="flex items-center gap-2 sm:gap-2.5 shrink-0 lg:w-[236px]">
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <!-- Logged-Out Brand Badge -->
-        <div id="brand-badge-loggedout" class="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0" aria-hidden="true">
-          <svg class="h-4 w-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <div id="brand-badge-loggedout" class="h-7 w-7 sm:h-8 sm:w-8 rounded-[10px] bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0" aria-hidden="true">
+          <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/>
             <path d="M15 3v4a2 2 0 0 0 2 2h4"/>
           </svg>
         </div>
         <!-- Signed-In Brand Badge -->
-        <div id="brand-badge-signedin" class="hidden h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 via-teal-400 to-cyan-500 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0" aria-hidden="true">
-          <svg class="h-4 w-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <div id="brand-badge-signedin" class="hidden h-7 w-7 sm:h-8 sm:w-8 rounded-[10px] bg-gradient-to-br from-emerald-400 via-teal-400 to-cyan-500 flex items-center justify-center shadow-md shadow-emerald-500/25 shrink-0" aria-hidden="true">
+          <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/>
             <path d="M15 3v4a2 2 0 0 0 2 2h4"/>
           </svg>
         </div>
-        <span class="font-display text-[15px] sm:text-[17px] font-bold tracking-tight whitespace-nowrap shrink-0 text-white">
+        <span class="font-display text-[14px] sm:text-[15.5px] font-bold tracking-tight whitespace-nowrap shrink-0 text-white">
           SheetKeep
         </span>
       </div>
 
       <!-- Zone 2A: Signed-In Search Bar (Desktop Only) -->
-      <div id="header-search-wrap" class="hidden flex-1 max-w-md items-center">
+      <div id="header-search-wrap" class="hidden flex-1 max-w-[380px] items-center">
         <div class="relative w-full">
-          <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
           </svg>
-          <input id="search-input" type="search" placeholder="Search notes, titles, or categories..." class="w-full rounded-xl border border-white/[0.09] bg-[#161D2E] pl-10 pr-16 py-2 text-sm text-slate-100 placeholder:text-slate-400 focus:border-[#6366F1] focus:bg-[#192236] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[40px] transition-colors" />
-          <kbd id="search-shortcut-hint" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400">⌘K</kbd>
-          <button type="button" id="clear-search-btn" aria-label="Clear search" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white transition-colors">
+          <input id="search-input" type="search" placeholder="Search notes, titles, or categories..." class="w-full rounded-xl border border-white/[0.09] bg-[#161D2E]/90 pl-9 pr-14 py-1.5 text-[13px] text-slate-100 placeholder:text-slate-400 focus:border-[#6366F1] focus:bg-[#192236] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[34px] transition-colors" />
+          <kbd id="search-shortcut-hint" class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400">⌘K</kbd>
+          <button type="button" id="clear-search-btn" aria-label="Clear search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white transition-colors">
             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
             </svg>
@@ -104,24 +106,24 @@
       </div>
 
       <!-- Zone 3B: Signed-In Actions (Refresh + Install App + New Note + Sign Out) -->
-      <div id="header-signedin-actions" class="hidden flex items-center gap-1 sm:gap-2.5 shrink-0">
+      <div id="header-signedin-actions" class="hidden flex items-center gap-1 sm:gap-1.5 shrink-0">
 
         <!-- Mobile Search Toggle -->
-        <button type="button" id="mobile-search-toggle-btn" aria-label="Search notes" class="lg:hidden inline-flex items-center justify-center rounded-xl border border-white/[0.09] bg-[#161D2E] text-slate-300 hover:bg-white/10 hover:text-white transition-colors min-h-[36px] min-w-[34px] sm:min-w-[36px]">
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button type="button" id="mobile-search-toggle-btn" aria-label="Search notes" class="lg:hidden inline-flex items-center justify-center rounded-xl border border-white/[0.09] bg-[#161D2E]/90 text-slate-300 hover:bg-white/10 hover:text-white transition-colors min-h-[32px] min-w-[32px]">
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
           </svg>
         </button>
 
         <!-- Manual Refresh Button -->
-        <button type="button" id="manual-sync-btn" aria-label="Refresh notes" title="Refresh notes" class="inline-flex items-center justify-center rounded-xl border border-white/[0.09] bg-[#161D2E] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 transition-colors min-h-[36px] min-w-[34px] sm:min-h-[40px] sm:min-w-[40px] shrink-0">
-          <svg id="manual-sync-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button type="button" id="manual-sync-btn" aria-label="Refresh notes" title="Refresh notes" class="inline-flex items-center justify-center rounded-xl border border-white/[0.09] bg-[#161D2E]/90 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50 transition-colors min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-[34px] shrink-0">
+          <svg id="manual-sync-icon" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
           </svg>
         </button>
 
         <!-- PWA Install App Button (Hidden on logout page and auto-hidden inside standalone app) -->
-        <button id="pwa-install-btn" type="button" aria-label="Install SheetKeep App" title="Install SheetKeep App" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#182034] px-2 sm:px-3.5 py-2 text-xs font-semibold text-slate-100 hover:bg-[#212B45] hover:border-white/20 transition-colors whitespace-nowrap shrink-0 min-h-[36px] min-w-[34px] sm:min-h-[40px]">
+        <button id="pwa-install-btn" type="button" aria-label="Install SheetKeep App" title="Install SheetKeep App" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#182034]/90 px-2 sm:px-3 py-1.5 text-[11.5px] font-semibold text-slate-100 hover:bg-[#212B45] hover:border-white/20 transition-colors whitespace-nowrap shrink-0 min-h-[32px] min-w-[32px] sm:min-h-[34px]">
           <svg class="h-3.5 w-3.5 shrink-0 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
@@ -132,7 +134,7 @@
         </button>
 
         <!-- Primary + New Note Button (All viewports on Notes & Profile Views) -->
-        <button id="header-new-note-btn" type="button" aria-label="New Note" class="inline-flex items-center gap-1 sm:gap-1.5 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-2.5 sm:px-4 py-2 text-xs font-semibold text-white hover:brightness-110 shadow-lg shadow-[#5E5CE6]/25 transition-all whitespace-nowrap shrink-0 min-h-[36px] sm:min-h-[40px]">
+        <button id="header-new-note-btn" type="button" aria-label="New Note" class="inline-flex items-center gap-1 sm:gap-1.5 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-2.5 sm:px-3.5 py-1.5 text-[11.5px] font-semibold text-white hover:brightness-110 shadow-md shadow-[#5E5CE6]/30 transition-all whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-[34px]">
           <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 12h14"/><path d="M12 5v14"/>
           </svg>
@@ -141,7 +143,7 @@
         </button>
 
         <!-- Contextual Empty Bin Button (Shown in Header only on Recycle Bin tab) -->
-        <button id="header-empty-bin-btn" type="button" class="hidden items-center gap-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-3 sm:px-4 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed shadow-lg shadow-red-600/25 transition-all whitespace-nowrap shrink-0 min-h-[36px] sm:min-h-[40px]">
+        <button id="header-empty-bin-btn" type="button" class="hidden items-center gap-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] font-semibold text-white hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed shadow-md shadow-red-600/25 transition-all whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-[34px]">
           <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
           </svg>
@@ -150,8 +152,8 @@
         </button>
 
         <!-- Desktop Sign Out Icon Button -->
-        <button id="header-logout-btn" type="button" aria-label="Sign out" title="Sign Out" class="hidden lg:inline-flex items-center justify-center rounded-xl border border-white/[0.12] bg-[#161D2E] text-white hover:bg-white/10 hover:border-white/25 transition-colors shrink-0 min-h-[40px] min-w-[40px]">
-          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button id="header-logout-btn" type="button" aria-label="Sign out" title="Sign Out" class="hidden lg:inline-flex items-center justify-center rounded-xl border border-white/[0.12] bg-[#161D2E]/90 text-white hover:bg-white/10 hover:border-white/25 transition-colors shrink-0 min-h-[34px] min-w-[34px]">
+          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
             <polyline points="16 17 21 12 16 7"/>
             <line x1="21" y1="12" x2="9" y2="12"/>
@@ -162,7 +164,7 @@
   </header>
 
   <!-- Offline Detection Banner (Auto-shown when offline, auto-hidden when reconnected) -->
-  <div id="offline-banner" role="alert" aria-live="assertive" aria-hidden="true" class="hidden sticky top-14 sm:top-16 z-40 w-full border-b border-amber-500/40 bg-[#2A1B08]/95 backdrop-blur-md text-amber-200 shadow-lg shadow-black/30">
+  <div id="offline-banner" role="alert" aria-live="assertive" aria-hidden="true" class="hidden fixed top-[60px] sm:top-[70px] left-0 right-0 z-40 w-full border-b border-amber-500/40 bg-[#2A1B08]/95 backdrop-blur-md text-amber-200 shadow-lg shadow-black/30">
     <div class="mx-auto max-w-[1440px] px-4 sm:px-5 py-2.5 flex items-center justify-center gap-2.5 text-xs sm:text-sm font-medium">
       <svg class="h-4 w-4 shrink-0 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="2" x2="22" y1="2" y2="22" />
@@ -188,7 +190,7 @@
   </div>
 
   <!-- ==================== SHARED NOTE PUBLIC VIEW (/?share=TOKEN) ==================== -->
-  <main id="shared-note-screen" class="hidden flex-1 flex items-center justify-center px-4 sm:px-6 py-8 sm:py-12">
+  <main id="shared-note-screen" class="hidden flex-1 flex items-center justify-center px-4 sm:px-6 pt-20 sm:pt-24 pb-8 sm:pb-12">
     <div class="w-full max-w-2xl space-y-5">
       <div class="flex items-center justify-between gap-3">
         <button type="button" id="shared-back-btn" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#151B2B] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white transition-colors whitespace-nowrap min-h-[40px]">
@@ -455,9 +457,9 @@
   </main>
 
   <!-- ==================== SIGNED-IN WORKSPACE (DARK BENTO PRO LAYOUT) ==================== -->
-  <div id="app-screen" class="hidden flex-1 lg:flex-none lg:h-[calc(100dvh-4rem)] lg:overflow-hidden mx-auto w-full max-w-[1440px] flex pb-20 lg:pb-0">
+  <div id="app-screen" class="hidden flex-1 lg:flex-none lg:h-[100dvh] lg:overflow-hidden mx-auto w-full max-w-[1440px] flex pt-[60px] sm:pt-[70px] lg:pt-0 pb-28 lg:pb-0">
     <!-- Desktop Sidebar (260px) -->
-    <aside class="hidden lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain w-[260px] shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#101521] px-4 py-5">
+    <aside class="hidden lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain w-[260px] shrink-0 flex-col justify-between border-r border-white/[0.07] bg-[#101521] px-4 pt-[76px] pb-5">
       <div class="space-y-6">
         <!-- User Account Card -->
         <button type="button" id="sidebar-profile-card" class="w-full text-left flex items-center gap-3 rounded-2xl bg-[#161D2E] border border-white/[0.08] p-3 hover:border-white/15 transition-colors">
@@ -519,7 +521,7 @@
     </aside>
 
     <!-- Main Workspace Canvas -->
-    <main class="flex-1 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain px-3.5 sm:px-6 lg:px-7 py-4 sm:py-6 lg:pb-8 space-y-4 sm:space-y-5">
+    <main class="flex-1 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain px-3.5 sm:px-6 lg:px-7 py-4 sm:py-6 lg:pt-[78px] lg:pb-8 space-y-4 sm:space-y-5">
       <!-- Mobile Expandable Search Input -->
       <div id="mobile-search-bar" class="hidden lg:hidden relative">
         <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -865,25 +867,32 @@
     </main>
   </div>
 
-  <!-- Mobile Bottom Tab Bar (Only when signed in) -->
-  <nav id="mobile-bottom-nav" aria-label="Mobile workspace navigation" class="hidden lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[62px] bg-[#101521]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-4 items-center px-1.5">
-    <button type="button" id="mob-nav-notes" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-indigo-400">
-      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg>
+  <!-- Mobile Floating Bottom Dock (Only when signed in) -->
+  <nav id="mobile-bottom-nav" aria-label="Mobile workspace navigation" class="hidden lg:hidden fixed left-3 right-3 mx-auto max-w-[460px] z-40 h-[60px] rounded-[24px] bg-[#101521]/85 backdrop-blur-xl border border-white/[0.13] shadow-[0_16px_40px_-8px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.09)] grid grid-cols-5 items-center px-1.5">
+    <button type="button" id="mob-nav-notes" class="flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl gap-0.5 text-[10px] font-semibold bg-indigo-500/15 text-indigo-300 transition-all duration-150 active:scale-95 whitespace-nowrap">
+      <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg>
       <span>Notes (<span id="mob-active-count">0</span>)</span>
     </button>
 
-    <button type="button" id="mob-nav-shared" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-400">
-      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+    <button type="button" id="mob-nav-shared" class="flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl gap-0.5 text-[10px] font-semibold text-slate-400 hover:text-slate-200 transition-all duration-150 active:scale-95 whitespace-nowrap">
+      <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       <span>Shared (<span id="mob-shared-count">0</span>)</span>
     </button>
 
-    <button type="button" id="mob-nav-trash" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-400">
-      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+    <button type="button" id="mob-nav-home" aria-label="Home" title="Home" class="group flex flex-col items-center justify-center h-full gap-0.5 text-[10px] font-semibold text-indigo-300 whitespace-nowrap">
+      <span id="mob-nav-home-badge" class="-mt-6 h-[46px] w-[46px] rounded-[16px] bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] border-[3px] border-[#0B0F17] flex items-center justify-center shadow-[0_10px_24px_-4px_rgba(94,92,230,0.65),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all duration-200 group-hover:scale-105 group-active:scale-95">
+        <svg class="h-[19px] w-[19px] text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </span>
+      <span class="leading-none mt-0.5">Home</span>
+    </button>
+
+    <button type="button" id="mob-nav-trash" class="flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl gap-0.5 text-[10px] font-semibold text-slate-400 hover:text-slate-200 transition-all duration-150 active:scale-95 whitespace-nowrap">
+      <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
       <span>Bin (<span id="mob-trash-count">0</span>)</span>
     </button>
 
-    <button type="button" id="mob-nav-profile" class="flex flex-col items-center justify-center h-full gap-0.5 text-[11px] font-semibold text-slate-400">
-      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    <button type="button" id="mob-nav-profile" class="flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl gap-0.5 text-[10px] font-semibold text-slate-400 hover:text-slate-200 transition-all duration-150 active:scale-95 whitespace-nowrap">
+      <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
       <span>Profile</span>
     </button>
   </nav>
@@ -1188,7 +1197,15 @@
       <p class="text-xs text-slate-400 leading-relaxed">Verify your current password to set a new 4-digit recovery PIN.</p>
       <div>
         <label for="change-pin-password" class="block text-xs font-semibold text-slate-300 mb-1.5">Current Password</label>
-        <input id="change-pin-password" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+        <div class="relative">
+          <input id="change-pin-password" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 pr-11 text-sm text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+          <button type="button" id="toggle-change-pin-password-btn" aria-label="Show current password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
+            <svg id="change-pin-password-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
       </div>
       <div>
         <label for="change-pin-new" class="block text-xs font-semibold text-slate-300 mb-1.5">New 4-Digit Recovery PIN</label>
@@ -1208,10 +1225,10 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=32"></script>
-  <script src="./js/pwa.js?v=32"></script>
-  <script src="./js/workspace-utils.js?v=32"></script>
-  <script src="./js/script.js?v=32"></script>
+  <script src="./js/auth-session.js?v=36"></script>
+  <script src="./js/pwa.js?v=36"></script>
+  <script src="./js/workspace-utils.js?v=36"></script>
+  <script src="./js/script.js?v=36"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
