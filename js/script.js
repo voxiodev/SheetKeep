@@ -255,6 +255,10 @@ let sessionCheckInFlight = false;
 let sessionCheckSupportsAction = true;
 const SESSION_CHECK_INTERVAL_MS = 15000;
 const SESSION_CHECK_MIN_GAP_MS = 5000;
+const AUTO_SYNC_INTERVAL_MS = 60000;
+let autoSyncTimer = null;
+let backgroundSyncInFlight = false;
+let lastBackgroundSyncAt = 0;
 const PUBLIC_AUTH_ACTIONS = new Set([
   "login",
   "signup",
@@ -460,6 +464,35 @@ function startSessionWatcher() {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     verifyActiveSessionNow(false);
   }, SESSION_CHECK_INTERVAL_MS);
+}
+
+function stopAutoSync() {
+  if (autoSyncTimer) {
+    clearInterval(autoSyncTimer);
+    autoSyncTimer = null;
+  }
+}
+
+async function runBackgroundDataSync() {
+  if (!session || isHandlingRemoteLogout) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (backgroundSyncInFlight || pendingAdds.size > 0 || reorderTimer) return;
+  backgroundSyncInFlight = true;
+  lastBackgroundSyncAt = Date.now();
+  lastSessionCheckAt = lastBackgroundSyncAt;
+  try {
+    await syncFromSheets(true, false);
+  } finally {
+    backgroundSyncInFlight = false;
+  }
+}
+
+function startAutoSync() {
+  stopAutoSync();
+  lastBackgroundSyncAt = Date.now();
+  autoSyncTimer = setInterval(() => {
+    runBackgroundDataSync();
+  }, AUTO_SYNC_INTERVAL_MS);
 }
 
 async function apiGet(params) {
@@ -1192,6 +1225,7 @@ function enterWorkspace(authData, purgedCount, options) {
   }
   isHandlingRemoteLogout = false;
   startSessionWatcher();
+  startAutoSync();
   if (navigator.onLine !== false) {
     Promise.resolve(cookiePromise).finally(() => {
       syncFromSheets(true, false);
@@ -1210,9 +1244,11 @@ async function logoutUser(options) {
 
   if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
   stopSessionWatcher();
+  stopAutoSync();
   const prevSession = session;
   session = null;
   isHandlingRemoteLogout = false;
+  backgroundSyncInFlight = false;
   serverApiToken = "";
   notes = [];
   sharedWithMe = [];
@@ -1415,6 +1451,24 @@ async function flushPendingLocalNotes() {
   }
 }
 
+function computeNotesSignature(list) {
+  if (!Array.isArray(list)) return "";
+  return list
+    .map((n) => [
+      n.Note_ID || "",
+      n.Updated_At || "",
+      n.Title || "",
+      n.Category || "",
+      n.Content || "",
+      n.Color || "",
+      n.Status || "",
+      n.Trashed_At || "",
+      n.Sort_Order !== undefined && n.Sort_Order !== null ? n.Sort_Order : "",
+      isNotePinned(n) ? "1" : "0"
+    ].join("\x1f"))
+    .join("\x1e");
+}
+
 async function syncFromSheets(silent, notifyOnSuccess) {
   if (!session) return;
   const spinA = document.getElementById("manual-sync-icon");
@@ -1426,24 +1480,31 @@ async function syncFromSheets(silent, notifyOnSuccess) {
   try {
     await flushPendingLocalNotes();
     const startEpoch = mutationEpoch;
+    const prevSignature = silent ? computeNotesSignature(notes) : "";
     const res = await apiGet({
       action: "fetch",
       userId: session.userId,
       sessionToken: session.sessionToken
     });
     if (res.success && Array.isArray(res.data)) {
+      lastBackgroundSyncAt = Date.now();
+      lastSessionCheckAt = lastBackgroundSyncAt;
       // Protect optimistic local edits/creates that happened while fetch was in flight
       if (mutationEpoch !== startEpoch || pendingAdds.size > 0) {
         return;
       }
       const mergedServer = mergeWithPinOverrides(res.data);
-      notes =
+      const nextNotes =
         window.SheetKeepUtils && typeof window.SheetKeepUtils.mergeNotesWithUnsynced === "function"
           ? window.SheetKeepUtils.mergeNotesWithUnsynced(mergedServer, notes)
           : mergedServer;
+      const nextSignature = silent ? computeNotesSignature(nextNotes) : "";
+      let themeChanged = false;
+      notes = nextNotes;
       saveCache();
       if (res.theme === "light" || res.theme === "dark") {
         if (res.theme !== currentTheme) {
+          themeChanged = true;
           applyTheme(res.theme);
           const updatedSession = Object.assign({}, session, { theme: res.theme });
           session = updatedSession;
@@ -1451,7 +1512,9 @@ async function syncFromSheets(silent, notifyOnSuccess) {
           persistSessionCookie(updatedSession);
         }
       }
-      renderWorkspace();
+      if (!silent || themeChanged || nextSignature !== prevSignature) {
+        renderWorkspace();
+      }
       if (res.purgedCount && res.purgedCount > 0) {
         notify("info", "Recycle Bin Cleaned", "Removed " + res.purgedCount + " expired note(s).");
       } else if (notifyOnSuccess) {
@@ -4485,7 +4548,11 @@ if (initialLocalSession) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
-    verifyActiveSessionNow(false);
+    if (session && Date.now() - lastBackgroundSyncAt >= AUTO_SYNC_INTERVAL_MS) {
+      runBackgroundDataSync();
+    } else {
+      verifyActiveSessionNow(false);
+    }
   }
 });
 window.addEventListener("focus", () => {
@@ -4493,6 +4560,7 @@ window.addEventListener("focus", () => {
 });
 window.addEventListener("online", () => {
   verifyActiveSessionNow(true);
+  runBackgroundDataSync();
 });
 
 startISTClock();
