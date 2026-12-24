@@ -220,6 +220,12 @@ html.light-mode #mobile-bottom-nav .mob-nav-active {
   color: #4338ca !important;
 }
 
+html.light-mode #mobile-bottom-nav #mob-nav-notes {
+  background-color: #eef2ff !important;
+  color: #4338ca !important;
+  border-color: rgba(99, 102, 241, 0.25) !important;
+}
+
 html.light-mode #mob-nav-home-badge {
   border-color: #f8fafc !important;
   box-shadow: 0 10px 22px -4px rgba(94, 92, 230, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
@@ -750,4 +756,20 @@ html.light-mode #pwa-install-btn:hover {
     user-select: none;
     -webkit-touch-callout: none;
   }
+}
+
+/* Ensure only the custom clear button renders inside the header search input */
+#search-input::-webkit-search-decoration,
+#search-input::-webkit-search-cancel-button,
+#search-input::-webkit-search-results-button,
+#search-input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+#search-input::-ms-clear,
+#search-input::-ms-reveal {
+  display: none;
+  width: 0;
+  height: 0;
 }

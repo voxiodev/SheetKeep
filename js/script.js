@@ -1122,8 +1122,9 @@ function setWorkspaceTab(tab) {
   const headerNewBtn = document.getElementById("header-new-note-btn");
   const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   if (headerNewBtn) {
-    headerNewBtn.classList.toggle("hidden", isTrash);
-    headerNewBtn.classList.toggle("inline-flex", !isTrash);
+    headerNewBtn.classList.add("hidden");
+    headerNewBtn.classList.remove("inline-flex");
+    headerNewBtn.classList.toggle("lg:inline-flex", !isTrash);
   }
   if (headerEmptyBtn) {
     headerEmptyBtn.classList.toggle("sm:inline-flex", isTrash);
@@ -1149,7 +1150,7 @@ function setWorkspaceTab(tab) {
   const mobBtnBase = "flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl gap-0.5 text-[10px] font-semibold transition-all duration-150 active:scale-95 whitespace-nowrap ";
   const mobBtnActive = "mob-nav-active bg-indigo-500/15 text-indigo-300";
   const mobBtnIdle = "text-slate-400 hover:text-slate-200";
-  if (mobNotes) mobNotes.className = mobBtnBase + (isNotes ? mobBtnActive : mobBtnIdle);
+  if (mobNotes) mobNotes.className = mobBtnBase + "bg-indigo-500/15 text-indigo-300 border border-indigo-400/25 hover:bg-indigo-500/25";
   if (mobShared) mobShared.className = mobBtnBase + (isShared ? mobBtnActive : mobBtnIdle);
   if (mobHome) mobHome.className = "group flex flex-col items-center justify-center h-full gap-0.5 text-[10px] font-semibold whitespace-nowrap " + (isNotes ? "text-indigo-300" : "text-slate-400");
   if (mobHomeBadge) {
@@ -1192,7 +1193,6 @@ function enterWorkspace(authData, purgedCount, options) {
     : ensureServerApiToken();
 
   const badgeOut = document.getElementById("brand-badge-loggedout");
-  const badgeIn = document.getElementById("brand-badge-signedin");
   const pillOut = document.getElementById("header-loggedout-pill");
   const searchWrap = document.getElementById("header-search-wrap");
   const signedInActions = document.getElementById("header-signedin-actions");
@@ -1202,7 +1202,6 @@ function enterWorkspace(authData, purgedCount, options) {
   const mobNav = document.getElementById("mobile-bottom-nav");
 
   if (badgeOut) badgeOut.classList.add("hidden");
-  if (badgeIn) badgeIn.classList.remove("hidden");
   if (pillOut) pillOut.classList.add("hidden");
   if (searchWrap) searchWrap.classList.add("lg:flex");
   if (signedInActions) signedInActions.classList.remove("hidden");
@@ -1271,7 +1270,6 @@ async function logoutUser(options) {
   setProfileEditMode(false);
 
   const badgeOut = document.getElementById("brand-badge-loggedout");
-  const badgeIn = document.getElementById("brand-badge-signedin");
   const pillOut = document.getElementById("header-loggedout-pill");
   const searchWrap = document.getElementById("header-search-wrap");
   const signedInActions = document.getElementById("header-signedin-actions");
@@ -1284,14 +1282,14 @@ async function logoutUser(options) {
   const authScreen = document.getElementById("auth-screen");
 
   if (badgeOut) badgeOut.classList.remove("hidden");
-  if (badgeIn) badgeIn.classList.add("hidden");
   if (pillOut) pillOut.classList.remove("hidden");
   if (searchWrap) searchWrap.classList.remove("lg:flex");
   if (signedInActions) signedInActions.classList.add("hidden");
   if (headerEmptyBtn) headerEmptyBtn.classList.remove("sm:inline-flex");
   if (headerNewBtn) {
-    headerNewBtn.classList.remove("hidden");
-    headerNewBtn.classList.add("inline-flex");
+    headerNewBtn.classList.add("hidden");
+    headerNewBtn.classList.remove("inline-flex");
+    headerNewBtn.classList.add("lg:inline-flex");
   }
   setComposerExpanded(false);
   if (mobileSearchBar) mobileSearchBar.classList.add("hidden");
@@ -3284,7 +3282,13 @@ if (deskNavShared) deskNavShared.addEventListener("click", () => setWorkspaceTab
 document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("desk-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("sidebar-profile-card").addEventListener("click", () => setWorkspaceTab("profile"));
-document.getElementById("mob-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
+function openNewNoteComposer() {
+  if (activeTab !== "notes") setWorkspaceTab("notes");
+  setComposerExpanded(true);
+  const formEl = document.getElementById("composer-form");
+  if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+document.getElementById("mob-nav-notes").addEventListener("click", openNewNoteComposer);
 const mobNavShared = document.getElementById("mob-nav-shared");
 if (mobNavShared) mobNavShared.addEventListener("click", () => setWorkspaceTab("shared"));
 const mobNavHome = document.getElementById("mob-nav-home");
@@ -3313,10 +3317,6 @@ if (sidebarClearTagsBtn) sidebarClearTagsBtn.addEventListener("click", clearTagF
   const el = document.getElementById(id);
   if (el) el.addEventListener("click", () => setTagMatchMode("all"));
 });
-
-document.getElementById("manual-sync-btn").addEventListener("click", () => syncFromSheets(false, true));
-const profileSyncBtn = document.getElementById("profile-sync-btn");
-if (profileSyncBtn) profileSyncBtn.addEventListener("click", () => syncFromSheets(false, true));
 
 // Desktop & Mobile Search Wiring + Cmd/Ctrl+K Shortcut
 document.getElementById("search-input").addEventListener("input", (e) => {
@@ -3421,12 +3421,7 @@ if (composerCancelBtn) {
 }
 const headerNewNoteBtn = document.getElementById("header-new-note-btn");
 if (headerNewNoteBtn) {
-  headerNewNoteBtn.addEventListener("click", () => {
-    if (activeTab !== "notes") setWorkspaceTab("notes");
-    setComposerExpanded(true);
-    const formEl = document.getElementById("composer-form");
-    if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  });
+  headerNewNoteBtn.addEventListener("click", openNewNoteComposer);
 }
 
 const composerPinBtn = document.getElementById("composer-pin-btn");
