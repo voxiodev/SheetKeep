@@ -1141,31 +1141,56 @@ function setWorkspaceTab(tab) {
   if (deskTrash) deskTrash.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isTrash ? deskActive : deskIdle);
   if (deskProfile) deskProfile.className = "w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isProfile ? deskActive : deskIdle);
 
+  syncMobileNavState();
+
+  renderWorkspace();
+  if (isShared && navigator.onLine !== false) {
+    fetchSharedWithMe();
+  }
+}
+
+function syncMobileNavState() {
+  const isNotes = activeTab === "notes";
+  const isShared = activeTab === "shared";
+  const isTrash = activeTab === "trash";
+  const isProfile = activeTab === "profile";
+  const isNewOpen = isNotes && typeof isComposerExpanded !== "undefined" && Boolean(isComposerExpanded);
+  const isHomeSelected = isNotes && !isNewOpen;
+
   const mobNotes = document.getElementById("mob-nav-notes");
   const mobShared = document.getElementById("mob-nav-shared");
   const mobHome = document.getElementById("mob-nav-home");
   const mobHomeBadge = document.getElementById("mob-nav-home-badge");
   const mobTrash = document.getElementById("mob-nav-trash");
   const mobProfile = document.getElementById("mob-nav-profile");
-  const mobBtnBase = "flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl gap-0.5 text-[10px] font-semibold transition-all duration-150 active:scale-95 whitespace-nowrap ";
-  const mobBtnActive = "mob-nav-active bg-indigo-500/15 text-indigo-300";
+
+  const mobBtnBase = "flex flex-col items-center justify-center h-[46px] mx-0.5 rounded-2xl border border-transparent gap-0.5 text-[10px] font-semibold active:scale-95 whitespace-nowrap ";
+  const mobBtnActive = "mob-nav-active text-white";
   const mobBtnIdle = "text-slate-400 hover:text-slate-200";
-  if (mobNotes) mobNotes.className = mobBtnBase + "bg-indigo-500/15 text-indigo-300 border border-indigo-400/25 hover:bg-indigo-500/25";
-  if (mobShared) mobShared.className = mobBtnBase + (isShared ? mobBtnActive : mobBtnIdle);
-  if (mobHome) mobHome.className = "group flex flex-col items-center justify-center h-full gap-0.5 text-[10px] font-semibold whitespace-nowrap " + (isNotes ? "text-indigo-300" : "text-slate-400");
+
+  if (mobNotes) {
+    mobNotes.className = mobBtnBase + (isNewOpen ? mobBtnActive : mobBtnIdle);
+    mobNotes.setAttribute("aria-pressed", isNewOpen ? "true" : "false");
+  }
+  if (mobShared) {
+    mobShared.className = mobBtnBase + (isShared ? mobBtnActive : mobBtnIdle);
+    mobShared.setAttribute("aria-current", isShared ? "page" : "false");
+  }
+  if (mobHome) {
+    mobHome.className = "group flex flex-col items-center justify-center h-full gap-0.5 text-[10px] font-semibold whitespace-nowrap " + (isHomeSelected ? "mob-nav-home-active text-indigo-300" : "text-slate-400");
+    mobHome.setAttribute("aria-current", isHomeSelected ? "page" : "false");
+  }
   if (mobHomeBadge) {
     mobHomeBadge.className =
-      "-mt-6 h-[46px] w-[46px] rounded-[16px] bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] border-[3px] border-[#0B0F17] flex items-center justify-center transition-all duration-200 group-hover:scale-105 group-active:scale-95 " +
-      (isNotes
-        ? "shadow-[0_10px_24px_-4px_rgba(94,92,230,0.68),inset_0_1px_0_rgba(255,255,255,0.28)] scale-[1.03]"
-        : "shadow-[0_8px_18px_-6px_rgba(94,92,230,0.48),inset_0_1px_0_rgba(255,255,255,0.22)] opacity-90");
+      "-mt-6 h-[46px] w-[46px] rounded-[16px] bg-gradient-to-br from-[#5E5CE6] to-[#7C5CFF] border-[3px] border-[#0B0F17] flex items-center justify-center transition-all duration-200 group-hover:scale-105 group-active:scale-95";
   }
-  if (mobTrash) mobTrash.className = mobBtnBase + (isTrash ? mobBtnActive : mobBtnIdle);
-  if (mobProfile) mobProfile.className = mobBtnBase + (isProfile ? mobBtnActive : mobBtnIdle);
-
-  renderWorkspace();
-  if (isShared && navigator.onLine !== false) {
-    fetchSharedWithMe();
+  if (mobTrash) {
+    mobTrash.className = mobBtnBase + (isTrash ? mobBtnActive : mobBtnIdle);
+    mobTrash.setAttribute("aria-current", isTrash ? "page" : "false");
+  }
+  if (mobProfile) {
+    mobProfile.className = mobBtnBase + (isProfile ? mobBtnActive : mobBtnIdle);
+    mobProfile.setAttribute("aria-current", isProfile ? "page" : "false");
   }
 }
 
@@ -3405,6 +3430,7 @@ function setComposerExpanded(expanded) {
       expandedBox.classList.remove("lg:block");
     }
   }
+  syncMobileNavState();
 }
 
 const composerExpandText = document.getElementById("composer-expand-text");
