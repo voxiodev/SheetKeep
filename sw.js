@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v22";
+const CACHE_VERSION = "v25";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -8,11 +8,11 @@ const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./css/style.css?v=22",
-  "./js/auth-session.js?v=22",
-  "./js/pwa.js?v=22",
-  "./js/workspace-utils.js?v=22",
-  "./js/script.js?v=22",
+  "./css/style.css?v=25",
+  "./js/auth-session.js?v=25",
+  "./js/pwa.js?v=25",
+  "./js/workspace-utils.js?v=25",
+  "./js/script.js?v=25",
   "./apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

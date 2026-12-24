@@ -1066,6 +1066,7 @@ async function logoutUser(options) {
   closeEditModal();
   closeShareModal();
   closeEmptyBinModal();
+  closeDeleteNoteModal();
   closeChangePassModal();
   setProfileEditMode(false);
 
@@ -1517,7 +1518,22 @@ function renderWorkspace() {
         card.appendChild(topBar);
 
         const inner = document.createElement("div");
-        inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3";
+        inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3" + (canEdit ? " cursor-pointer" : "");
+        if (canEdit) {
+          inner.addEventListener("click", (e) => {
+            if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
+            if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
+            openEditModal({
+              Note_ID: item.noteId,
+              Title: n.Title,
+              Category: n.Category,
+              Content: n.Content,
+              Color: n.Color,
+              sharedOwnerId: item.ownerId,
+              sharedOwnerName: item.ownerName
+            }, { mode: "view" });
+          });
+        }
 
         const top = document.createElement("div");
 
@@ -1583,7 +1599,7 @@ function renderWorkspace() {
             Color: n.Color,
             sharedOwnerId: item.ownerId,
             sharedOwnerName: item.ownerName
-          }));
+          }, { mode: "edit" }));
           actions.appendChild(editBtn);
         }
 
@@ -1644,7 +1660,14 @@ function renderWorkspace() {
       card.appendChild(topBar);
 
       const inner = document.createElement("div");
-      inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3";
+      inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3" + (isTrash ? "" : " cursor-pointer");
+      if (!isTrash) {
+        inner.addEventListener("click", (e) => {
+          if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
+          if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
+          openEditModal(note, { mode: "view" });
+        });
+      }
 
       const top = document.createElement("div");
 
@@ -1753,15 +1776,15 @@ function renderWorkspace() {
         editBtn.title = "Edit";
         editBtn.className = "rounded-lg p-1 sm:p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-colors";
         editBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
-        editBtn.addEventListener("click", () => openEditModal(note));
+        editBtn.addEventListener("click", () => openEditModal(note, { mode: "edit" }));
 
         const trashBtn = document.createElement("button");
         trashBtn.type = "button";
         trashBtn.setAttribute("aria-label", "Move " + (note.Title || "note") + " to Recycle Bin");
         trashBtn.title = "Move to Recycle Bin";
-        trashBtn.className = "rounded-lg p-1 sm:p-1.5 text-slate-400 hover:bg-red-500/20 hover:text-red-300 transition-colors";
+        trashBtn.className = "rounded-lg p-1 sm:p-1.5 text-red-400 hover:bg-red-500/20 hover:text-red-300 transition-colors";
         trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
-        trashBtn.addEventListener("click", () => trashNote(note.Note_ID));
+        trashBtn.addEventListener("click", () => openDeleteNoteModal(note));
 
         actions.appendChild(shareBtn);
         actions.appendChild(editBtn);
@@ -2537,17 +2560,72 @@ function exitPublicShareScreen() {
   }
 }
 
-function openEditModal(note) {
-  const isCollab = Boolean(note && note.sharedOwnerId);
+let editModalMode = "edit";
+let editModalIsCollab = false;
+
+function setEditModalMode(mode) {
+  const nextMode = mode === "view" ? "view" : "edit";
+  editModalMode = nextMode;
+  const modal = document.getElementById("edit-modal");
   const modalTitle = document.getElementById("edit-modal-title");
+  const modeBtn = document.getElementById("edit-mode-btn");
+  const pencilIcon = document.getElementById("edit-mode-icon-pencil");
+  const eyeIcon = document.getElementById("edit-mode-icon-eye");
+  const readonlyPanel = document.getElementById("edit-readonly-panel");
+  const fieldsPanel = document.getElementById("edit-fields-panel");
+  const titleInput = document.getElementById("edit-title");
+  const catInput = document.getElementById("edit-category");
+  const contentInput = document.getElementById("edit-content");
+  const viewTitle = document.getElementById("edit-view-title");
+  const viewCat = document.getElementById("edit-view-category");
+  const viewContent = document.getElementById("edit-view-content");
+
+  if (modal) modal.dataset.mode = nextMode;
+
+  if (nextMode === "view") {
+    if (viewTitle) viewTitle.textContent = (titleInput && titleInput.value.trim()) || "Untitled Note";
+    if (viewCat) viewCat.textContent = (catInput && catInput.value.trim()) || "General";
+    if (viewContent) {
+      const text = contentInput ? contentInput.value : "";
+      viewContent.textContent = text || "No content yet. Click the edit icon to edit.";
+      viewContent.classList.toggle("italic", !text);
+      viewContent.classList.toggle("text-slate-500", !text);
+    }
+    if (modalTitle) modalTitle.textContent = editModalIsCollab ? "Shared Note" : "View Note";
+    if (readonlyPanel) readonlyPanel.classList.remove("hidden");
+    if (fieldsPanel) fieldsPanel.classList.add("hidden");
+    if (modeBtn) {
+      modeBtn.setAttribute("aria-pressed", "false");
+      modeBtn.setAttribute("aria-label", "Edit note");
+      modeBtn.title = "Edit note";
+    }
+    if (pencilIcon) pencilIcon.classList.remove("hidden");
+    if (eyeIcon) eyeIcon.classList.add("hidden");
+  } else {
+    if (modalTitle) modalTitle.textContent = editModalIsCollab ? "Edit Shared Note" : "Edit Note";
+    if (readonlyPanel) readonlyPanel.classList.add("hidden");
+    if (fieldsPanel) fieldsPanel.classList.remove("hidden");
+    if (modeBtn) {
+      modeBtn.setAttribute("aria-pressed", "true");
+      modeBtn.setAttribute("aria-label", "Preview note");
+      modeBtn.title = "Preview note";
+    }
+    if (pencilIcon) pencilIcon.classList.add("hidden");
+    if (eyeIcon) eyeIcon.classList.remove("hidden");
+    window.setTimeout(() => {
+      if (contentInput && editModalMode === "edit") contentInput.focus();
+    }, 0);
+  }
+}
+
+function openEditModal(note, options) {
+  const isCollab = Boolean(note && note.sharedOwnerId);
+  const initialMode = options && options.mode === "view" ? "view" : "edit";
+  editModalIsCollab = isCollab;
+
   const ownerInput = document.getElementById("edit-shared-owner");
   const metaControls = document.getElementById("edit-meta-controls");
 
-  if (modalTitle) {
-    modalTitle.textContent = isCollab
-      ? "Edit Shared Note"
-      : "Edit Note";
-  }
   if (ownerInput) ownerInput.value = isCollab ? String(note.sharedOwnerId) : "";
   if (metaControls) metaControls.classList.toggle("hidden", isCollab);
 
@@ -2566,6 +2644,7 @@ function openEditModal(note) {
   renderColorPicker("edit-colors", editColor, pickEditColor);
   applyEditSurface();
   document.getElementById("edit-modal").classList.remove("hidden");
+  setEditModalMode(initialMode);
 }
 
 async function trashNote(noteId) {
@@ -3000,6 +3079,14 @@ function closeEditModal() {
 }
 document.getElementById("edit-cancel-btn").addEventListener("click", closeEditModal);
 document.getElementById("edit-close-x").addEventListener("click", closeEditModal);
+const editViewCloseBtn = document.getElementById("edit-view-close-btn");
+if (editViewCloseBtn) editViewCloseBtn.addEventListener("click", closeEditModal);
+const editModeBtn = document.getElementById("edit-mode-btn");
+if (editModeBtn) {
+  editModeBtn.addEventListener("click", () => {
+    setEditModalMode(editModalMode === "view" ? "edit" : "view");
+  });
+}
 document.getElementById("edit-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("edit-modal")) closeEditModal();
 });
@@ -3029,6 +3116,37 @@ document.getElementById("empty-bin-close-x").addEventListener("click", closeEmpt
 document.getElementById("empty-bin-confirm-btn").addEventListener("click", emptyRecycleBin);
 document.getElementById("empty-bin-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("empty-bin-modal")) closeEmptyBinModal();
+});
+
+// Delete Single Note Confirmation Modal
+let pendingDeleteNoteId = null;
+function openDeleteNoteModal(note) {
+  if (!note || !note.Note_ID) return;
+  pendingDeleteNoteId = note.Note_ID;
+  const desc = document.getElementById("delete-note-modal-desc");
+  if (desc) {
+    const title = String(note.Title || "").trim();
+    desc.textContent = title
+      ? 'Did you want to delete "' + title + '"? It will be moved to the Recycle Bin.'
+      : "Did you want to delete this note? It will be moved to the Recycle Bin.";
+  }
+  const modal = document.getElementById("delete-note-modal");
+  if (modal) modal.classList.remove("hidden");
+}
+function closeDeleteNoteModal() {
+  pendingDeleteNoteId = null;
+  const modal = document.getElementById("delete-note-modal");
+  if (modal) modal.classList.add("hidden");
+}
+document.getElementById("delete-note-cancel-btn").addEventListener("click", closeDeleteNoteModal);
+document.getElementById("delete-note-close-x").addEventListener("click", closeDeleteNoteModal);
+document.getElementById("delete-note-confirm-btn").addEventListener("click", () => {
+  const id = pendingDeleteNoteId;
+  closeDeleteNoteModal();
+  if (id) trashNote(id);
+});
+document.getElementById("delete-note-modal").addEventListener("click", (e) => {
+  if (e.target === document.getElementById("delete-note-modal")) closeDeleteNoteModal();
 });
 
 // Change Password Modal (Apps Script reset_password via 4-Digit Security PIN)
@@ -3481,12 +3599,14 @@ window.addEventListener("keydown", (e) => {
     closeEditModal();
     closeShareModal();
     closeEmptyBinModal();
+    closeDeleteNoteModal();
     closeChangePassModal();
   }
 });
 
 document.getElementById("edit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (editModalMode !== "edit") return;
   let noteId = document.getElementById("edit-id").value;
   const sharedOwnerId = (document.getElementById("edit-shared-owner") && document.getElementById("edit-shared-owner").value) || "";
   const title = document.getElementById("edit-title").value.trim();

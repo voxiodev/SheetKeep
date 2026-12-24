@@ -394,6 +394,7 @@ html.light-mode #edit-modal,
 html.light-mode #share-modal,
 html.light-mode #install-modal,
 html.light-mode #empty-bin-modal,
+html.light-mode #delete-note-modal,
 html.light-mode #change-pass-modal {
   background-color: rgba(15, 23, 42, 0.45) !important;
 }
@@ -478,4 +479,18 @@ header {
   display: none;
   width: 0;
   height: 0;
+}
+
+#edit-mode-btn[aria-pressed="true"] {
+  background-color: rgba(99, 102, 241, 0.2);
+  color: #c7d2fe;
+}
+
+html.light-mode #edit-mode-btn[aria-pressed="true"] {
+  background-color: #eef2ff !important;
+  color: #4338ca !important;
+}
+
+html.light-mode #edit-view-category {
+  color: #4338ca !important;
 }
