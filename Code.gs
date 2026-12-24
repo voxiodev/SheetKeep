@@ -235,6 +235,8 @@ function doPost(e) {
         return handleLogout_(params);
       case "set_theme":
         return handleSetTheme_(params);
+      case "update_profile":
+        return handleUpdateProfile_(params);
       case "add":
         return handleAddNote_(params);
       case "edit":
@@ -734,6 +736,81 @@ function handleSetTheme_(params) {
     success: true,
     message: "Theme preference saved.",
     data: { theme: theme }
+  });
+}
+
+function handleUpdateProfile_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var fullName = String(params.fullName || "").trim();
+  var email = String(params.email || "").trim().toLowerCase();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (fullName.length < 2) {
+    return jsonResponse_({ success: false, message: "Full name must be at least 2 characters." });
+  }
+  if (email.length < 3) {
+    return jsonResponse_({ success: false, message: "Please enter a valid email or username." });
+  }
+
+  var usersSheet = auth.sheet;
+  var h = auth.headerMap;
+  var oldEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  var data = usersSheet.getDataRange().getValues();
+
+  for (var r = 1; r < data.length; r++) {
+    if (r + 1 === auth.rowIndex) continue;
+    if (String(data[r][h.Email] || "").trim().toLowerCase() === email) {
+      return jsonResponse_({ success: false, message: "An account with this email or username already exists." });
+    }
+  }
+
+  usersSheet.getRange(auth.rowIndex, h.Full_Name + 1).setNumberFormat("@").setValue(fullName);
+  usersSheet.getRange(auth.rowIndex, h.Email + 1).setNumberFormat("@").setValue(email);
+
+  // Keep share ownership metadata synced when display name or email/username changes
+  var sharesSheet = ss.getSheetByName("Shared_Notes");
+  if (sharesSheet && sharesSheet.getLastRow() > 1) {
+    var sh = getHeaderMap_(sharesSheet);
+    var shareRows = sharesSheet.getDataRange().getValues();
+    for (var s = 1; s < shareRows.length; s++) {
+      if (String(shareRows[s][sh.Owner_ID] || "").trim() === userId) {
+        if (sh.Owner_Name !== undefined) {
+          sharesSheet.getRange(s + 1, sh.Owner_Name + 1).setNumberFormat("@").setValue(fullName);
+        }
+        if (sh.Owner_Email !== undefined) {
+          sharesSheet.getRange(s + 1, sh.Owner_Email + 1).setNumberFormat("@").setValue(email);
+        }
+      }
+    }
+  }
+
+  // Update collaborator records referencing the old email/username
+  if (oldEmail && oldEmail !== email) {
+    var collabSheet = ss.getSheetByName("Note_Collaborators");
+    if (collabSheet && collabSheet.getLastRow() > 1) {
+      var ch = getHeaderMap_(collabSheet);
+      var collabRows = collabSheet.getDataRange().getValues();
+      for (var c = 1; c < collabRows.length; c++) {
+        if (String(collabRows[c][ch.Collaborator_Email] || "").trim().toLowerCase() === oldEmail) {
+          collabSheet.getRange(c + 1, ch.Collaborator_Email + 1).setNumberFormat("@").setValue(email);
+        }
+      }
+    }
+  }
+
+  return jsonResponse_({
+    success: true,
+    message: "Profile updated successfully.",
+    data: {
+      userId: userId,
+      fullName: fullName,
+      email: email
+    }
   });
 }
 

@@ -322,3 +322,91 @@ test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?shar
   });
   assert.equal(afterDelete.data.owned.length, 0);
 });
+
+test("Code.gs update_profile updates name and email/username, blocks duplicates, and syncs shares", () => {
+  const gas = createGasSandbox();
+
+  const alice = gas.callPost({
+    action: "signup",
+    fullName: "Alice Old",
+    email: "alice@example.com",
+    password: "password123",
+    pin: "1234"
+  }).data;
+
+  gas.callPost({
+    action: "signup",
+    fullName: "Bob Existing",
+    email: "bob@example.com",
+    password: "password123",
+    pin: "5678"
+  });
+
+  // Add note and share it with bob
+  const noteId = gas.callPost({
+    action: "add",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    title: "Shared Spec",
+    category: "Work",
+    content: "Profile sync test"
+  }).data.Note_ID;
+
+  gas.callPost({
+    action: "update_share",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    noteId,
+    ownerName: alice.fullName,
+    ownerEmail: alice.email,
+    publicEnabled: "true",
+    publicPermission: "view",
+    publicToken: "share_tok_profile_update_01"
+  });
+
+  // Reject duplicate email
+  const dupRes = gas.callPost({
+    action: "update_profile",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    fullName: "Alice New",
+    email: "bob@example.com"
+  });
+  assert.equal(dupRes.success, false);
+  assert.match(dupRes.message, /already exists/i);
+
+  // Reject too-short email/username
+  const shortRes = gas.callPost({
+    action: "update_profile",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    fullName: "Alice New",
+    email: "ab"
+  });
+  assert.equal(shortRes.success, false);
+
+  // Valid update to username
+  const updRes = gas.callPost({
+    action: "update_profile",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    fullName: "Alice New",
+    email: "Alice_User"
+  });
+  assert.equal(updRes.success, true);
+  assert.equal(updRes.data.fullName, "Alice New");
+  assert.equal(updRes.data.email, "alice_user");
+
+  // Old email cannot log in; new username can log in
+  const oldLogin = gas.callPost({ action: "login", email: "alice@example.com", password: "password123" });
+  assert.equal(oldLogin.success, false);
+  const newLogin = gas.callPost({ action: "login", email: "alice_user", password: "password123" });
+  assert.equal(newLogin.success, true);
+  assert.equal(newLogin.data.fullName, "Alice New");
+
+  // Share metadata reflects updated owner name & email/username
+  const pubGet = gas.callGet({ action: "get_public_share", token: "share_tok_profile_update_01" });
+  assert.equal(pubGet.success, true);
+  assert.equal(pubGet.data.ownerName, "Alice New");
+});
+

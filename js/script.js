@@ -675,11 +675,12 @@ function syncProfileIdentityUI() {
 function setProfileEditMode(editing) {
   isEditingProfile = Boolean(editing);
   const nameField = document.getElementById("profile-field-name");
+  const emailField = document.getElementById("profile-field-email");
   const phoneField = document.getElementById("profile-field-phone");
   const actionsWrap = document.getElementById("profile-edit-actions");
   const editBtn = document.getElementById("profile-edit-btn");
 
-  [nameField, phoneField].forEach((inp) => {
+  [nameField, emailField, phoneField].forEach((inp) => {
     if (!inp) return;
     inp.readOnly = !isEditingProfile;
     inp.classList.toggle("border-indigo-500/60", isEditingProfile);
@@ -3421,7 +3422,43 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
   }
 });
 
-// Profile Inline Editing (Display Name & Local Mobile/Note Tag)
+// Profile Quick-Action Copy Email/Username Button
+let profileCopyResetTimer = null;
+const profileCopyEmailBtn = document.getElementById("profile-copy-email-btn");
+if (profileCopyEmailBtn) {
+  profileCopyEmailBtn.addEventListener("click", async () => {
+    const emailInput = document.getElementById("profile-field-email");
+    const valueToCopy = ((emailInput && emailInput.value) || (session && session.email) || "").trim();
+    if (!valueToCopy) {
+      notify("error", "Nothing to Copy", "No email address or username is available.");
+      return;
+    }
+    const ok = await copyTextFallback(valueToCopy);
+    const labelEl = document.getElementById("profile-copy-email-label");
+    const iconEl = document.getElementById("profile-copy-email-icon");
+    if (ok) {
+      profileCopyEmailBtn.dataset.copied = "true";
+      if (labelEl) labelEl.textContent = "Copied";
+      if (iconEl) {
+        iconEl.innerHTML = '<polyline points="20 6 9 17 4 12"/>';
+      }
+      if (profileCopyResetTimer) clearTimeout(profileCopyResetTimer);
+      profileCopyResetTimer = setTimeout(() => {
+        profileCopyEmailBtn.dataset.copied = "false";
+        if (labelEl) labelEl.textContent = "Copy";
+        if (iconEl) {
+          iconEl.innerHTML = '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>';
+        }
+        profileCopyResetTimer = null;
+      }, 2000);
+      notify("success", "Copied", "Email address or username copied to clipboard.", 2400);
+    } else {
+      notify("error", "Copy Failed", "Could not copy right now. Please select and copy manually.");
+    }
+  });
+}
+
+// Profile Inline Editing (Display Name, Email/Username & Local Mobile/Note Tag)
 document.getElementById("profile-edit-btn").addEventListener("click", () => {
   if (!session) return;
   setProfileEditMode(!isEditingProfile);
@@ -3430,21 +3467,82 @@ document.getElementById("profile-edit-cancel-btn").addEventListener("click", () 
   syncProfileIdentityUI();
   setProfileEditMode(false);
 });
-document.getElementById("profile-edit-save-btn").addEventListener("click", () => {
+document.getElementById("profile-edit-save-btn").addEventListener("click", async () => {
   if (!session) return;
+  const saveBtn = document.getElementById("profile-edit-save-btn");
   const newName = document.getElementById("profile-field-name").value.trim();
+  const emailField = document.getElementById("profile-field-email");
+  const newEmail = (emailField ? emailField.value : session.email || "").trim().toLowerCase();
   const newPhone = document.getElementById("profile-field-phone").value.trim();
+
   if (newName.length < 2) {
     notify("error", "Invalid Name", "Full name must be at least 2 characters.");
     return;
   }
-  saveProfilePrefs(session.userId, { fullName: newName, phone: newPhone });
-  session.fullName = newName;
+  if (newEmail.length < 3) {
+    notify("error", "Invalid Email or Username", "Please enter at least 3 characters.");
+    return;
+  }
+
+  const oldName = String(session.fullName || "").trim();
+  const oldEmail = String(session.email || "").trim().toLowerCase();
+  const identityChanged = newName !== oldName || newEmail !== oldEmail;
+  const emailChanged = newEmail !== oldEmail;
+
+  let finalName = newName;
+  let finalEmail = newEmail;
+  let pendingBackendNotice = "";
+
+  if (identityChanged && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+    }
+    try {
+      const res = await apiPost({
+        action: "update_profile",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        fullName: newName,
+        email: newEmail
+      });
+      if (res && res.success) {
+        if (res.data && res.data.fullName) finalName = String(res.data.fullName).trim();
+        if (res.data && res.data.email) finalEmail = String(res.data.email).trim().toLowerCase();
+      } else if (res && /unsupported post action/i.test(String(res.message || ""))) {
+        if (emailChanged) {
+          pendingBackendNotice = "Saved locally. Redeploy Code.gs to sync email/username changes for sign-in.";
+        }
+      } else if (res && res.message) {
+        notify("error", "Update Failed", res.message);
+        return;
+      }
+    } catch (err) {
+      if (emailChanged) {
+        pendingBackendNotice = "Saved locally while offline. Reconnect to sync email/username changes.";
+      }
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save Profile";
+      }
+    }
+  } else if (emailChanged) {
+    pendingBackendNotice = "Saved locally while offline. Reconnect to sync email/username changes.";
+  }
+
+  saveProfilePrefs(session.userId, { fullName: finalName, phone: newPhone });
+  session.fullName = finalName;
+  session.email = finalEmail;
   persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
   persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
   syncProfileIdentityUI();
   setProfileEditMode(false);
-  notify("success", "Profile Updated", "Display preferences saved for this workspace.");
+  if (pendingBackendNotice) {
+    notify("warning", "Profile Saved Locally", pendingBackendNotice, 5000);
+  } else {
+    notify("success", "Profile Updated", "Your name and email/username have been saved.");
+  }
 });
 
 function applyLoggedOutWhiteTheme() {

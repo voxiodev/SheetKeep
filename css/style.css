@@ -348,6 +348,10 @@ html.light-mode #header-logout-btn:hover {
   color: #0f172a !important;
 }
 
+html.light-mode #profile-logout-btn:hover {
+  box-shadow: 0 10px 20px -6px rgba(15, 23, 42, 0.16) !important;
+}
+
 html.light-mode .bg-emerald-500\/10,
 html.light-mode .bg-emerald-500\/15 {
   background-color: #ecfdf5 !important;
@@ -580,4 +584,27 @@ html.light-mode #active-tag-chips .active-tag-chip {
 
 html.light-mode #sidebar-clear-tags-btn {
   color: #4f46e5 !important;
+}
+
+#profile-copy-email-btn[data-copied="true"] {
+  background-color: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+html.light-mode #profile-copy-email-btn {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #1e293b !important;
+}
+
+html.light-mode #profile-copy-email-btn:hover {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #profile-copy-email-btn[data-copied="true"] {
+  background-color: #ecfdf5 !important;
+  border-color: #34d399 !important;
+  color: #047857 !important;
 }
