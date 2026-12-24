@@ -134,6 +134,14 @@
     };
   }
 
+  function isUnauthorizedSessionResponse(res) {
+    if (!res || res.success !== false) return false;
+    const code = String(res.code || "").trim().toUpperCase();
+    if (code === "SESSION_REPLACED" || code === "UNAUTHORIZED") return true;
+    const msg = String(res.message || "").trim();
+    return /unauthorized|invalid session|another device/i.test(msg);
+  }
+
   return {
     AUTH_STORAGE_KEY,
     DEFAULT_SERVER_SESSION_TIMEOUT_MS,
@@ -141,6 +149,7 @@
     savePersistedSession,
     loadPersistedSession,
     clearPersistedSession,
-    resolveInitialAuthState
+    resolveInitialAuthState,
+    isUnauthorizedSessionResponse
   };
 });

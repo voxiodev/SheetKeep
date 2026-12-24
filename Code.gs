@@ -173,6 +173,10 @@ function doGet(e) {
       return handleFetchNotes_(params);
     }
 
+    if (action === "check_session") {
+      return handleCheckSession_(params);
+    }
+
     if (action === "get_public_share") {
       return handleGetPublicShare_(params);
     }
@@ -219,6 +223,8 @@ function doPost(e) {
         });
       case "fetch":
         return handleFetchNotes_(params);
+      case "check_session":
+        return handleCheckSession_(params);
       case "get_public_share":
         return handleGetPublicShare_(params);
       case "get_note_share":
@@ -529,14 +535,16 @@ function getUserRowAndValidate_(ss, userId, sessionToken) {
   }
 
   var usersSheet = ss.getSheetByName("Users_Data");
+  if (!usersSheet) return null;
   var h = getHeaderMap_(usersSheet);
   var data = usersSheet.getDataRange().getValues();
 
   for (var r = 1; r < data.length; r++) {
     if (String(data[r][h.User_ID]).trim() === cleanUserId) {
       var storedToken = String(data[r][h.Session_Token] || "").trim();
+      // Single-device enforcement: only the latest active primary session token is accepted.
       var matchesPrimary = storedToken !== SCHEMA_CONFIG.DEFAULT_VALUE && timingSafeEquals_(storedToken, cleanToken);
-      if (matchesPrimary || hasValidDeviceSession_(ss, cleanUserId, cleanToken)) {
+      if (matchesPrimary) {
         return {
           sheet: usersSheet,
           headerMap: h,
@@ -692,6 +700,7 @@ function handleLogin_(params) {
       var sessionToken = Utilities.getUuid();
 
       usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(sessionToken);
+      revokeDeviceSession_(ss, userId, "", true);
       registerDeviceSession_(ss, userId, sessionToken);
 
       var purgedCount = purgeExpiredTrash_(ss, userId);
@@ -894,6 +903,26 @@ function handleResetPassword_(params) {
   return jsonResponse_({ success: false, message: "Account not found." });
 }
 
+function handleCheckSession_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({
+      success: false,
+      code: "SESSION_REPLACED",
+      message: "Unauthorized: Your account was signed in on another device."
+    });
+  }
+
+  return jsonResponse_({
+    success: true,
+    data: { valid: true }
+  });
+}
+
 function handleLogout_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
@@ -904,13 +933,10 @@ function handleLogout_(params) {
     return jsonResponse_({ success: true });
   }
 
-  revokeDeviceSession_(ss, userId, sessionToken, false);
-  var primaryTok = String(auth.rowData[auth.headerMap.Session_Token] || "").trim();
-  if (timingSafeEquals_(primaryTok, sessionToken)) {
-    auth.sheet
-      .getRange(auth.rowIndex, auth.headerMap.Session_Token + 1)
-      .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
-  }
+  revokeDeviceSession_(ss, userId, "", true);
+  auth.sheet
+    .getRange(auth.rowIndex, auth.headerMap.Session_Token + 1)
+    .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
 
   return jsonResponse_({ success: true });
 }
@@ -933,7 +959,11 @@ function handleFetchNotes_(params) {
 
     var auth = getUserRowAndValidate_(ss, userId, sessionToken);
     if (!auth) {
-      return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+      return jsonResponse_({
+        success: false,
+        code: "SESSION_REPLACED",
+        message: "Unauthorized: Your account was signed in on another device."
+      });
     }
 
     var userTheme = auth.headerMap.Theme !== undefined

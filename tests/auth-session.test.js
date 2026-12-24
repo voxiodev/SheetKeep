@@ -148,3 +148,25 @@ test("resolveInitialAuthState skips server session fetch on fresh device when of
   assert.equal(result.source, "offline");
   assert.equal(result.session, null);
 });
+
+test("isUnauthorizedSessionResponse detects replaced and unauthorized sessions cleanly", () => {
+  assert.equal(
+    auth.isUnauthorizedSessionResponse({ success: false, code: "SESSION_REPLACED", message: "Replaced" }),
+    true
+  );
+  assert.equal(
+    auth.isUnauthorizedSessionResponse({ success: false, message: "Unauthorized: Invalid session." }),
+    true
+  );
+  assert.equal(
+    auth.isUnauthorizedSessionResponse({ success: false, message: "Signed in on another device." }),
+    true
+  );
+  assert.equal(
+    auth.isUnauthorizedSessionResponse({ success: false, message: "Network timeout" }),
+    false
+  );
+  assert.equal(auth.isUnauthorizedSessionResponse({ success: true, data: [] }), false);
+  assert.equal(auth.isUnauthorizedSessionResponse(null), false);
+});
+

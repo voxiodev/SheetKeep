@@ -470,4 +470,99 @@ test("Code.gs update_pin verifies current password, enforces 4 digits, and updat
   assert.equal(newReset.success, true);
 });
 
+test("Code.gs enforces single-device login: new login immediately invalidates old device and prevents old logout from kicking active device", () => {
+  const gas = createGasSandbox();
 
+  // Signup creates Device A session
+  const signupRes = gas.callPost({
+    action: "signup",
+    fullName: "Single Device User",
+    email: "single@example.com",
+    password: "password123",
+    pin: "4321"
+  });
+  assert.equal(signupRes.success, true);
+  const userId = signupRes.data.userId;
+  const tokenA = signupRes.data.sessionToken;
+
+  // Device A is valid
+  const checkA1 = gas.callGet({ action: "check_session", userId, sessionToken: tokenA });
+  assert.equal(checkA1.success, true);
+  assert.equal(checkA1.data.valid, true);
+
+  const fetchA1 = gas.callGet({ action: "fetch", userId, sessionToken: tokenA });
+  assert.equal(fetchA1.success, true);
+
+  // Device B logs in with same username/password
+  const loginB = gas.callPost({
+    action: "login",
+    email: "single@example.com",
+    password: "password123"
+  });
+  assert.equal(loginB.success, true);
+  const tokenB = loginB.data.sessionToken;
+  assert.notEqual(tokenB, tokenA);
+
+  // Device A is immediately invalidated on check_session, fetch, and write actions
+  const checkA2 = gas.callGet({ action: "check_session", userId, sessionToken: tokenA });
+  assert.equal(checkA2.success, false);
+  assert.equal(checkA2.code, "SESSION_REPLACED");
+  assert.match(checkA2.message, /another device/i);
+
+  const fetchA2 = gas.callGet({ action: "fetch", userId, sessionToken: tokenA });
+  assert.equal(fetchA2.success, false);
+  assert.equal(fetchA2.code, "SESSION_REPLACED");
+  assert.match(fetchA2.message, /unauthorized/i);
+
+  const addA2 = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken: tokenA,
+    title: "Stale Device Note",
+    category: "General",
+    content: "Should be blocked"
+  });
+  assert.equal(addA2.success, false);
+  assert.match(addA2.message, /unauthorized/i);
+
+  // Old User_Sessions rows should be cleared so only Device B remains
+  const sessSheet = gas.ss.getSheetByName("User_Sessions");
+  const sessRows = sessSheet.getDataRange().getValues();
+  const activeTokensForUser = sessRows
+    .slice(1)
+    .filter((row) => row[1] === userId)
+    .map((row) => row[0]);
+  assert.deepEqual(activeTokensForUser, [tokenB]);
+
+  // Device A sending logout with stale token must NOT log out Device B
+  const staleLogout = gas.callPost({ action: "logout", userId, sessionToken: tokenA });
+  assert.equal(staleLogout.success, true);
+
+  const checkB1 = gas.callGet({ action: "check_session", userId, sessionToken: tokenB });
+  assert.equal(checkB1.success, true);
+  assert.equal(checkB1.data.valid, true);
+
+  // Device B can fetch notes cleanly
+  const fetchB1 = gas.callGet({ action: "fetch", userId, sessionToken: tokenB });
+  assert.equal(fetchB1.success, true);
+
+  // When Device B logs out explicitly, tokenB is invalidated
+  const activeLogout = gas.callPost({ action: "logout", userId, sessionToken: tokenB });
+  assert.equal(activeLogout.success, true);
+  const checkB2 = gas.callGet({ action: "check_session", userId, sessionToken: tokenB });
+  assert.equal(checkB2.success, false);
+  assert.equal(checkB2.code, "SESSION_REPLACED");
+
+  // Re-login Device C and confirm reset_password revokes it
+  const loginC = gas.callPost({ action: "login", email: "single@example.com", password: "password123" });
+  const tokenC = loginC.data.sessionToken;
+  assert.equal(gas.callGet({ action: "check_session", userId, sessionToken: tokenC }).success, true);
+  const resetRes = gas.callPost({
+    action: "reset_password",
+    email: "single@example.com",
+    pin: "4321",
+    newPassword: "newpassword789"
+  });
+  assert.equal(resetRes.success, true);
+  assert.equal(gas.callGet({ action: "check_session", userId, sessionToken: tokenC }).success, false);
+});

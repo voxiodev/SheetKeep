@@ -248,6 +248,22 @@ let shareCopyResetTimer = null;
 let publicShareToken = "";
 let publicShareData = null;
 let gasPostMode = "text"; // Switches to "form" automatically if deployed Code.gs only reads e.parameter
+let isHandlingRemoteLogout = false;
+let sessionCheckTimer = null;
+let lastSessionCheckAt = 0;
+let sessionCheckInFlight = false;
+let sessionCheckSupportsAction = true;
+const SESSION_CHECK_INTERVAL_MS = 15000;
+const SESSION_CHECK_MIN_GAP_MS = 5000;
+const PUBLIC_AUTH_ACTIONS = new Set([
+  "login",
+  "signup",
+  "reset_password",
+  "logout",
+  "get_public_share",
+  "edit_public_share",
+  "health"
+]);
 let mutationEpoch = 0;
 const pendingAdds = new Map(); // tempId -> Promise<string realNoteId>
 const resolvedTempIds = new Map(); // tempId -> realNoteId
@@ -346,11 +362,115 @@ function getGasFormPostFetchOptions(params) {
   };
 }
 
+function isUnauthorizedSessionResponse(res) {
+  if (window.SheetKeepAuth && typeof window.SheetKeepAuth.isUnauthorizedSessionResponse === "function") {
+    return window.SheetKeepAuth.isUnauthorizedSessionResponse(res);
+  }
+  if (!res || res.success !== false) return false;
+  const code = String(res.code || "").trim().toUpperCase();
+  if (code === "SESSION_REPLACED" || code === "UNAUTHORIZED") return true;
+  return /unauthorized|invalid session|another device/i.test(String(res.message || ""));
+}
+
+function shouldHandleAuthFailureForRequest(params, data) {
+  if (!session || isHandlingRemoteLogout || !params) return false;
+  const action = String(params.action || "").trim().toLowerCase();
+  if (PUBLIC_AUTH_ACTIONS.has(action)) return false;
+  const reqUserId = String(params.userId || "").trim();
+  const reqToken = String(params.sessionToken || "").trim();
+  if (!reqUserId || !reqToken) return false;
+  if (reqUserId !== session.userId || reqToken !== session.sessionToken) return false;
+  return isUnauthorizedSessionResponse(data);
+}
+
+function stopSessionWatcher() {
+  if (sessionCheckTimer) {
+    clearInterval(sessionCheckTimer);
+    sessionCheckTimer = null;
+  }
+}
+
+function handleRemoteSessionInvalidated(res) {
+  if (!session || isHandlingRemoteLogout) return;
+  isHandlingRemoteLogout = true;
+  const customMsg =
+    res && typeof res.message === "string" && /another device/i.test(res.message)
+      ? "Your account was signed in on another device."
+      : "Your account was signed in on another device. Please sign in again.";
+  logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });
+  notify("info", "Signed Out", customMsg);
+}
+
+async function verifyActiveSessionNow(force) {
+  if (!session || isHandlingRemoteLogout) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (sessionCheckInFlight) return;
+  const now = Date.now();
+  if (!force && now - lastSessionCheckAt < SESSION_CHECK_MIN_GAP_MS) return;
+
+  const snapshotUserId = session.userId;
+  const snapshotToken = session.sessionToken;
+  sessionCheckInFlight = true;
+  lastSessionCheckAt = now;
+  try {
+    let res;
+    if (sessionCheckSupportsAction) {
+      res = await apiGet({
+        action: "check_session",
+        userId: snapshotUserId,
+        sessionToken: snapshotToken
+      });
+      const errMsg = res && typeof res.message === "string" ? res.message.toLowerCase() : "";
+      if (res && res.success === false && errMsg.includes("unsupported get action: check_session")) {
+        sessionCheckSupportsAction = false;
+        res = await apiGet({
+          action: "fetch",
+          userId: snapshotUserId,
+          sessionToken: snapshotToken
+        });
+      }
+    } else {
+      res = await apiGet({
+        action: "fetch",
+        userId: snapshotUserId,
+        sessionToken: snapshotToken
+      });
+    }
+    if (
+      session &&
+      session.userId === snapshotUserId &&
+      session.sessionToken === snapshotToken &&
+      isUnauthorizedSessionResponse(res)
+    ) {
+      handleRemoteSessionInvalidated(res);
+    }
+  } catch (_) {
+    // Ignore transient network errors so offline devices remain usable
+  } finally {
+    sessionCheckInFlight = false;
+  }
+}
+
+function startSessionWatcher() {
+  stopSessionWatcher();
+  lastSessionCheckAt = Date.now();
+  sessionCheckTimer = setInterval(() => {
+    if (!session || isHandlingRemoteLogout) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    verifyActiveSessionNow(false);
+  }, SESSION_CHECK_INTERVAL_MS);
+}
+
 async function apiGet(params) {
   const url = new URL(SCRIPT_URL);
   Object.keys(params || {}).forEach((k) => url.searchParams.set(k, params[k]));
   const result = await fetchJsonWithTimeout(url.toString(), getGasGetFetchOptions(), 15000);
-  return result.json || { success: false };
+  const data = result.json || { success: false };
+  if (shouldHandleAuthFailureForRequest(params, data)) {
+    handleRemoteSessionInvalidated(data);
+  }
+  return data;
 }
 
 async function apiPost(params) {
@@ -362,7 +482,11 @@ async function apiPost(params) {
       getGasFormPostFetchOptions(payload),
       15000
     );
-    return directForm.json || { success: false };
+    const formData = directForm.json || { success: false };
+    if (shouldHandleAuthFailureForRequest(payload, formData)) {
+      handleRemoteSessionInvalidated(formData);
+    }
+    return formData;
   }
 
   // Use Content-Type: text/plain;charset=utf-8 + redirect: "follow" + credentials: "omit"
@@ -380,9 +504,16 @@ async function apiPost(params) {
       getGasFormPostFetchOptions(payload),
       15000
     );
-    return fallbackResult.json || { success: false };
+    const fallbackData = fallbackResult.json || { success: false };
+    if (shouldHandleAuthFailureForRequest(payload, fallbackData)) {
+      handleRemoteSessionInvalidated(fallbackData);
+    }
+    return fallbackData;
   }
 
+  if (shouldHandleAuthFailureForRequest(payload, data)) {
+    handleRemoteSessionInvalidated(data);
+  }
   return data;
 }
 
@@ -1059,6 +1190,8 @@ function enterWorkspace(authData, purgedCount, options) {
   if (purgedCount && purgedCount > 0) {
     notify("info", "Recycle Bin Cleaned", "Removed " + purgedCount + " expired note(s) from Recycle Bin.");
   }
+  isHandlingRemoteLogout = false;
+  startSessionWatcher();
   if (navigator.onLine !== false) {
     Promise.resolve(cookiePromise).finally(() => {
       syncFromSheets(true, false);
@@ -1076,8 +1209,10 @@ async function logoutUser(options) {
         : { explicit: true, silentToast: false };
 
   if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
+  stopSessionWatcher();
   const prevSession = session;
   session = null;
+  isHandlingRemoteLogout = false;
   serverApiToken = "";
   notes = [];
   sharedWithMe = [];
@@ -1088,7 +1223,7 @@ async function logoutUser(options) {
     clearLocalSession();
     clearSessionCookie();
   }
-  if (prevSession) {
+  if (prevSession && !opts.skipRemoteLogout) {
     apiPost({ action: "logout", userId: prevSession.userId, sessionToken: prevSession.sessionToken }).catch(() => {});
   }
   closeEditModal();
@@ -1322,10 +1457,9 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       } else if (notifyOnSuccess) {
         notify("success", "Notes Updated", "Your workspace is up to date.");
       }
-    } else if (res && res.success === false && String(res.message || "").toLowerCase().includes("unauthorized")) {
-      if (!silent) {
-        notify("info", "Session Refresh Needed", "Please sign out and sign back in to refresh your account.");
-      }
+    } else if (isUnauthorizedSessionResponse(res)) {
+      handleRemoteSessionInvalidated(res);
+      return;
     } else if (!silent) {
       notify("error", "Unable to Refresh", "Could not refresh notes right now. Please try again.");
     }
@@ -4349,5 +4483,17 @@ if (initialLocalSession) {
     applyLoggedOutWhiteTheme();
   }
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    verifyActiveSessionNow(false);
+  }
+});
+window.addEventListener("focus", () => {
+  verifyActiveSessionNow(false);
+});
+window.addEventListener("online", () => {
+  verifyActiveSessionNow(true);
+});
+
 startISTClock();
 restoreSessionOnLoad();
