@@ -925,7 +925,19 @@ function setWorkspaceTab(tab) {
   const notesView = document.getElementById("notes-workspace-view");
   const profileView = document.getElementById("profile-view");
   if (notesView) notesView.classList.toggle("hidden", isProfile);
-  if (profileView) profileView.classList.toggle("hidden", !isProfile);
+  if (profileView) {
+    const wasHidden = profileView.classList.contains("hidden");
+    profileView.classList.toggle("hidden", !isProfile);
+    if (isProfile) {
+      if (wasHidden || !profileView.classList.contains("profile-view-enter")) {
+        profileView.classList.remove("profile-view-enter");
+        void profileView.offsetWidth;
+        profileView.classList.add("profile-view-enter");
+      }
+    } else {
+      profileView.classList.remove("profile-view-enter");
+    }
+  }
 
   const searchPlaceholder = isTrash
     ? "Search deleted notes..."

@@ -60,7 +60,7 @@
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=29" />
+  <link rel="stylesheet" href="./css/style.css?v=30" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Navigation Bar -->
@@ -683,12 +683,15 @@
         </section>
 
         <!-- Unified 4-Column Workspace Metrics Strip -->
-        <section class="rounded-2xl border border-white/[0.08] bg-white/[0.07] grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden" aria-label="Workspace statistics">
-          <div class="bg-[#151B2B] p-4 sm:p-5 flex flex-col justify-between gap-2">
-            <p class="text-xs font-medium text-slate-400">Active Notes</p>
-            <div>
-              <p id="profile-active-count" class="font-display text-2xl font-bold text-white tabular-nums leading-none">0</p>
-              <p class="mt-2 text-xs text-slate-400 truncate">
+        <section class="rounded-2xl border border-white/[0.08] bg-white/[0.07] grid grid-cols-4 gap-px overflow-hidden" aria-label="Workspace statistics">
+          <div class="bg-[#151B2B] p-2.5 sm:p-4 lg:p-5 min-w-0 flex flex-col justify-between gap-1 sm:gap-2">
+            <p class="text-[10px] sm:text-xs font-medium text-slate-400 whitespace-nowrap truncate">
+              <span class="sm:hidden">Active</span>
+              <span class="hidden sm:inline">Active Notes</span>
+            </p>
+            <div class="min-w-0">
+              <p id="profile-active-count" class="font-display text-lg sm:text-2xl font-bold text-white tabular-nums leading-none">0</p>
+              <p class="hidden sm:block mt-2 text-xs text-slate-400 truncate">
                 <span id="profile-pinned-count" class="tabular-nums">0</span> pinned
                 <span aria-hidden="true">·</span>
                 <span id="profile-cat-count" class="tabular-nums">0</span> categories
@@ -696,30 +699,39 @@
             </div>
           </div>
 
-          <div class="bg-[#151B2B] p-4 sm:p-5 flex flex-col justify-between gap-2">
-            <p class="text-xs font-medium text-slate-400">Shared with Me</p>
-            <div>
-              <p id="profile-shared-count" class="font-display text-2xl font-bold text-white tabular-nums leading-none">0</p>
-              <p class="mt-2 text-xs text-slate-400 truncate">Shared workspace notes</p>
+          <div class="bg-[#151B2B] p-2.5 sm:p-4 lg:p-5 min-w-0 flex flex-col justify-between gap-1 sm:gap-2">
+            <p class="text-[10px] sm:text-xs font-medium text-slate-400 whitespace-nowrap truncate">
+              <span class="sm:hidden">Shared</span>
+              <span class="hidden sm:inline">Shared with Me</span>
+            </p>
+            <div class="min-w-0">
+              <p id="profile-shared-count" class="font-display text-lg sm:text-2xl font-bold text-white tabular-nums leading-none">0</p>
+              <p class="hidden sm:block mt-2 text-xs text-slate-400 truncate">Shared workspace notes</p>
             </div>
           </div>
 
-          <div class="bg-[#151B2B] p-4 sm:p-5 flex flex-col justify-between gap-2">
-            <p class="text-xs font-medium text-slate-400">Recycle Bin</p>
-            <div>
-              <p id="profile-trash-count" class="font-display text-2xl font-bold text-white tabular-nums leading-none">0</p>
-              <p class="mt-2 text-xs text-slate-400 truncate">30-day retention</p>
+          <div class="bg-[#151B2B] p-2.5 sm:p-4 lg:p-5 min-w-0 flex flex-col justify-between gap-1 sm:gap-2">
+            <p class="text-[10px] sm:text-xs font-medium text-slate-400 whitespace-nowrap truncate">
+              <span class="sm:hidden">Bin</span>
+              <span class="hidden sm:inline">Recycle Bin</span>
+            </p>
+            <div class="min-w-0">
+              <p id="profile-trash-count" class="font-display text-lg sm:text-2xl font-bold text-white tabular-nums leading-none">0</p>
+              <p class="hidden sm:block mt-2 text-xs text-slate-400 truncate">30-day retention</p>
             </div>
           </div>
 
-          <div class="bg-[#151B2B] p-4 sm:p-5 flex flex-col justify-between gap-2">
-            <p class="text-xs font-medium text-slate-400">Storage Used</p>
-            <div>
-              <p class="font-display text-lg sm:text-xl font-bold text-white tabular-nums leading-tight">
+          <div class="bg-[#151B2B] p-2.5 sm:p-4 lg:p-5 min-w-0 flex flex-col justify-between gap-1 sm:gap-2">
+            <p class="text-[10px] sm:text-xs font-medium text-slate-400 whitespace-nowrap truncate">
+              <span class="sm:hidden">Storage</span>
+              <span class="hidden sm:inline">Storage Used</span>
+            </p>
+            <div class="min-w-0">
+              <p class="font-display text-sm sm:text-lg lg:text-xl font-bold text-white tabular-nums leading-tight truncate">
                 <span id="profile-storage-used" class="whitespace-nowrap">0 KB</span>
-                <span class="text-xs font-normal text-slate-400 whitespace-nowrap">/ 5 MB</span>
+                <span class="hidden sm:inline text-xs font-normal text-slate-400 whitespace-nowrap">/ 5 MB</span>
               </p>
-              <div class="mt-2.5 h-1.5 w-full rounded-full bg-white/[0.07] overflow-hidden">
+              <div class="mt-1.5 sm:mt-2.5 h-1.5 w-full rounded-full bg-white/[0.07] overflow-hidden">
                 <div id="profile-storage-bar" class="h-full rounded-full bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] transition-all" style="width: 2%"></div>
               </div>
             </div>
@@ -1136,10 +1148,10 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=29"></script>
-  <script src="./js/pwa.js?v=29"></script>
-  <script src="./js/workspace-utils.js?v=29"></script>
-  <script src="./js/script.js?v=29"></script>
+  <script src="./js/auth-session.js?v=30"></script>
+  <script src="./js/pwa.js?v=30"></script>
+  <script src="./js/workspace-utils.js?v=30"></script>
+  <script src="./js/script.js?v=30"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
