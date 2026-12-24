@@ -180,8 +180,15 @@ html.light-mode #auth-screen .hover\:text-indigo-300:hover {
 
 /* Header (transparent wrapper, floating frosted capsule), Sidebar, Mobile Bottom Navigation */
 header > div {
-  background-color: rgba(16, 21, 33, 0.86);
-  border-color: rgba(255, 255, 255, 0.12);
+  background: linear-gradient(
+      120deg,
+      rgba(99, 102, 241, 0.26) 0%,
+      rgba(56, 189, 248, 0.18) 50%,
+      rgba(236, 72, 153, 0.2) 100%
+    ),
+    rgba(16, 21, 33, 0.84);
+  border-color: rgba(165, 180, 252, 0.3);
+  box-shadow: 0 12px 32px -10px rgba(79, 70, 229, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 #mobile-bottom-nav {
@@ -278,9 +285,14 @@ html.light-mode header {
 }
 
 html.light-mode header > div {
-  background-color: rgba(255, 255, 255, 0.88) !important;
-  border-color: rgba(15, 23, 42, 0.1) !important;
-  box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+  background: linear-gradient(
+    120deg,
+    rgba(224, 231, 255, 0.94) 0%,
+    rgba(207, 250, 254, 0.9) 50%,
+    rgba(252, 231, 243, 0.92) 100%
+  ) !important;
+  border-color: rgba(129, 140, 248, 0.3) !important;
+  box-shadow: 0 12px 30px -12px rgba(99, 102, 241, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
   color: #0f172a !important;
 }
 
