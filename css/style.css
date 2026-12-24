@@ -414,7 +414,8 @@ html.light-mode #share-modal,
 html.light-mode #install-modal,
 html.light-mode #empty-bin-modal,
 html.light-mode #delete-note-modal,
-html.light-mode #change-pass-modal {
+html.light-mode #change-pass-modal,
+html.light-mode #change-pin-modal {
   background-color: rgba(15, 23, 42, 0.45) !important;
 }
 
@@ -622,4 +623,13 @@ html.light-mode #profile-copy-email-btn[data-copied="true"] {
   background-color: #ecfdf5 !important;
   border-color: #34d399 !important;
   color: #047857 !important;
+}
+
+html.light-mode #change-pass-strength-track {
+  background-color: #e2e8f0 !important;
+}
+
+html.light-mode #toggle-change-pass-new-btn:hover,
+html.light-mode #toggle-change-pass-confirm-btn:hover {
+  color: #0f172a !important;
 }

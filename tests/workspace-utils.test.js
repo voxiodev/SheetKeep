@@ -22,6 +22,7 @@ const {
   pruneSelectedTags,
   noteMatchesSelectedTags,
   formatSelectedTagsSummary,
+  evaluatePasswordStrength,
   buildGasGetOptions,
   buildGasPostOptions,
   buildGasFormPostOptions,
@@ -325,5 +326,19 @@ test("toggleTagSelection, pruneSelectedTags, noteMatchesSelectedTags, and format
   assert.deepEqual(formatSelectedTagsSummary(["Work", "Urgent"], "all", 2), {
     heading: "2 Tags Selected",
     subheading: "Showing 2 notes matching Work and Urgent"
+  });
+});
+
+test("evaluatePasswordStrength classifies empty, weak, fair, good, and strong passwords", () => {
+  assert.deepEqual(evaluatePasswordStrength(""), { score: 0, label: "", level: "empty", percent: 0 });
+  assert.equal(evaluatePasswordStrength("123").level, "weak");
+  assert.equal(evaluatePasswordStrength("abcdef").level, "weak");
+  assert.equal(evaluatePasswordStrength("Abcdef1").level, "fair");
+  assert.equal(evaluatePasswordStrength("Abcdef1234").level, "good");
+  assert.deepEqual(evaluatePasswordStrength("Str0ng!Pass#99"), {
+    score: 4,
+    label: "Strong",
+    level: "strong",
+    percent: 100
   });
 });

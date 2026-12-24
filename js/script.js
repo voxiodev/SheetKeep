@@ -1083,6 +1083,7 @@ async function logoutUser(options) {
   closeEmptyBinModal();
   closeDeleteNoteModal();
   closeChangePassModal();
+  closeChangePinModal();
   setProfileEditMode(false);
 
   const badgeOut = document.getElementById("brand-badge-loggedout");
@@ -3379,9 +3380,49 @@ document.getElementById("delete-note-modal").addEventListener("click", (e) => {
 });
 
 // Change Password Modal (Apps Script reset_password via 4-Digit Security PIN)
+const EYE_OPEN_PATHS = '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>';
+const EYE_OFF_PATHS = '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>';
+
+function setPasswordFieldVisibility(inputId, btnId, iconId, show, fieldLabel) {
+  const input = document.getElementById(inputId);
+  const btn = document.getElementById(btnId);
+  const icon = document.getElementById(iconId);
+  if (input) input.type = show ? "text" : "password";
+  if (btn) btn.setAttribute("aria-label", (show ? "Hide " : "Show ") + fieldLabel);
+  if (icon) icon.innerHTML = show ? EYE_OFF_PATHS : EYE_OPEN_PATHS;
+}
+
+function updateChangePassStrengthUI(password) {
+  const bar = document.getElementById("change-pass-strength-bar");
+  const label = document.getElementById("change-pass-strength-label");
+  if (!bar || !label) return;
+  const result =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.evaluatePasswordStrength === "function"
+      ? window.SheetKeepUtils.evaluatePasswordStrength(password)
+      : { score: 0, label: "", level: "empty", percent: 0 };
+
+  const colorMap = {
+    empty: { bar: "transparent", text: "text-slate-400", label: "Enter a password" },
+    weak: { bar: "#f43f5e", text: "text-rose-400", label: "Weak" },
+    fair: { bar: "#f59e0b", text: "text-amber-400", label: "Fair" },
+    good: { bar: "#38bdf8", text: "text-sky-400", label: "Good" },
+    strong: { bar: "#10b981", text: "text-emerald-400", label: "Strong" }
+  };
+  const theme = colorMap[result.level] || colorMap.empty;
+  bar.style.width = result.percent + "%";
+  bar.style.backgroundColor = theme.bar;
+  label.textContent = result.label || theme.label;
+  label.className = "font-semibold " + theme.text;
+}
+
 function openChangePassModal() {
   document.getElementById("change-pass-pin").value = "";
   document.getElementById("change-pass-new").value = "";
+  const confirmEl = document.getElementById("change-pass-confirm");
+  if (confirmEl) confirmEl.value = "";
+  setPasswordFieldVisibility("change-pass-new", "toggle-change-pass-new-btn", "change-pass-new-eye-icon", false, "new password");
+  setPasswordFieldVisibility("change-pass-confirm", "toggle-change-pass-confirm-btn", "change-pass-confirm-eye-icon", false, "confirm password");
+  updateChangePassStrengthUI("");
   document.getElementById("change-pass-modal").classList.remove("hidden");
   document.getElementById("change-pass-pin").focus();
 }
@@ -3396,17 +3437,56 @@ document.getElementById("change-pass-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("change-pass-modal")) closeChangePassModal();
 });
 
+const changePassNewInput = document.getElementById("change-pass-new");
+if (changePassNewInput) {
+  changePassNewInput.addEventListener("input", () => updateChangePassStrengthUI(changePassNewInput.value));
+}
+
+const toggleChangePassNewBtn = document.getElementById("toggle-change-pass-new-btn");
+if (toggleChangePassNewBtn) {
+  toggleChangePassNewBtn.addEventListener("click", () => {
+    const inp = document.getElementById("change-pass-new");
+    setPasswordFieldVisibility(
+      "change-pass-new",
+      "toggle-change-pass-new-btn",
+      "change-pass-new-eye-icon",
+      inp ? inp.type === "password" : false,
+      "new password"
+    );
+  });
+}
+
+const toggleChangePassConfirmBtn = document.getElementById("toggle-change-pass-confirm-btn");
+if (toggleChangePassConfirmBtn) {
+  toggleChangePassConfirmBtn.addEventListener("click", () => {
+    const inp = document.getElementById("change-pass-confirm");
+    setPasswordFieldVisibility(
+      "change-pass-confirm",
+      "toggle-change-pass-confirm-btn",
+      "change-pass-confirm-eye-icon",
+      inp ? inp.type === "password" : false,
+      "confirm password"
+    );
+  });
+}
+
 document.getElementById("change-pass-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!session) return;
   const pin = document.getElementById("change-pass-pin").value.trim();
   const newPassword = document.getElementById("change-pass-new").value;
+  const confirmEl = document.getElementById("change-pass-confirm");
+  const confirmPassword = confirmEl ? confirmEl.value : newPassword;
   if (!/^\d{4}$/.test(pin)) {
     notify("error", "Invalid PIN", "Enter your 4-digit numeric Security PIN.");
     return;
   }
   if (newPassword.length < 6) {
     notify("error", "Weak Password", "New password must be at least 6 characters.");
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    notify("error", "Password Mismatch", "New password and confirm password must match.");
     return;
   }
   const btn = document.getElementById("change-pass-submit-btn");
@@ -3433,6 +3513,79 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
     btn.textContent = "Update Password";
   }
 });
+
+// Change Recovery PIN Modal (Apps Script update_pin verified by Current Password)
+function openChangePinModal() {
+  document.getElementById("change-pin-password").value = "";
+  document.getElementById("change-pin-new").value = "";
+  document.getElementById("change-pin-confirm").value = "";
+  document.getElementById("change-pin-modal").classList.remove("hidden");
+  document.getElementById("change-pin-password").focus();
+}
+function closeChangePinModal() {
+  const modal = document.getElementById("change-pin-modal");
+  if (modal) modal.classList.add("hidden");
+}
+const profileChangePinBtn = document.getElementById("profile-change-pin-btn");
+if (profileChangePinBtn) profileChangePinBtn.addEventListener("click", openChangePinModal);
+const changePinCancelBtn = document.getElementById("change-pin-cancel-btn");
+if (changePinCancelBtn) changePinCancelBtn.addEventListener("click", closeChangePinModal);
+const changePinCloseX = document.getElementById("change-pin-close-x");
+if (changePinCloseX) changePinCloseX.addEventListener("click", closeChangePinModal);
+const changePinModal = document.getElementById("change-pin-modal");
+if (changePinModal) {
+  changePinModal.addEventListener("click", (e) => {
+    if (e.target === changePinModal) closeChangePinModal();
+  });
+}
+
+const changePinForm = document.getElementById("change-pin-form");
+if (changePinForm) {
+  changePinForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!session) return;
+    const currentPassword = document.getElementById("change-pin-password").value;
+    const newPin = document.getElementById("change-pin-new").value.trim();
+    const confirmPin = document.getElementById("change-pin-confirm").value.trim();
+    if (!currentPassword) {
+      notify("error", "Password Required", "Enter your current password to verify this change.");
+      return;
+    }
+    if (!/^\d{4}$/.test(newPin)) {
+      notify("error", "Invalid PIN", "New recovery PIN must be exactly 4 digits.");
+      return;
+    }
+    if (newPin !== confirmPin) {
+      notify("error", "PIN Mismatch", "New PIN and confirmation PIN must match.");
+      return;
+    }
+    const btn = document.getElementById("change-pin-submit-btn");
+    btn.disabled = true;
+    btn.textContent = "Updating...";
+    try {
+      const res = await apiPost({
+        action: "update_pin",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        currentPassword,
+        newPin
+      });
+      if (res && res.success) {
+        closeChangePinModal();
+        notify("success", "Recovery PIN Updated", "Your 4-digit recovery PIN has been updated.", 4500);
+      } else if (res && /unsupported post action/i.test(String(res.message || ""))) {
+        notify("warning", "Redeploy Required", "Redeploy Code.gs to enable recovery PIN updates on the server.", 5000);
+      } else {
+        notify("error", "Update Failed", (res && res.message) || "Current password is incorrect.");
+      }
+    } catch (err) {
+      notify("error", "Connection Error", "Unable to connect right now. Please try again.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Update PIN";
+    }
+  });
+}
 
 // Profile Quick-Action Copy Email/Username Button
 let profileCopyResetTimer = null;
@@ -3927,6 +4080,7 @@ window.addEventListener("keydown", (e) => {
     closeEmptyBinModal();
     closeDeleteNoteModal();
     closeChangePassModal();
+    closeChangePinModal();
   }
 });
 

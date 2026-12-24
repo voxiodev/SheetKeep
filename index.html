@@ -60,7 +60,7 @@
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=30" />
+  <link rel="stylesheet" href="./css/style.css?v=32" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Navigation Bar -->
@@ -794,12 +794,14 @@
                   </button>
                 </div>
 
-                <div class="pt-4 flex items-center justify-between gap-3">
+                <div class="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <p class="text-sm font-semibold text-white">Recovery PIN</p>
-                    <p class="text-xs text-slate-400 mt-0.5">4-digit PIN set for account password resets</p>
+                    <p class="text-xs text-slate-400 mt-0.5">Change your 4-digit PIN used for account password resets.</p>
                   </div>
-                  <span class="text-xs font-medium text-emerald-400 whitespace-nowrap shrink-0">Configured</span>
+                  <button type="button" id="profile-change-pin-btn" class="inline-flex items-center justify-center rounded-xl border border-white/[0.1] bg-[#182034] px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-[#212B45] hover:text-white transition-colors whitespace-nowrap shrink-0 min-h-[40px]">
+                    Change PIN
+                  </button>
                 </div>
               </div>
             </div>
@@ -1131,12 +1133,41 @@
       </div>
       <p class="text-xs text-slate-400 leading-relaxed">Verify your 4-digit Security PIN to update your password.</p>
       <div>
-        <label for="change-pass-pin" class="block text-xs font-semibold text-slate-300 mb-1.5">4-Digit Security PIN</label>
-        <input id="change-pass-pin" type="password" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+        <label for="change-pass-pin" class="block text-xs font-semibold text-slate-300 mb-1.5">4-Digit Security PIN <span class="text-rose-400" aria-hidden="true">*</span></label>
+        <input id="change-pass-pin" type="password" inputmode="numeric" maxlength="4" required placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
       </div>
       <div>
-        <label for="change-pass-new" class="block text-xs font-semibold text-slate-300 mb-1.5">New Password (min 6 characters)</label>
-        <input id="change-pass-new" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+        <label for="change-pass-new" class="block text-xs font-semibold text-slate-300 mb-1.5">New Password (min 6 characters) <span class="text-rose-400" aria-hidden="true">*</span></label>
+        <div class="relative">
+          <input id="change-pass-new" type="password" autocomplete="new-password" required placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 pr-11 text-sm text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+          <button type="button" id="toggle-change-pass-new-btn" aria-label="Show new password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
+            <svg id="change-pass-new-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+        <div id="change-pass-strength-wrap" class="mt-2 space-y-1.5" aria-live="polite">
+          <div id="change-pass-strength-track" class="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+            <div id="change-pass-strength-bar" class="h-full w-0 rounded-full transition-all duration-200 ease-out"></div>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-slate-500">Password strength</span>
+            <span id="change-pass-strength-label" class="font-semibold text-slate-400">Enter a password</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <label for="change-pass-confirm" class="block text-xs font-semibold text-slate-300 mb-1.5">Confirm New Password <span class="text-rose-400" aria-hidden="true">*</span></label>
+        <div class="relative">
+          <input id="change-pass-confirm" type="password" autocomplete="new-password" required placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 pr-11 text-sm text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+          <button type="button" id="toggle-change-pass-confirm-btn" aria-label="Show confirm password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
+            <svg id="change-pass-confirm-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
       </div>
       <div class="flex items-center justify-end gap-2 pt-2">
         <button type="button" id="change-pass-cancel-btn" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white transition-colors min-h-[40px]">Cancel</button>
@@ -1145,13 +1176,42 @@
     </form>
   </div>
 
+  <!-- Change Recovery PIN Modal -->
+  <div id="change-pin-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="change-pin-modal-title">
+    <form id="change-pin-form" novalidate class="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto rounded-2xl bg-[#151B2B] border border-white/[0.12] p-6 shadow-2xl shadow-black/60 space-y-4">
+      <div class="flex items-center justify-between gap-3">
+        <h3 id="change-pin-modal-title" class="font-display text-lg font-bold text-white">Change Recovery PIN</h3>
+        <button type="button" id="change-pin-close-x" aria-label="Close change recovery PIN dialog" class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white min-h-[40px] min-w-[40px] flex items-center justify-center">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed">Verify your current password to set a new 4-digit recovery PIN.</p>
+      <div>
+        <label for="change-pin-password" class="block text-xs font-semibold text-slate-300 mb-1.5">Current Password</label>
+        <input id="change-pin-password" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+      </div>
+      <div>
+        <label for="change-pin-new" class="block text-xs font-semibold text-slate-300 mb-1.5">New 4-Digit Recovery PIN</label>
+        <input id="change-pin-new" type="password" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+      </div>
+      <div>
+        <label for="change-pin-confirm" class="block text-xs font-semibold text-slate-300 mb-1.5">Confirm New PIN</label>
+        <input id="change-pin-confirm" type="password" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" id="change-pin-cancel-btn" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white transition-colors min-h-[40px]">Cancel</button>
+        <button type="submit" id="change-pin-submit-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60 transition-all min-h-[40px]">Update PIN</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=30"></script>
-  <script src="./js/pwa.js?v=30"></script>
-  <script src="./js/workspace-utils.js?v=30"></script>
-  <script src="./js/script.js?v=30"></script>
+  <script src="./js/auth-session.js?v=32"></script>
+  <script src="./js/pwa.js?v=32"></script>
+  <script src="./js/workspace-utils.js?v=32"></script>
+  <script src="./js/script.js?v=32"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

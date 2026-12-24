@@ -410,3 +410,64 @@ test("Code.gs update_profile updates name and email/username, blocks duplicates,
   assert.equal(pubGet.data.ownerName, "Alice New");
 });
 
+test("Code.gs update_pin verifies current password, enforces 4 digits, and updates recovery PIN", () => {
+  const gas = createGasSandbox();
+
+  const user = gas.callPost({
+    action: "signup",
+    fullName: "PIN User",
+    email: "pinuser@example.com",
+    password: "password123",
+    pin: "1234"
+  }).data;
+
+  // Reject wrong password
+  const badPass = gas.callPost({
+    action: "update_pin",
+    userId: user.userId,
+    sessionToken: user.sessionToken,
+    currentPassword: "wrongpassword",
+    newPin: "5678"
+  });
+  assert.equal(badPass.success, false);
+  assert.match(badPass.message, /incorrect/i);
+
+  // Reject invalid PIN format
+  const badPin = gas.callPost({
+    action: "update_pin",
+    userId: user.userId,
+    sessionToken: user.sessionToken,
+    currentPassword: "password123",
+    newPin: "12ab"
+  });
+  assert.equal(badPin.success, false);
+
+  // Valid PIN change
+  const ok = gas.callPost({
+    action: "update_pin",
+    userId: user.userId,
+    sessionToken: user.sessionToken,
+    currentPassword: "password123",
+    newPin: "9876"
+  });
+  assert.equal(ok.success, true);
+
+  // Old PIN no longer resets password; new PIN succeeds
+  const oldReset = gas.callPost({
+    action: "reset_password",
+    email: "pinuser@example.com",
+    pin: "1234",
+    newPassword: "newpassword456"
+  });
+  assert.equal(oldReset.success, false);
+
+  const newReset = gas.callPost({
+    action: "reset_password",
+    email: "pinuser@example.com",
+    pin: "9876",
+    newPassword: "newpassword456"
+  });
+  assert.equal(newReset.success, true);
+});
+
+

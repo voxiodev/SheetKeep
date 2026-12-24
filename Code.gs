@@ -237,6 +237,8 @@ function doPost(e) {
         return handleSetTheme_(params);
       case "update_profile":
         return handleUpdateProfile_(params);
+      case "update_pin":
+        return handleUpdatePin_(params);
       case "add":
         return handleAddNote_(params);
       case "edit":
@@ -811,6 +813,41 @@ function handleUpdateProfile_(params) {
       fullName: fullName,
       email: email
     }
+  });
+}
+
+function handleUpdatePin_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var currentPassword = String(params.currentPassword || "");
+  var newPin = String(params.newPin || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!currentPassword) {
+    return jsonResponse_({ success: false, message: "Current password is required." });
+  }
+  if (!/^\d{4}$/.test(newPin)) {
+    return jsonResponse_({ success: false, message: "New recovery PIN must be exactly 4 digits." });
+  }
+
+  var h = auth.headerMap;
+  var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
+  if (!timingSafeEquals_(storedPassHash, sha256Hex_(currentPassword))) {
+    return jsonResponse_({ success: false, message: "Current password is incorrect." });
+  }
+
+  auth.sheet
+    .getRange(auth.rowIndex, h.PIN_Hash + 1)
+    .setNumberFormat("@")
+    .setValue(sha256Hex_(newPin));
+
+  return jsonResponse_({
+    success: true,
+    message: "Recovery PIN updated successfully."
   });
 }
 

@@ -433,6 +433,30 @@
     };
   }
 
+  function evaluatePasswordStrength(password) {
+    const raw = String(password === undefined || password === null ? "" : password);
+    if (!raw) {
+      return { score: 0, label: "", level: "empty", percent: 0 };
+    }
+    let points = 0;
+    if (raw.length >= 6) points += 1;
+    if (raw.length >= 10) points += 1;
+    if (/[a-z]/.test(raw) && /[A-Z]/.test(raw)) points += 1;
+    if (/\d/.test(raw)) points += 1;
+    if (/[^A-Za-z0-9]/.test(raw)) points += 1;
+
+    if (raw.length < 6 || points <= 2) {
+      return { score: 1, label: "Weak", level: "weak", percent: 25 };
+    }
+    if (points === 3) {
+      return { score: 2, label: "Fair", level: "fair", percent: 50 };
+    }
+    if (points === 4) {
+      return { score: 3, label: "Good", level: "good", percent: 75 };
+    }
+    return { score: 4, label: "Strong", level: "strong", percent: 100 };
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -456,6 +480,7 @@
     pruneSelectedTags: pruneSelectedTags,
     noteMatchesSelectedTags: noteMatchesSelectedTags,
     formatSelectedTagsSummary: formatSelectedTagsSummary,
+    evaluatePasswordStrength: evaluatePasswordStrength,
     buildGasGetOptions: buildGasGetOptions,
     buildGasPostOptions: buildGasPostOptions,
     buildGasFormPostOptions: buildGasFormPostOptions,
