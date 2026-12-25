@@ -626,3 +626,179 @@ test("notes support Reminder_At on add, fetch, edit, reminder action, and clear 
   assert.equal(fetchAfterTrash.data[0].Status, "Trashed");
   assert.equal(fetchAfterTrash.data[0].Reminder_At, "");
 });
+
+test("delete_account enforces session, email, password, and PIN checks and cascades user data cleanup", () => {
+  const gas = createGasSandbox();
+
+  const aliceSignup = gas.callPost({
+    action: "signup",
+    fullName: "Alice Delete",
+    email: "alice.del@example.com",
+    password: "StrongPassword1!",
+    pin: "2468"
+  });
+  assert.equal(aliceSignup.success, true);
+  const alice = aliceSignup.data;
+
+  const bobSignup = gas.callPost({
+    action: "signup",
+    fullName: "Bob Keep",
+    email: "bob.keep@example.com",
+    password: "OtherPassword2!",
+    pin: "1357"
+  });
+  assert.equal(bobSignup.success, true);
+  const bob = bobSignup.data;
+
+  // Add notes for both Alice and Bob
+  const aliceNote = gas.callPost({
+    action: "add",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    title: "Alice Private",
+    content: "Should be removed"
+  });
+  assert.equal(aliceNote.success, true);
+
+  const bobNote = gas.callPost({
+    action: "add",
+    userId: bob.userId,
+    sessionToken: bob.sessionToken,
+    title: "Bob Private",
+    content: "Should remain"
+  });
+  assert.equal(bobNote.success, true);
+
+  // Share Alice's note with Bob, and Bob's note with Alice
+  assert.equal(
+    gas.callPost({
+      action: "update_share",
+      userId: alice.userId,
+      sessionToken: alice.sessionToken,
+      noteId: aliceNote.data.Note_ID,
+      publicEnabled: true,
+      publicPermission: "view"
+    }).success,
+    true
+  );
+  assert.equal(
+    gas.callPost({
+      action: "add_collaborator",
+      userId: alice.userId,
+      sessionToken: alice.sessionToken,
+      noteId: aliceNote.data.Note_ID,
+      email: "bob.keep@example.com",
+      permission: "edit"
+    }).success,
+    true
+  );
+  assert.equal(
+    gas.callPost({
+      action: "add_collaborator",
+      userId: bob.userId,
+      sessionToken: bob.sessionToken,
+      noteId: bobNote.data.Note_ID,
+      email: "alice.del@example.com",
+      permission: "view"
+    }).success,
+    true
+  );
+
+  // Invalid session rejected
+  const badSession = gas.callPost({
+    action: "delete_account",
+    userId: alice.userId,
+    sessionToken: "wrong-token",
+    email: "alice.del@example.com",
+    password: "StrongPassword1!",
+    pin: "2468"
+  });
+  assert.equal(badSession.success, false);
+  assert.equal(badSession.code, "UNAUTHORIZED");
+
+  // Wrong email rejected
+  const badEmail = gas.callPost({
+    action: "delete_account",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "bob.keep@example.com",
+    password: "StrongPassword1!",
+    pin: "2468"
+  });
+  assert.equal(badEmail.success, false);
+  assert.equal(badEmail.code, "INVALID_CREDENTIALS");
+
+  // Wrong password rejected
+  const badPass = gas.callPost({
+    action: "delete_account",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "alice.del@example.com",
+    password: "WrongPassword!",
+    pin: "2468"
+  });
+  assert.equal(badPass.success, false);
+  assert.equal(badPass.code, "INVALID_CREDENTIALS");
+
+  // Wrong PIN rejected
+  const badPin = gas.callPost({
+    action: "delete_account",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "alice.del@example.com",
+    password: "StrongPassword1!",
+    pin: "9999"
+  });
+  assert.equal(badPin.success, false);
+  assert.equal(badPin.code, "INVALID_CREDENTIALS");
+
+  // Alice's note is still intact after rejected attempts
+  const stillThere = gas.callGet({
+    action: "fetch",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken
+  });
+  assert.equal(stillThere.success, true);
+  assert.equal(stillThere.data.length, 1);
+
+  // Valid deletion succeeds
+  const delRes = gas.callPost({
+    action: "delete_account",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "ALICE.DEL@example.com",
+    password: "StrongPassword1!",
+    pin: "2468"
+  });
+  assert.equal(delRes.success, true);
+
+  // Alice can no longer log in or validate session
+  assert.equal(
+    gas.callPost({ action: "login", email: "alice.del@example.com", password: "StrongPassword1!" }).success,
+    false
+  );
+  assert.equal(
+    gas.callGet({ action: "check_session", userId: alice.userId, sessionToken: alice.sessionToken }).success,
+    false
+  );
+
+  // Verify Alice's rows are completely removed from every sheet while Bob's stay intact
+  const usersRows = gas.ss.getSheetByName("Users_Data").getDataRange().getValues();
+  assert.equal(usersRows.length, 2); // header + Bob
+  assert.equal(usersRows[1][2], "bob.keep@example.com");
+
+  const notesRows = gas.ss.getSheetByName("Notes_Data").getDataRange().getValues();
+  assert.equal(notesRows.length, 2); // header + Bob's note
+  assert.equal(notesRows[1][1], bob.userId);
+
+  const sharedRows = gas.ss.getSheetByName("Shared_Notes").getDataRange().getValues();
+  assert.equal(sharedRows.length, 2); // header + Bob's share (created when Alice was added as collaborator)
+  assert.equal(sharedRows[1][2], bob.userId);
+
+  const collabRows = gas.ss.getSheetByName("Note_Collaborators").getDataRange().getValues();
+  assert.equal(collabRows.length, 1); // header only; both Alice-owned and Alice-collab rows removed
+
+  const sessionRows = gas.ss.getSheetByName("User_Sessions").getDataRange().getValues();
+  assert.ok(sessionRows.slice(1).every((r) => r[1] === bob.userId));
+});
+

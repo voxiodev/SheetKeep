@@ -240,6 +240,8 @@ function doPost(e) {
         return handleResetPassword_(params);
       case "logout":
         return handleLogout_(params);
+      case "delete_account":
+        return handleDeleteAccount_(params);
       case "set_theme":
         return handleSetTheme_(params);
       case "update_profile":
@@ -951,6 +953,127 @@ function handleLogout_(params) {
     .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
 
   return jsonResponse_({ success: true });
+}
+
+function deleteRowsByPredicate_(sheet, predicate) {
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  var data = sheet.getDataRange().getValues();
+  var deleted = 0;
+  for (var r = data.length - 1; r >= 1; r--) {
+    if (predicate(data[r])) {
+      sheet.deleteRow(r + 1);
+      deleted++;
+    }
+  }
+  return deleted;
+}
+
+function handleDeleteAccount_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var email = String(params.email || "").trim().toLowerCase();
+  var password = String(params.password || "");
+  var pin = String(params.pin || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({
+      success: false,
+      code: "UNAUTHORIZED",
+      message: "Unauthorized: Invalid session."
+    });
+  }
+
+  if (!email) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Email or username is required."
+    });
+  }
+  if (!password) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Password is required."
+    });
+  }
+  if (!/^\d{4}$/.test(pin)) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Enter your 4-digit Security PIN."
+    });
+  }
+
+  var h = auth.headerMap;
+  var storedEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
+  var storedPinHash = String(auth.rowData[h.PIN_Hash] || "").trim();
+
+  if (email !== storedEmail) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Email or username does not match this account."
+    });
+  }
+  if (!timingSafeEquals_(storedPassHash, sha256Hex_(password))) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Password is incorrect."
+    });
+  }
+  if (!timingSafeEquals_(storedPinHash, sha256Hex_(pin))) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Security PIN is incorrect."
+    });
+  }
+
+  var notesSheet = ss.getSheetByName("Notes_Data");
+  if (notesSheet) {
+    var nh = getHeaderMap_(notesSheet);
+    deleteRowsByPredicate_(notesSheet, function (row) {
+      return String(row[nh.User_ID] || "").trim() === userId;
+    });
+  }
+
+  var sharedSheet = ss.getSheetByName("Shared_Notes");
+  if (sharedSheet) {
+    var sh = getHeaderMap_(sharedSheet);
+    deleteRowsByPredicate_(sharedSheet, function (row) {
+      return String(row[sh.Owner_ID] || "").trim() === userId;
+    });
+  }
+
+  var collabSheet = ss.getSheetByName("Note_Collaborators");
+  if (collabSheet) {
+    var ch = getHeaderMap_(collabSheet);
+    deleteRowsByPredicate_(collabSheet, function (row) {
+      var ownerMatch = String(row[ch.Owner_ID] || "").trim() === userId;
+      var collabEmailMatch = String(row[ch.Collaborator_Email] || "").trim().toLowerCase() === storedEmail;
+      return ownerMatch || collabEmailMatch;
+    });
+  }
+
+  var sessionsSheet = ss.getSheetByName("User_Sessions");
+  if (sessionsSheet) {
+    var ush = getHeaderMap_(sessionsSheet);
+    deleteRowsByPredicate_(sessionsSheet, function (row) {
+      return String(row[ush.User_ID] || "").trim() === userId;
+    });
+  }
+
+  auth.sheet.deleteRow(auth.rowIndex);
+
+  return jsonResponse_({
+    success: true,
+    message: "Your account and all saved data have been permanently deleted."
+  });
 }
 
 /* ============================================================================

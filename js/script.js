@@ -1568,6 +1568,7 @@ async function logoutUser(options) {
   closeDeleteNoteModal();
   closeChangePassModal();
   closeChangePinModal();
+  closeDeleteAccountModals();
   setProfileEditMode(false);
 
   const badgeOut = document.getElementById("brand-badge-loggedout");
@@ -4368,6 +4369,207 @@ if (changePinForm) {
   });
 }
 
+// Delete Account Two-Step Modal Flow (Verify Email/Username, Password & PIN -> Final Confirm)
+let pendingDeleteAccountCreds = null;
+let deleteAccountInFlight = false;
+
+function clearDeleteAccountInputs() {
+  pendingDeleteAccountCreds = null;
+  const emailEl = document.getElementById("del-acct-email");
+  const passEl = document.getElementById("del-acct-password");
+  const pinEl = document.getElementById("del-acct-pin");
+  if (emailEl) emailEl.value = "";
+  if (passEl) passEl.value = "";
+  if (pinEl) pinEl.value = "";
+  setPasswordFieldVisibility("del-acct-password", "toggle-del-acct-password-btn", "del-acct-password-eye-icon", false, "password");
+}
+
+function setDeleteAccountConfirmBusy(busy) {
+  deleteAccountInFlight = Boolean(busy);
+  const yesBtn = document.getElementById("del-acct-confirm-yes-btn");
+  const cancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
+  const closeX = document.getElementById("del-acct-confirm-close-x");
+  const spinner = document.getElementById("del-acct-spinner");
+  const label = document.getElementById("del-acct-confirm-label");
+  if (yesBtn) yesBtn.disabled = deleteAccountInFlight;
+  if (cancelBtn) cancelBtn.disabled = deleteAccountInFlight;
+  if (closeX) closeX.disabled = deleteAccountInFlight;
+  if (spinner) spinner.classList.toggle("hidden", !deleteAccountInFlight);
+  if (label) label.textContent = deleteAccountInFlight ? "Deleting..." : "Yes, Delete";
+}
+
+function openDeleteAccountModal() {
+  if (!session) return;
+  clearDeleteAccountInputs();
+  const modal = document.getElementById("delete-account-modal");
+  if (modal) modal.classList.remove("hidden");
+  const emailEl = document.getElementById("del-acct-email");
+  if (emailEl) emailEl.focus();
+}
+
+function closeDeleteAccountModals(force) {
+  if (deleteAccountInFlight && !force) return;
+  const step1 = document.getElementById("delete-account-modal");
+  const step2 = document.getElementById("delete-account-confirm-modal");
+  if (step1) step1.classList.add("hidden");
+  if (step2) step2.classList.add("hidden");
+  setDeleteAccountConfirmBusy(false);
+  clearDeleteAccountInputs();
+}
+
+function openDeleteAccountConfirmModal(creds) {
+  pendingDeleteAccountCreds = creds;
+  const step1 = document.getElementById("delete-account-modal");
+  const step2 = document.getElementById("delete-account-confirm-modal");
+  const emailDisplay = document.getElementById("del-acct-confirm-email");
+  if (emailDisplay) emailDisplay.textContent = creds.email;
+  if (step1) step1.classList.add("hidden");
+  setDeleteAccountConfirmBusy(false);
+  if (step2) step2.classList.remove("hidden");
+  const cancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
+  if (cancelBtn) cancelBtn.focus();
+}
+
+const profileDeleteAccountBtn = document.getElementById("profile-delete-account-btn");
+if (profileDeleteAccountBtn) profileDeleteAccountBtn.addEventListener("click", openDeleteAccountModal);
+
+const delAcctCloseX = document.getElementById("del-acct-close-x");
+if (delAcctCloseX) delAcctCloseX.addEventListener("click", () => closeDeleteAccountModals());
+
+const delAcctCancelBtn = document.getElementById("del-acct-cancel-btn");
+if (delAcctCancelBtn) delAcctCancelBtn.addEventListener("click", () => closeDeleteAccountModals());
+
+const delAcctModal = document.getElementById("delete-account-modal");
+if (delAcctModal) {
+  delAcctModal.addEventListener("click", (e) => {
+    if (e.target === delAcctModal) closeDeleteAccountModals();
+  });
+}
+
+const delAcctConfirmCloseX = document.getElementById("del-acct-confirm-close-x");
+if (delAcctConfirmCloseX) delAcctConfirmCloseX.addEventListener("click", () => closeDeleteAccountModals());
+
+const delAcctConfirmCancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
+if (delAcctConfirmCancelBtn) delAcctConfirmCancelBtn.addEventListener("click", () => closeDeleteAccountModals());
+
+const delAcctConfirmModal = document.getElementById("delete-account-confirm-modal");
+if (delAcctConfirmModal) {
+  delAcctConfirmModal.addEventListener("click", (e) => {
+    if (e.target === delAcctConfirmModal) closeDeleteAccountModals();
+  });
+}
+
+const toggleDelAcctPasswordBtn = document.getElementById("toggle-del-acct-password-btn");
+if (toggleDelAcctPasswordBtn) {
+  toggleDelAcctPasswordBtn.addEventListener("click", () => {
+    const inp = document.getElementById("del-acct-password");
+    setPasswordFieldVisibility(
+      "del-acct-password",
+      "toggle-del-acct-password-btn",
+      "del-acct-password-eye-icon",
+      inp ? inp.type === "password" : false,
+      "password"
+    );
+  });
+}
+
+const delAcctPinInput = document.getElementById("del-acct-pin");
+if (delAcctPinInput) {
+  delAcctPinInput.addEventListener("input", () => {
+    const digitsOnly = delAcctPinInput.value.replace(/\D/g, "").slice(0, 4);
+    if (delAcctPinInput.value !== digitsOnly) delAcctPinInput.value = digitsOnly;
+  });
+}
+
+const deleteAccountForm = document.getElementById("delete-account-form");
+if (deleteAccountForm) {
+  deleteAccountForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!session) return;
+    const email = (document.getElementById("del-acct-email").value || "").trim();
+    const password = document.getElementById("del-acct-password").value || "";
+    const pin = (document.getElementById("del-acct-pin").value || "").trim();
+
+    if (!email) {
+      notify("error", "Required Field", "Enter your email or username.");
+      document.getElementById("del-acct-email").focus();
+      return;
+    }
+    if (email.toLowerCase() !== String(session.email || "").trim().toLowerCase()) {
+      notify("error", "Account Mismatch", "Email or username does not match your signed-in account.");
+      document.getElementById("del-acct-email").focus();
+      return;
+    }
+    if (!password) {
+      notify("error", "Required Field", "Enter your account password.");
+      document.getElementById("del-acct-password").focus();
+      return;
+    }
+    if (!/^\d{4}$/.test(pin)) {
+      notify("error", "Invalid PIN", "Enter your 4-digit numeric Security PIN.");
+      document.getElementById("del-acct-pin").focus();
+      return;
+    }
+
+    openDeleteAccountConfirmModal({ email, password, pin });
+  });
+}
+
+const delAcctConfirmYesBtn = document.getElementById("del-acct-confirm-yes-btn");
+if (delAcctConfirmYesBtn) {
+  delAcctConfirmYesBtn.addEventListener("click", async () => {
+    if (!session || !pendingDeleteAccountCreds || deleteAccountInFlight) return;
+    const activeUserId = session.userId;
+    const activeToken = session.sessionToken;
+    const creds = pendingDeleteAccountCreds;
+    setDeleteAccountConfirmBusy(true);
+    try {
+      const res = await apiPost({
+        action: "delete_account",
+        userId: activeUserId,
+        sessionToken: activeToken,
+        email: creds.email,
+        password: creds.password,
+        pin: creds.pin
+      });
+      if (res && res.success) {
+        safeStorage.remove("sheetkeep_cache_" + activeUserId);
+        safeStorage.remove("sheetkeep_pins_" + activeUserId);
+        safeStorage.remove("sheetkeep_reminders_" + activeUserId);
+        safeStorage.remove("sheetkeep_fired_reminders_" + activeUserId);
+        closeDeleteAccountModals(true);
+        await logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });
+        notify("success", "Account Deleted", "Your account and all saved data have been permanently deleted.", 6000);
+      } else if (res && /unsupported post action/i.test(String(res.message || ""))) {
+        closeDeleteAccountModals(true);
+        notify("warning", "Redeploy Required", "Redeploy Code.gs to enable permanent account deletion on the server.", 6000);
+      } else if (res && res.code === "INVALID_CREDENTIALS") {
+        setDeleteAccountConfirmBusy(false);
+        const step2 = document.getElementById("delete-account-confirm-modal");
+        const step1 = document.getElementById("delete-account-modal");
+        if (step2) step2.classList.add("hidden");
+        if (step1) step1.classList.remove("hidden");
+        pendingDeleteAccountCreds = null;
+        const passEl = document.getElementById("del-acct-password");
+        const pinEl = document.getElementById("del-acct-pin");
+        if (passEl) passEl.value = "";
+        if (pinEl) pinEl.value = "";
+        if (passEl) passEl.focus();
+        notify("error", "Verification Failed", res.message || "Email, password, or PIN is incorrect.", 5000);
+      } else if (res && res.code === "UNAUTHORIZED") {
+        closeDeleteAccountModals(true);
+        notify("error", "Session Expired", "Please sign in again before deleting your account.", 5000);
+      } else {
+        setDeleteAccountConfirmBusy(false);
+        notify("error", "Delete Failed", (res && res.message) || "Unable to delete account right now.");
+      }
+    } catch (err) {
+      setDeleteAccountConfirmBusy(false);
+      notify("error", "Connection Error", "Unable to connect right now. Please try again.");
+    }
+  });
+}
+
 // Profile Quick-Action Copy Email/Username Button
 let profileCopyResetTimer = null;
 const profileCopyEmailBtn = document.getElementById("profile-copy-email-btn");
@@ -4862,6 +5064,7 @@ window.addEventListener("keydown", (e) => {
     closeDeleteNoteModal();
     closeChangePassModal();
     closeChangePinModal();
+    closeDeleteAccountModals();
   }
 });
 

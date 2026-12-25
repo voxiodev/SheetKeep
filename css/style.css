@@ -577,8 +577,36 @@ html.light-mode #install-modal,
 html.light-mode #empty-bin-modal,
 html.light-mode #delete-note-modal,
 html.light-mode #change-pass-modal,
-html.light-mode #change-pin-modal {
+html.light-mode #change-pin-modal,
+html.light-mode #delete-account-modal,
+html.light-mode #delete-account-confirm-modal {
   background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+html.light-mode #profile-delete-account-section {
+  border-color: rgba(225, 29, 72, 0.28) !important;
+  background-color: #fff1f2 !important;
+}
+
+html.light-mode #profile-delete-account-section h2 {
+  color: #be123c !important;
+}
+
+html.light-mode #profile-delete-account-btn {
+  background-color: #ffe4e6 !important;
+  border-color: rgba(225, 29, 72, 0.4) !important;
+  color: #be123c !important;
+}
+
+html.light-mode #profile-delete-account-btn:hover {
+  background-color: #e11d48 !important;
+  border-color: #e11d48 !important;
+  color: #ffffff !important;
+}
+
+html.light-mode #delete-account-modal form,
+html.light-mode #delete-account-confirm-modal > div {
+  border-color: rgba(225, 29, 72, 0.35) !important;
 }
 
 html.light-mode #offline-banner {
