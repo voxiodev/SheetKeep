@@ -865,6 +865,97 @@ html.light-mode #edit-view-category {
   color: #4338ca !important;
 }
 
+#edit-format-toolbar .edit-fmt-btn:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 1px;
+}
+
+html.light-mode #edit-format-toolbar {
+  background-color: #f1f5f9 !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.light-mode #edit-format-toolbar .edit-fmt-btn {
+  color: #334155 !important;
+}
+
+html.light-mode #edit-format-toolbar .edit-fmt-btn:hover {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+#edit-format-toolbar .edit-fmt-btn[aria-pressed="true"] {
+  background-color: rgba(99, 102, 241, 0.25);
+  color: #e0e7ff;
+  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.45);
+}
+
+html.light-mode #edit-format-toolbar .edit-fmt-btn[aria-pressed="true"] {
+  background-color: #e0e7ff !important;
+  color: #4338ca !important;
+  box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.3) !important;
+}
+
+#edit-content-editor {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#edit-content-editor[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: #64748b;
+  pointer-events: none;
+}
+
+html.light-mode #edit-content-editor[data-empty="true"]::before {
+  color: #94a3b8;
+}
+
+#edit-content-editor:focus {
+  border-color: #6366f1 !important;
+}
+
+#edit-content-editor ul,
+#edit-view-content ul,
+.note-body-formatted ul {
+  list-style-type: disc;
+  padding-left: 1.35rem;
+  margin: 0.2rem 0;
+}
+
+#edit-content-editor ol,
+#edit-view-content ol,
+.note-body-formatted ol {
+  list-style-type: decimal;
+  padding-left: 1.35rem;
+  margin: 0.2rem 0;
+}
+
+#edit-content-editor li,
+#edit-view-content li,
+.note-body-formatted li {
+  display: list-item;
+  margin: 0.08rem 0;
+}
+
+#edit-content-editor strong,
+#edit-content-editor b,
+#edit-view-content strong,
+.note-body-formatted strong {
+  font-weight: 700;
+}
+
+#edit-content-editor em,
+#edit-content-editor i,
+#edit-view-content em,
+.note-body-formatted em {
+  font-style: italic;
+}
+
+.note-body-formatted > div:empty {
+  height: 0.5rem;
+}
+
 /* Multi-Select Tag Filtering */
 .tag-match-btn[aria-pressed="true"] {
   background-color: #24304d;

@@ -1,9 +1,12 @@
 const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const {
   COOKIE_NAME,
   DEFAULT_MAX_AGE_SEC,
   deriveKey,
+  sanitizeSessionPayload,
   sealSession,
   unsealSession,
   parseCookies,
@@ -15,10 +18,84 @@ const { createShareStore } = require('./lib/share-store');
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
-const SESSION_KEY = deriveKey(process.env.SESSION_SECRET);
+const DATA_DIR = path.join(__dirname, '.data');
+
+function loadPersistentSessionSecret() {
+  if (typeof process.env.SESSION_SECRET === 'string' && process.env.SESSION_SECRET.trim().length > 0) {
+    return process.env.SESSION_SECRET.trim();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('Warning: SESSION_SECRET env var is not set; using persisted secret in .data/.session_secret.');
+  }
+  const secretPath = path.join(DATA_DIR, '.session_secret');
+  try {
+    if (fs.existsSync(secretPath)) {
+      const existing = fs.readFileSync(secretPath, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretPath, generated, { mode: 0o600, encoding: 'utf8' });
+    return generated;
+  } catch (_err) {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+function resolveAppsScriptUrl() {
+  if (typeof process.env.APPS_SCRIPT_URL === 'string' && process.env.APPS_SCRIPT_URL.trim()) {
+    return process.env.APPS_SCRIPT_URL.trim();
+  }
+  try {
+    const scriptSrc = fs.readFileSync(path.join(__dirname, 'js', 'script.js'), 'utf8');
+    const match = scriptSrc.match(/const\s+SCRIPT_URL\s*=\s*"([^"]+)"/);
+    if (match && match[1]) return match[1].trim();
+  } catch (_err) {}
+  return '';
+}
+
+const SESSION_KEY = deriveKey(loadPersistentSessionSecret());
+const APPS_SCRIPT_URL = resolveAppsScriptUrl();
 const shareStore = createShareStore({
-  filePath: path.join(__dirname, '.data', 'shares.json')
+  filePath: path.join(DATA_DIR, 'shares.json')
 });
+
+async function verifySessionWithBackend(userId, sessionToken) {
+  if (!APPS_SCRIPT_URL) {
+    return { ok: false, status: 503, message: 'Session verification backend is not configured.' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'check_session',
+        userId,
+        sessionToken
+      }),
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (_err) {}
+    if (!res.ok || !json) {
+      return { ok: false, status: 503, message: 'Unable to verify session right now.' };
+    }
+    if (json.success !== true) {
+      return { ok: false, status: 401, message: json.message || 'Invalid session.' };
+    }
+    return { ok: true, data: (json.data && typeof json.data === 'object') ? json.data : {} };
+  } catch (_err) {
+    return { ok: false, status: 503, message: 'Unable to reach authentication server.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -53,12 +130,27 @@ app.get('/api/session', (req, res) => {
   return res.json({ authenticated: true, data: session, apiToken: sealed });
 });
 
-app.post('/api/session', (req, res) => {
+app.post('/api/session', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!isValidCsrfRequest(req)) {
     return res.status(403).json({ success: false, message: 'Forbidden origin.' });
   }
-  const sealed = sealSession(req.body, SESSION_KEY, DEFAULT_MAX_AGE_SEC);
+  const candidate = sanitizeSessionPayload(req.body);
+  if (!candidate) {
+    return res.status(400).json({ success: false, message: 'Invalid session payload.' });
+  }
+  const check = await verifySessionWithBackend(candidate.userId, candidate.sessionToken);
+  if (!check.ok) {
+    return res.status(check.status || 401).json({ success: false, message: check.message });
+  }
+  const verifiedPayload = {
+    userId: check.data.userId || candidate.userId,
+    fullName: check.data.fullName || candidate.fullName,
+    email: check.data.email || candidate.email,
+    sessionToken: candidate.sessionToken,
+    theme: check.data.theme || candidate.theme
+  };
+  const sealed = sealSession(verifiedPayload, SESSION_KEY, DEFAULT_MAX_AGE_SEC);
   if (!sealed) {
     return res.status(400).json({ success: false, message: 'Invalid session payload.' });
   }

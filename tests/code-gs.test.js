@@ -76,6 +76,9 @@ function createGasSandbox() {
     }
   };
 
+  const propsStore = new Map();
+  const cacheStore = new Map();
+
   const sandbox = {
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss
@@ -84,6 +87,19 @@ function createGasSandbox() {
       getScriptLock: () => ({
         waitLock: () => {},
         releaseLock: () => {}
+      })
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => (propsStore.has(k) ? propsStore.get(k) : null),
+        setProperty: (k, v) => { propsStore.set(k, String(v)); }
+      })
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => (cacheStore.has(k) ? cacheStore.get(k) : null),
+        put: (k, v) => { cacheStore.set(k, String(v)); },
+        remove: (k) => { cacheStore.delete(k); }
       })
     },
     Utilities: {
@@ -801,4 +817,103 @@ test("delete_account enforces session, email, password, and PIN checks and casca
   const sessionRows = gas.ss.getSheetByName("User_Sessions").getDataRange().getValues();
   assert.ok(sessionRows.slice(1).every((r) => r[1] === bob.userId));
 });
+
+test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_session data, and trash/purge share cleanup", () => {
+  const gas = createGasSandbox();
+
+  // Signup stores salted v2$ hashes (never raw SHA-256)
+  const su = gas.callPost({
+    action: "signup",
+    fullName: "Sec User",
+    email: "sec@example.com",
+    password: "MyPassword1!",
+    pin: "4321",
+    theme: "light"
+  });
+  assert.equal(su.success, true);
+  const { userId, sessionToken } = su.data;
+
+  const usersSheet = gas.ss.getSheetByName("Users_Data");
+  const uRows = usersSheet.getDataRange().getValues();
+  assert.ok(String(uRows[1][3]).startsWith("v2$"));
+  assert.ok(String(uRows[1][4]).startsWith("v2$"));
+
+  // check_session returns verified user profile fields
+  const cs = gas.callPost({ action: "check_session", userId, sessionToken });
+  assert.equal(cs.success, true);
+  assert.equal(cs.data.valid, true);
+  assert.equal(cs.data.userId, userId);
+  assert.equal(cs.data.email, "sec@example.com");
+  assert.equal(cs.data.fullName, "Sec User");
+  assert.equal(cs.data.theme, "light");
+
+  // Unified login error message prevents account enumeration
+  const unknownLogin = gas.callPost({ action: "login", email: "nobody@example.com", password: "wrong" });
+  const wrongPwLogin = gas.callPost({ action: "login", email: "sec@example.com", password: "wrong" });
+  assert.equal(unknownLogin.success, false);
+  assert.equal(wrongPwLogin.success, false);
+  assert.equal(unknownLogin.message, wrongPwLogin.message);
+
+  // Rate limit triggers after 5 failed login attempts
+  for (let i = 0; i < 4; i++) {
+    gas.callPost({ action: "login", email: "sec@example.com", password: "wrong" });
+  }
+  const blockedLogin = gas.callPost({ action: "login", email: "sec@example.com", password: "MyPassword1!" });
+  assert.equal(blockedLogin.success, false);
+  assert.equal(blockedLogin.code, "RATE_LIMITED");
+
+  // Unified reset_password error message
+  const unknownReset = gas.callPost({ action: "reset_password", email: "nobody@example.com", pin: "1111", newPassword: "NewPassword1!" });
+  const wrongPinReset = gas.callPost({ action: "reset_password", email: "sec@example.com", pin: "1111", newPassword: "NewPassword1!" });
+  assert.equal(unknownReset.message, wrongPinReset.message);
+
+  // Legacy unsalted SHA-256 hash transparently upgrades to v2$ on successful login
+  const legacyHash = crypto.createHash("sha256").update("LegacyPass1!").digest("hex");
+  usersSheet.getRange(2, 4).setValue(legacyHash);
+  const su2 = gas.callPost({
+    action: "signup",
+    fullName: "Legacy User",
+    email: "legacy@example.com",
+    password: "LegacyPass1!",
+    pin: "5555"
+  });
+  assert.equal(su2.success, true);
+  usersSheet.getRange(3, 4).setValue(legacyHash);
+  const legacyLogin = gas.callPost({ action: "login", email: "legacy@example.com", password: "LegacyPass1!" });
+  assert.equal(legacyLogin.success, true);
+  assert.ok(String(usersSheet.getDataRange().getValues()[2][3]).startsWith("v2$"));
+
+  // Trashing a shared note disables its public link
+  const noteRes = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken,
+    title: "Shared Secret",
+    content: "Top secret"
+  });
+  assert.equal(noteRes.success, true);
+  const shareRes = gas.callPost({
+    action: "update_share",
+    userId,
+    sessionToken,
+    noteId: noteRes.data.Note_ID,
+    publicEnabled: true,
+    publicPermission: "view"
+  });
+  assert.equal(shareRes.success, true);
+  assert.equal(shareRes.data.publicEnabled, true);
+  const trashRes = gas.callPost({ action: "trash", userId, sessionToken, noteId: noteRes.data.Note_ID });
+  assert.equal(trashRes.success, true);
+  const afterTrashPub = gas.callGet({ action: "get_public_share", token: shareRes.data.publicToken });
+  assert.equal(afterTrashPub.success, false);
+
+  // Expiring a trashed note cleans up its Shared_Notes row during fetch/purgeExpiredTrash_
+  const notesSheet = gas.ss.getSheetByName("Notes_Data");
+  notesSheet.getRange(2, 10).setValue("01-01-2020 12:00:00 PM"); // Trashed_At well past 30 days
+  const fetchRes = gas.callGet({ action: "fetch", userId, sessionToken });
+  assert.equal(fetchRes.success, true);
+  assert.equal(fetchRes.purgedCount, 1);
+  assert.equal(gas.ss.getSheetByName("Shared_Notes").getDataRange().getValues().length, 1); // header only
+});
+
 

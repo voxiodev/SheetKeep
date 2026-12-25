@@ -37,7 +37,10 @@
   }
 
   function escapeCsvCell(value) {
-    const str = value === null || value === undefined ? "" : String(value);
+    let str = value === null || value === undefined ? "" : String(value);
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = "'" + str;
+    }
     if (/[",\r\n]/.test(str)) {
       return '"' + str.replace(/"/g, '""') + '"';
     }
@@ -595,6 +598,252 @@
     };
   }
 
+  function countTrailingStars(str) {
+    let count = 0;
+    for (let i = str.length - 1; i >= 0 && str[i] === "*"; i -= 1) {
+      count += 1;
+    }
+    return count;
+  }
+
+  function countLeadingStars(str) {
+    let count = 0;
+    for (let i = 0; i < str.length && str[i] === "*"; i += 1) {
+      count += 1;
+    }
+    return count;
+  }
+
+  function applyTextFormat(text, selStart, selEnd, format) {
+    const str = text === null || text === undefined ? "" : String(text);
+    const len = str.length;
+    let start = typeof selStart === "number" && Number.isFinite(selStart) ? Math.floor(selStart) : len;
+    let end = typeof selEnd === "number" && Number.isFinite(selEnd) ? Math.floor(selEnd) : start;
+    start = Math.max(0, Math.min(len, start));
+    end = Math.max(0, Math.min(len, end));
+    if (start > end) {
+      const tmp = start;
+      start = end;
+      end = tmp;
+    }
+
+    const before = str.slice(0, start);
+    const selected = str.slice(start, end);
+    const after = str.slice(end);
+
+    if (format === "bold") {
+      if (selected.length >= 4 && selected.startsWith("**") && selected.endsWith("**")) {
+        const inner = selected.slice(2, -2);
+        return {
+          value: before + inner + after,
+          selectionStart: start,
+          selectionEnd: start + inner.length
+        };
+      }
+      if (before.endsWith("**") && after.startsWith("**")) {
+        return {
+          value: before.slice(0, -2) + selected + after.slice(2),
+          selectionStart: start - 2,
+          selectionEnd: end - 2
+        };
+      }
+      if (selected.length > 0) {
+        return {
+          value: before + "**" + selected + "**" + after,
+          selectionStart: start + 2,
+          selectionEnd: end + 2
+        };
+      }
+      const placeholder = "bold text";
+      return {
+        value: before + "**" + placeholder + "**" + after,
+        selectionStart: start + 2,
+        selectionEnd: start + 2 + placeholder.length
+      };
+    }
+
+    if (format === "italic") {
+      const lead = countLeadingStars(selected);
+      const trail = countTrailingStars(selected);
+      if (lead % 2 === 1 && trail % 2 === 1 && selected.length >= lead + trail) {
+        const inner = selected.slice(1, -1);
+        return {
+          value: before + inner + after,
+          selectionStart: start,
+          selectionEnd: start + inner.length
+        };
+      }
+      const beforeStars = countTrailingStars(before);
+      const afterStars = countLeadingStars(after);
+      if (beforeStars % 2 === 1 && afterStars % 2 === 1) {
+        return {
+          value: before.slice(0, -1) + selected + after.slice(1),
+          selectionStart: start - 1,
+          selectionEnd: end - 1
+        };
+      }
+      if (selected.length > 0) {
+        return {
+          value: before + "*" + selected + "*" + after,
+          selectionStart: start + 1,
+          selectionEnd: end + 1
+        };
+      }
+      const placeholder = "italic text";
+      return {
+        value: before + "*" + placeholder + "*" + after,
+        selectionStart: start + 1,
+        selectionEnd: start + 1 + placeholder.length
+      };
+    }
+
+    if (format === "bullet") {
+      const lineStart = start === 0 ? 0 : str.lastIndexOf("\n", start - 1) + 1;
+      const effectiveEnd = end > start && str[end - 1] === "\n" ? end - 1 : end;
+      const nextNewline = str.indexOf("\n", effectiveEnd);
+      const lineEnd = nextNewline === -1 ? len : nextNewline;
+
+      const block = str.slice(lineStart, lineEnd);
+      const lines = block.split("\n");
+      const bulletRe = /^(\s*)(?:[-*•])\s+/;
+      const nonEmptyLines = lines.filter(function (line) {
+        return line.trim().length > 0;
+      });
+
+      if (lines.length === 1 && lines[0].length === 0) {
+        const inserted = "- ";
+        return {
+          value: str.slice(0, lineStart) + inserted + str.slice(lineEnd),
+          selectionStart: lineStart + inserted.length,
+          selectionEnd: lineStart + inserted.length
+        };
+      }
+
+      const shouldRemove =
+        nonEmptyLines.length > 0 &&
+        nonEmptyLines.every(function (line) {
+          return bulletRe.test(line);
+        });
+
+      const nextLines = lines.map(function (line) {
+        if (shouldRemove) {
+          return line.replace(bulletRe, "$1");
+        }
+        if (line.trim().length === 0 || bulletRe.test(line)) {
+          return line;
+        }
+        return line.replace(/^(\s*)/, "$1- ");
+      });
+
+      const nextBlock = nextLines.join("\n");
+      return {
+        value: str.slice(0, lineStart) + nextBlock + str.slice(lineEnd),
+        selectionStart: lineStart,
+        selectionEnd: lineStart + nextBlock.length
+      };
+    }
+
+    return { value: str, selectionStart: start, selectionEnd: end };
+  }
+
+  function pushRun(runs, text, bold, italic) {
+    if (!text) return;
+    const prev = runs.length > 0 ? runs[runs.length - 1] : null;
+    if (prev && prev.bold === bold && prev.italic === italic) {
+      prev.text += text;
+    } else {
+      runs.push({ text: text, bold: Boolean(bold), italic: Boolean(italic) });
+    }
+  }
+
+  function findClosingDelimiter(str, fromIndex, delim) {
+    let idx = fromIndex;
+    while (idx <= str.length - delim.length) {
+      const found = str.indexOf(delim, idx);
+      if (found === -1) return -1;
+      const prevChar = found > 0 ? str[found - 1] : "";
+      if (prevChar && !/\s/.test(prevChar)) {
+        // For single "*", make sure we don't accidentally match the middle of "**" unless triple
+        if (delim === "*") {
+          const prevStar = str[found - 1] === "*";
+          const nextStar = str[found + 1] === "*";
+          if (!prevStar && !nextStar) return found;
+          if (prevStar && nextStar) return found;
+        } else if (delim === "**" && str[found + 2] === "*" && str.slice(fromIndex, found).indexOf("*") !== -1) {
+          return found + 1;
+        } else {
+          return found;
+        }
+      }
+      idx = found + 1;
+    }
+    return -1;
+  }
+
+  function parseInlineFormatting(text, bold, italic, out) {
+    const str = text === null || text === undefined ? "" : String(text);
+    const runs = Array.isArray(out) ? out : [];
+    const isBold = Boolean(bold);
+    const isItalic = Boolean(italic);
+    let i = 0;
+
+    while (i < str.length) {
+      if (str[i] === "*") {
+        // Check triple *** (bold + italic)
+        if (!isBold && !isItalic && str.slice(i, i + 3) === "***" && i + 3 < str.length && !/\s/.test(str[i + 3])) {
+          const closeIdx = findClosingDelimiter(str, i + 3, "***");
+          if (closeIdx !== -1 && closeIdx > i + 3) {
+            parseInlineFormatting(str.slice(i + 3, closeIdx), true, true, runs);
+            i = closeIdx + 3;
+            continue;
+          }
+        }
+        // Check double ** (bold)
+        if (!isBold && str.slice(i, i + 2) === "**" && i + 2 < str.length && !/\s/.test(str[i + 2])) {
+          const closeIdx = findClosingDelimiter(str, i + 2, "**");
+          if (closeIdx !== -1 && closeIdx > i + 2) {
+            parseInlineFormatting(str.slice(i + 2, closeIdx), true, isItalic, runs);
+            i = closeIdx + 2;
+            continue;
+          }
+        }
+        // Check single * (italic)
+        if (!isItalic && str[i] === "*" && i + 1 < str.length && !/\s/.test(str[i + 1]) && str[i + 1] !== "*") {
+          const closeIdx = findClosingDelimiter(str, i + 1, "*");
+          if (closeIdx !== -1 && closeIdx > i + 1) {
+            parseInlineFormatting(str.slice(i + 1, closeIdx), isBold, true, runs);
+            i = closeIdx + 1;
+            continue;
+          }
+        }
+      }
+      pushRun(runs, str[i], isBold, isItalic);
+      i += 1;
+    }
+
+    return runs;
+  }
+
+  function parseFormattedLines(rawText) {
+    const str = rawText === null || rawText === undefined ? "" : String(rawText);
+    if (!str) return [];
+    const rawLines = str.replace(/\r\n?/g, "\n").split("\n");
+    const bulletRe = /^\s*(?:[-*•])\s+(.*)$/;
+    return rawLines.map(function (line) {
+      const m = bulletRe.exec(line);
+      if (m) {
+        return {
+          type: "bullet",
+          runs: parseInlineFormatting(m[1], false, false, [])
+        };
+      }
+      return {
+        type: "line",
+        runs: parseInlineFormatting(line, false, false, [])
+      };
+    });
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -631,6 +880,8 @@
     buildGasPostOptions: buildGasPostOptions,
     buildGasFormPostOptions: buildGasFormPostOptions,
     reconcileOptimisticNote: reconcileOptimisticNote,
-    mergeNotesWithUnsynced: mergeNotesWithUnsynced
+    mergeNotesWithUnsynced: mergeNotesWithUnsynced,
+    applyTextFormat: applyTextFormat,
+    parseFormattedLines: parseFormattedLines
   };
 });

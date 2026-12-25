@@ -34,7 +34,9 @@ const {
   formatReminderLabel,
   mergeReminderOverrides,
   parseISTToMillis,
-  getTrashRetentionInfo
+  getTrashRetentionInfo,
+  applyTextFormat,
+  parseFormattedLines
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -55,6 +57,10 @@ test("escapeCsvCell properly quotes commas, quotes, and newlines", () => {
   assert.equal(escapeCsvCell("Simple"), "Simple");
   assert.equal(escapeCsvCell('Hello, "World"'), '"Hello, ""World"""');
   assert.equal(escapeCsvCell("Line 1\nLine 2"), '"Line 1\nLine 2"');
+  assert.equal(escapeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
+  assert.equal(escapeCsvCell("+1+2"), "'+1+2");
+  assert.equal(escapeCsvCell("-100"), "'-100");
+  assert.equal(escapeCsvCell("@cmd"), "'@cmd");
 });
 
 test("buildNotesCsv serializes headers and escaped note rows", () => {
@@ -422,5 +428,105 @@ test("parseISTToMillis and getTrashRetentionInfo compute exact 30-day Recycle Bi
   assert.equal(expired.daysLeft, 0);
   assert.equal(expired.label, "Deletes soon");
   assert.equal(expired.urgency, "expired");
+});
+
+test("applyTextFormat toggles bold, italic, and bullet lists cleanly", () => {
+  // Bold: empty selection inserts placeholder and selects it
+  const boldEmpty = applyTextFormat("Hello ", 6, 6, "bold");
+  assert.equal(boldEmpty.value, "Hello **bold text**");
+  assert.equal(boldEmpty.value.slice(boldEmpty.selectionStart, boldEmpty.selectionEnd), "bold text");
+
+  // Bold: wrap selection and toggle back off (surrounding markers)
+  const boldWrap = applyTextFormat("Hello world", 6, 11, "bold");
+  assert.equal(boldWrap.value, "Hello **world**");
+  assert.equal(boldWrap.value.slice(boldWrap.selectionStart, boldWrap.selectionEnd), "world");
+
+  const boldUnwrap = applyTextFormat(boldWrap.value, boldWrap.selectionStart, boldWrap.selectionEnd, "bold");
+  assert.equal(boldUnwrap.value, "Hello world");
+  assert.equal(boldUnwrap.value.slice(boldUnwrap.selectionStart, boldUnwrap.selectionEnd), "world");
+
+  // Bold: unwrap when markers are inside selection
+  const boldInnerUnwrap = applyTextFormat("Hello **world**", 6, 15, "bold");
+  assert.equal(boldInnerUnwrap.value, "Hello world");
+
+  // Italic: empty selection inserts placeholder
+  const italicEmpty = applyTextFormat("", 0, 0, "italic");
+  assert.equal(italicEmpty.value, "*italic text*");
+  assert.equal(italicEmpty.value.slice(italicEmpty.selectionStart, italicEmpty.selectionEnd), "italic text");
+
+  // Italic: wrap and unwrap without confusing **bold** markers
+  const italicOnBold = applyTextFormat("**world**", 2, 7, "italic");
+  assert.equal(italicOnBold.value, "***world***");
+  const unwrapItalicFromBold = applyTextFormat("***world***", 3, 8, "italic");
+  assert.equal(unwrapItalicFromBold.value, "**world**");
+
+  // Bullet: empty line inserts "- "
+  const bulletEmpty = applyTextFormat("", 0, 0, "bullet");
+  assert.equal(bulletEmpty.value, "- ");
+  assert.equal(bulletEmpty.selectionStart, 2);
+  assert.equal(bulletEmpty.selectionEnd, 2);
+
+  // Bullet: single line toggle on and off
+  const bulletSingle = applyTextFormat("Buy milk", 2, 5, "bullet");
+  assert.equal(bulletSingle.value, "- Buy milk");
+  const bulletSingleOff = applyTextFormat(bulletSingle.value, 0, bulletSingle.value.length, "bullet");
+  assert.equal(bulletSingleOff.value, "Buy milk");
+
+  // Bullet: multi-line adds to non-empty lines and preserves already-bulleted lines, then removes all
+  const multi = "First\n- Second\n\nThird";
+  const multiOn = applyTextFormat(multi, 0, multi.length, "bullet");
+  assert.equal(multiOn.value, "- First\n- Second\n\n- Third");
+  const multiOff = applyTextFormat(multiOn.value, 0, multiOn.value.length, "bullet");
+  assert.equal(multiOff.value, "First\nSecond\n\nThird");
+
+  // Bullet: trailing newline does not pull in the following line
+  const trailingNl = applyTextFormat("One\nTwo\nThree", 0, 4, "bullet");
+  assert.equal(trailingNl.value, "- One\nTwo\nThree");
+});
+
+test("parseFormattedLines parses bold, italic, combined, nested, bullets, and literal asterisks", () => {
+  assert.deepEqual(parseFormattedLines(""), []);
+
+  const parsed = parseFormattedLines("Hello **bold** and *italic*\n- First ***both*** item\n2 * 3 * 4\nUnclosed **star");
+  assert.equal(parsed.length, 4);
+
+  assert.deepEqual(parsed[0], {
+    type: "line",
+    runs: [
+      { text: "Hello ", bold: false, italic: false },
+      { text: "bold", bold: true, italic: false },
+      { text: " and ", bold: false, italic: false },
+      { text: "italic", bold: false, italic: true }
+    ]
+  });
+
+  assert.deepEqual(parsed[1], {
+    type: "bullet",
+    runs: [
+      { text: "First ", bold: false, italic: false },
+      { text: "both", bold: true, italic: true },
+      { text: " item", bold: false, italic: false }
+    ]
+  });
+
+  assert.deepEqual(parsed[2], {
+    type: "line",
+    runs: [{ text: "2 * 3 * 4", bold: false, italic: false }]
+  });
+
+  assert.deepEqual(parsed[3], {
+    type: "line",
+    runs: [{ text: "Unclosed **star", bold: false, italic: false }]
+  });
+
+  // Nested italic inside bold
+  const nested = parseFormattedLines("**bold *and italic***");
+  assert.deepEqual(nested[0], {
+    type: "line",
+    runs: [
+      { text: "bold ", bold: true, italic: false },
+      { text: "and italic", bold: true, italic: true }
+    ]
+  });
 });
 

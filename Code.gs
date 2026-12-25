@@ -433,6 +433,97 @@ function sha256Hex_(value) {
   return hex.join("");
 }
 
+var AUTH_HASH_ITERATIONS = 250;
+var AUTH_RATE_LIMIT_MAX_ATTEMPTS = 5;
+var AUTH_RATE_LIMIT_WINDOW_SEC = 900; // 15 minutes
+
+function getAuthPepper_() {
+  try {
+    if (typeof PropertiesService !== "undefined" && PropertiesService.getScriptProperties) {
+      var props = PropertiesService.getScriptProperties();
+      var pepper = props.getProperty("SHEETKEEP_AUTH_PEPPER");
+      if (!pepper) {
+        pepper = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+        props.setProperty("SHEETKEEP_AUTH_PEPPER", pepper);
+      }
+      return pepper;
+    }
+  } catch (e) {}
+  return "";
+}
+
+function hashSecretV2_(value, saltHex, iterations) {
+  var salt = saltHex ? String(saltHex) : Utilities.getUuid().replace(/-/g, "").substring(0, 16);
+  var rounds = parseInt(iterations, 10);
+  if (isNaN(rounds) || rounds < 1) rounds = AUTH_HASH_ITERATIONS;
+  var pepper = getAuthPepper_();
+  var digest = sha256Hex_(pepper + ":" + salt + ":" + String(value));
+  for (var i = 1; i < rounds; i++) {
+    digest = sha256Hex_(digest + ":" + salt);
+  }
+  return "v2$" + rounds + "$" + salt + "$" + digest;
+}
+
+function verifySecret_(storedHash, plaintext) {
+  var stored = String(storedHash || "").trim();
+  if (!stored) return { ok: false, needsUpgrade: false };
+  if (stored.indexOf("v2$") === 0) {
+    var parts = stored.split("$");
+    if (parts.length !== 4) return { ok: false, needsUpgrade: false };
+    var rounds = parseInt(parts[1], 10);
+    var salt = parts[2];
+    if (isNaN(rounds) || rounds < 1 || !salt) return { ok: false, needsUpgrade: false };
+    var candidate = hashSecretV2_(plaintext, salt, rounds);
+    return {
+      ok: timingSafeEquals_(stored, candidate),
+      needsUpgrade: false
+    };
+  }
+  var legacyMatch = timingSafeEquals_(stored, sha256Hex_(plaintext));
+  return {
+    ok: legacyMatch,
+    needsUpgrade: legacyMatch
+  };
+}
+
+function getRateLimitCacheKey_(scope, identifier) {
+  return "rl_" + scope + "_" + sha256Hex_(String(identifier || "").trim().toLowerCase()).substring(0, 24);
+}
+
+function checkAuthRateLimit_(scope, identifier) {
+  try {
+    if (typeof CacheService === "undefined" || !CacheService.getScriptCache) {
+      return { blocked: false, remaining: AUTH_RATE_LIMIT_MAX_ATTEMPTS };
+    }
+    var cache = CacheService.getScriptCache();
+    var raw = cache.get(getRateLimitCacheKey_(scope, identifier));
+    var count = parseInt(raw, 10) || 0;
+    if (count >= AUTH_RATE_LIMIT_MAX_ATTEMPTS) {
+      return { blocked: true, remaining: 0 };
+    }
+    return { blocked: false, remaining: Math.max(0, AUTH_RATE_LIMIT_MAX_ATTEMPTS - count) };
+  } catch (e) {
+    return { blocked: false, remaining: AUTH_RATE_LIMIT_MAX_ATTEMPTS };
+  }
+}
+
+function recordAuthFailure_(scope, identifier) {
+  try {
+    if (typeof CacheService === "undefined" || !CacheService.getScriptCache) return;
+    var cache = CacheService.getScriptCache();
+    var key = getRateLimitCacheKey_(scope, identifier);
+    var count = (parseInt(cache.get(key), 10) || 0) + 1;
+    cache.put(key, String(count), AUTH_RATE_LIMIT_WINDOW_SEC);
+  } catch (e) {}
+}
+
+function clearAuthFailures_(scope, identifier) {
+  try {
+    if (typeof CacheService === "undefined" || !CacheService.getScriptCache) return;
+    CacheService.getScriptCache().remove(getRateLimitCacheKey_(scope, identifier));
+  } catch (e) {}
+}
+
 function timingSafeEquals_(a, b) {
   var strA = String(a || "");
   var strB = String(b || "");
@@ -613,7 +704,11 @@ function purgeExpiredTrash_(ss, userId) {
     ) {
       var trashedMillis = parseISTToMillis_(data[r][h.Trashed_At]);
       if (trashedMillis !== null && (nowMillis - trashedMillis) >= retentionMs) {
+        var expiredNoteId = String(data[r][h.Note_ID] || "").trim();
         notesSheet.deleteRow(r + 1);
+        if (expiredNoteId) {
+          cleanupSharesForNote_(ss, expiredNoteId, userId);
+        }
         purged++;
       }
     }
@@ -664,8 +759,8 @@ function handleSignup_(params) {
     User_ID: userId,
     Full_Name: fullName,
     Email: email,
-    Password_Hash: sha256Hex_(password),
-    PIN_Hash: sha256Hex_(pin),
+    Password_Hash: hashSecretV2_(password),
+    PIN_Hash: hashSecretV2_(pin),
     Session_Token: sessionToken,
     Created_At: createdAt,
     Theme: theme
@@ -696,16 +791,31 @@ function handleLogin_(params) {
     return jsonResponse_({ success: false, message: "Email/Username and Password are required." });
   }
 
+  var rl = checkAuthRateLimit_("login", email);
+  if (rl.blocked) {
+    return jsonResponse_({
+      success: false,
+      code: "RATE_LIMITED",
+      message: "Too many failed attempts. Please wait 15 minutes and try again."
+    });
+  }
+
   var usersSheet = ss.getSheetByName("Users_Data");
   var h = getHeaderMap_(usersSheet);
   var data = usersSheet.getDataRange().getValues();
-  var incomingHash = sha256Hex_(password);
 
   for (var r = 1; r < data.length; r++) {
     if (String(data[r][h.Email] || "").trim().toLowerCase() === email) {
       var storedHash = String(data[r][h.Password_Hash] || "").trim();
-      if (!timingSafeEquals_(storedHash, incomingHash)) {
-        return jsonResponse_({ success: false, message: "Invalid credentials." });
+      var pwCheck = verifySecret_(storedHash, password);
+      if (!pwCheck.ok) {
+        recordAuthFailure_("login", email);
+        return jsonResponse_({ success: false, message: "Invalid email/username or password." });
+      }
+
+      clearAuthFailures_("login", email);
+      if (pwCheck.needsUpgrade) {
+        usersSheet.getRange(r + 1, h.Password_Hash + 1).setNumberFormat("@").setValue(hashSecretV2_(password));
       }
 
       var userId = String(data[r][h.User_ID]).trim();
@@ -734,7 +844,8 @@ function handleLogin_(params) {
     }
   }
 
-  return jsonResponse_({ success: false, message: "Account not found." });
+  recordAuthFailure_("login", email);
+  return jsonResponse_({ success: false, message: "Invalid email/username or password." });
 }
 
 function handleSetTheme_(params) {
@@ -857,16 +968,35 @@ function handleUpdatePin_(params) {
     return jsonResponse_({ success: false, message: "New recovery PIN must be exactly 4 digits." });
   }
 
+  var rlPin = checkAuthRateLimit_("update_pin", userId);
+  if (rlPin.blocked) {
+    return jsonResponse_({
+      success: false,
+      code: "RATE_LIMITED",
+      message: "Too many failed attempts. Please wait 15 minutes and try again."
+    });
+  }
+
   var h = auth.headerMap;
   var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
-  if (!timingSafeEquals_(storedPassHash, sha256Hex_(currentPassword))) {
+  var pwCheck = verifySecret_(storedPassHash, currentPassword);
+  if (!pwCheck.ok) {
+    recordAuthFailure_("update_pin", userId);
     return jsonResponse_({ success: false, message: "Current password is incorrect." });
+  }
+
+  clearAuthFailures_("update_pin", userId);
+  if (pwCheck.needsUpgrade) {
+    auth.sheet
+      .getRange(auth.rowIndex, h.Password_Hash + 1)
+      .setNumberFormat("@")
+      .setValue(hashSecretV2_(currentPassword));
   }
 
   auth.sheet
     .getRange(auth.rowIndex, h.PIN_Hash + 1)
     .setNumberFormat("@")
-    .setValue(sha256Hex_(newPin));
+    .setValue(hashSecretV2_(newPin));
 
   return jsonResponse_({
     success: true,
@@ -890,20 +1020,34 @@ function handleResetPassword_(params) {
     return jsonResponse_({ success: false, message: "New password must be at least 6 characters." });
   }
 
+  var rlReset = checkAuthRateLimit_("reset_password", email);
+  if (rlReset.blocked) {
+    return jsonResponse_({
+      success: false,
+      code: "RATE_LIMITED",
+      message: "Too many failed attempts. Please wait 15 minutes and try again."
+    });
+  }
+
   var usersSheet = ss.getSheetByName("Users_Data");
   var h = getHeaderMap_(usersSheet);
   var data = usersSheet.getDataRange().getValues();
-  var incomingPinHash = sha256Hex_(pin);
 
   for (var r = 1; r < data.length; r++) {
     if (String(data[r][h.Email] || "").trim().toLowerCase() === email) {
       var storedPinHash = String(data[r][h.PIN_Hash] || "").trim();
-      if (!timingSafeEquals_(storedPinHash, incomingPinHash)) {
-        return jsonResponse_({ success: false, message: "Security PIN does not match." });
+      var pinCheck = verifySecret_(storedPinHash, pin);
+      if (!pinCheck.ok) {
+        recordAuthFailure_("reset_password", email);
+        return jsonResponse_({ success: false, message: "Email/username or Security PIN does not match." });
       }
 
+      clearAuthFailures_("reset_password", email);
       var resetUid = String(data[r][h.User_ID]).trim();
-      usersSheet.getRange(r + 1, h.Password_Hash + 1).setNumberFormat("@").setValue(sha256Hex_(newPassword));
+      usersSheet.getRange(r + 1, h.Password_Hash + 1).setNumberFormat("@").setValue(hashSecretV2_(newPassword));
+      if (pinCheck.needsUpgrade) {
+        usersSheet.getRange(r + 1, h.PIN_Hash + 1).setNumberFormat("@").setValue(hashSecretV2_(pin));
+      }
       usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
       revokeDeviceSession_(ss, resetUid, "", true);
 
@@ -914,7 +1058,8 @@ function handleResetPassword_(params) {
     }
   }
 
-  return jsonResponse_({ success: false, message: "Account not found." });
+  recordAuthFailure_("reset_password", email);
+  return jsonResponse_({ success: false, message: "Email/username or Security PIN does not match." });
 }
 
 function handleCheckSession_(params) {
@@ -931,9 +1076,16 @@ function handleCheckSession_(params) {
     });
   }
 
+  var h = auth.headerMap;
   return jsonResponse_({
     success: true,
-    data: { valid: true }
+    data: {
+      valid: true,
+      userId: String(auth.rowData[h.User_ID] || "").trim(),
+      fullName: String(auth.rowData[h.Full_Name] || "").trim(),
+      email: String(auth.rowData[h.Email] || "").trim().toLowerCase(),
+      theme: h.Theme !== undefined ? normalizeTheme_(auth.rowData[h.Theme]) : "dark"
+    }
   });
 }
 
@@ -1007,32 +1159,45 @@ function handleDeleteAccount_(params) {
     });
   }
 
+  var rlDel = checkAuthRateLimit_("delete_account", userId);
+  if (rlDel.blocked) {
+    return jsonResponse_({
+      success: false,
+      code: "RATE_LIMITED",
+      message: "Too many failed attempts. Please wait 15 minutes and try again."
+    });
+  }
+
   var h = auth.headerMap;
   var storedEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
   var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
   var storedPinHash = String(auth.rowData[h.PIN_Hash] || "").trim();
 
   if (email !== storedEmail) {
+    recordAuthFailure_("delete_account", userId);
     return jsonResponse_({
       success: false,
       code: "INVALID_CREDENTIALS",
       message: "Email or username does not match this account."
     });
   }
-  if (!timingSafeEquals_(storedPassHash, sha256Hex_(password))) {
+  if (!verifySecret_(storedPassHash, password).ok) {
+    recordAuthFailure_("delete_account", userId);
     return jsonResponse_({
       success: false,
       code: "INVALID_CREDENTIALS",
       message: "Password is incorrect."
     });
   }
-  if (!timingSafeEquals_(storedPinHash, sha256Hex_(pin))) {
+  if (!verifySecret_(storedPinHash, pin).ok) {
+    recordAuthFailure_("delete_account", userId);
     return jsonResponse_({
       success: false,
       code: "INVALID_CREDENTIALS",
       message: "Security PIN is incorrect."
     });
   }
+  clearAuthFailures_("delete_account", userId);
 
   var notesSheet = ss.getSheetByName("Notes_Data");
   if (notesSheet) {
@@ -1418,6 +1583,13 @@ function handleTrashNote_(params) {
       }
       notesSheet.getRange(r + 1, h.Trashed_At + 1).setNumberFormat("@").setValue(istNow);
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+      var trashedShare = findShareRowByNote_(ss, noteId, userId);
+      if (trashedShare && trashedShare.headerMap.Public_Enabled !== undefined) {
+        trashedShare.sheet.getRange(trashedShare.rowIndex, trashedShare.headerMap.Public_Enabled + 1).setNumberFormat("@").setValue("false");
+        if (trashedShare.headerMap.Updated_At !== undefined) {
+          trashedShare.sheet.getRange(trashedShare.rowIndex, trashedShare.headerMap.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+        }
+      }
       return jsonResponse_({ success: true, message: "Moved to Recycle Bin." });
     }
   }

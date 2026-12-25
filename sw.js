@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v59";
+const CACHE_VERSION = "v62";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -8,11 +8,12 @@ const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./css/style.css?v=59",
-  "./js/auth-session.js?v=59",
-  "./js/pwa.js?v=59",
-  "./js/workspace-utils.js?v=59",
-  "./js/script.js?v=59",
+  "./css/tailwind.css?v=62",
+  "./css/style.css?v=62",
+  "./js/auth-session.js?v=62",
+  "./js/pwa.js?v=62",
+  "./js/workspace-utils.js?v=62",
+  "./js/script.js?v=62",
   "./apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -26,8 +27,7 @@ const STATIC_ASSET_RE =
 const EXTERNAL_STATIC_HOSTS = new Set([
   "fonts.googleapis.com",
   "fonts.gstatic.com",
-  "cdn.jsdelivr.net",
-  "cdn.tailwindcss.com"
+  "cdn.jsdelivr.net"
 ]);
 
 // Let the browser handle Google Apps Script CORS + 302 redirects natively without SW interference

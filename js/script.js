@@ -386,7 +386,7 @@ function isUnauthorizedSessionResponse(res) {
 function shouldHandleAuthFailureForRequest(params, data) {
   if (!session || isHandlingRemoteLogout || !params) return false;
   const action = String(params.action || "").trim().toLowerCase();
-  if (PUBLIC_AUTH_ACTIONS.has(action)) return false;
+  if (PUBLIC_AUTH_ACTIONS.has(action) || action === "delete_account") return false;
   const reqUserId = String(params.userId || "").trim();
   const reqToken = String(params.sessionToken || "").trim();
   if (!reqUserId || !reqToken) return false;
@@ -2453,9 +2453,9 @@ function renderWorkspace() {
       top.appendChild(titleRow);
 
       if (note.Content) {
-        const bodyEl = document.createElement("p");
-        bodyEl.className = "mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed";
-        bodyEl.textContent = note.Content;
+        const bodyEl = document.createElement("div");
+        bodyEl.className = "note-body-formatted mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed";
+        renderFormattedContent(bodyEl, note.Content);
         top.appendChild(bodyEl);
       }
 
@@ -3401,6 +3401,7 @@ function setEditModalMode(mode) {
   const modal = document.getElementById("edit-modal");
   const modalTitle = document.getElementById("edit-modal-title");
   const modeBtn = document.getElementById("edit-mode-btn");
+  const formatToolbar = document.getElementById("edit-format-toolbar");
   const pencilIcon = document.getElementById("edit-mode-icon-pencil");
   const eyeIcon = document.getElementById("edit-mode-icon-eye");
   const readonlyPanel = document.getElementById("edit-readonly-panel");
@@ -3431,10 +3432,18 @@ function setEditModalMode(mode) {
       }
     }
     if (viewContent) {
+      const editorEl = document.getElementById("edit-content-editor");
+      if (editorEl && editModalMode === "edit") {
+        syncEditorToHiddenInput();
+      }
       const text = contentInput ? contentInput.value : "";
-      viewContent.textContent = text || "No content yet. Click the edit icon to edit.";
-      viewContent.classList.toggle("italic", !text);
-      viewContent.classList.toggle("text-slate-500", !text);
+      if (text.trim()) {
+        renderFormattedContent(viewContent, text);
+        viewContent.classList.remove("italic", "text-slate-500");
+      } else {
+        viewContent.textContent = "No content yet. Click the edit icon to edit.";
+        viewContent.classList.add("italic", "text-slate-500");
+      }
     }
     if (modalTitle) modalTitle.textContent = editModalIsCollab ? "Shared Note" : "View Note";
     if (readonlyPanel) readonlyPanel.classList.remove("hidden");
@@ -3443,6 +3452,10 @@ function setEditModalMode(mode) {
       modeBtn.setAttribute("aria-pressed", "false");
       modeBtn.setAttribute("aria-label", "Edit note");
       modeBtn.title = "Edit note";
+    }
+    if (formatToolbar) {
+      formatToolbar.classList.add("hidden");
+      formatToolbar.classList.remove("flex");
     }
     if (pencilIcon) pencilIcon.classList.remove("hidden");
     if (eyeIcon) eyeIcon.classList.add("hidden");
@@ -3455,10 +3468,21 @@ function setEditModalMode(mode) {
       modeBtn.setAttribute("aria-label", "Preview note");
       modeBtn.title = "Preview note";
     }
+    if (formatToolbar) {
+      formatToolbar.classList.remove("hidden");
+      formatToolbar.classList.add("flex");
+    }
     if (pencilIcon) pencilIcon.classList.add("hidden");
     if (eyeIcon) eyeIcon.classList.remove("hidden");
+    syncEditFormatToolbarState();
     window.setTimeout(() => {
-      if (contentInput && editModalMode === "edit") contentInput.focus();
+      const editorEl = document.getElementById("edit-content-editor");
+      if (editorEl && editModalMode === "edit") {
+        editorEl.focus();
+        syncEditFormatToolbarState();
+      } else if (contentInput && editModalMode === "edit") {
+        contentInput.focus();
+      }
     }, 0);
   }
 }
@@ -3478,6 +3502,7 @@ function openEditModal(note, options) {
   document.getElementById("edit-title").value = note.Title || "";
   document.getElementById("edit-category").value = note.Category || "General";
   document.getElementById("edit-content").value = note.Content || "";
+  hydrateEditorFromMarkdown(note.Content || "");
   editColor = note.Color || "white";
   editPinned = isCollab ? false : isNotePinned(note);
   syncPinToggleButton("edit-pin-btn", "edit-pin-label", editPinned);
@@ -3568,6 +3593,7 @@ async function emptyRecycleBin() {
     closeEmptyBinModal();
     return;
   }
+  mutationEpoch++;
   const ids = trashed.map((n) => n.Note_ID);
   ids.forEach((id) => {
     if (ownedSharesMap.has(id)) {
@@ -3580,11 +3606,34 @@ async function emptyRecycleBin() {
   renderWorkspace();
   notify("info", "Recycle Bin Emptied", "Permanently removed " + ids.length + (ids.length === 1 ? " note." : " notes."));
 
-  await Promise.allSettled(
-    ids.map((noteId) =>
-      apiPost({ action: "delete", userId: session.userId, sessionToken: session.sessionToken, noteId })
-    )
+  if (navigator.onLine === false) return;
+  const activeUserId = session.userId;
+  const activeToken = session.sessionToken;
+  const results = await Promise.allSettled(
+    ids.map(async (rawId) => {
+      const targetId = await resolveServerNoteId(rawId);
+      if (!targetId || String(targetId).startsWith("TEMP_")) {
+        return { success: true, skipped: true };
+      }
+      return apiPost({
+        action: "delete",
+        userId: activeUserId,
+        sessionToken: activeToken,
+        noteId: targetId
+      });
+    })
   );
+  const failedCount = results.filter(
+    (r) => r.status === "rejected" || !r.value || r.value.success === false
+  ).length;
+  if (failedCount > 0) {
+    notify(
+      "error",
+      "Delete Incomplete",
+      "Could not permanently delete " + failedCount + (failedCount === 1 ? " note." : " notes.") + " Syncing your bin."
+    );
+    syncFromSheets(true, false);
+  }
 }
 
 // =========================================================================
@@ -4124,6 +4173,402 @@ if (editModeBtn) {
     setEditModalMode(editModalMode === "view" ? "edit" : "view");
   });
 }
+
+function appendInlineRunsToElement(parentEl, runs) {
+  const list = Array.isArray(runs) ? runs : [];
+  list.forEach((run) => {
+    if (!run || !run.text) return;
+    let node = document.createTextNode(run.text);
+    if (run.italic) {
+      const em = document.createElement("em");
+      em.appendChild(node);
+      node = em;
+    }
+    if (run.bold) {
+      const strong = document.createElement("strong");
+      strong.appendChild(node);
+      node = strong;
+    }
+    parentEl.appendChild(node);
+  });
+}
+
+function renderFormattedContent(container, rawText) {
+  if (!container) return;
+  while (container.firstChild) container.removeChild(container.firstChild);
+  const str = rawText === null || rawText === undefined ? "" : String(rawText);
+  if (!str) return;
+
+  const lines =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.parseFormattedLines === "function"
+      ? window.SheetKeepUtils.parseFormattedLines(str)
+      : str.replace(/\r\n?/g, "\n").split("\n").map((line) => ({
+          type: "line",
+          runs: [{ text: line, bold: false, italic: false }]
+        }));
+
+  let activeList = null;
+  lines.forEach((lineObj) => {
+    if (lineObj.type === "bullet") {
+      if (!activeList) {
+        activeList = document.createElement("ul");
+        container.appendChild(activeList);
+      }
+      const li = document.createElement("li");
+      if (lineObj.runs && lineObj.runs.length > 0) {
+        appendInlineRunsToElement(li, lineObj.runs);
+      } else {
+        li.appendChild(document.createElement("br"));
+      }
+      activeList.appendChild(li);
+    } else {
+      activeList = null;
+      const div = document.createElement("div");
+      if (lineObj.runs && lineObj.runs.length > 0) {
+        appendInlineRunsToElement(div, lineObj.runs);
+      } else {
+        div.appendChild(document.createElement("br"));
+      }
+      container.appendChild(div);
+    }
+  });
+}
+
+function wrapInlineToken(text, bold, italic) {
+  if (!text) return "";
+  if (!bold && !italic) return text;
+  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+  if (!match || !match[2]) return text;
+  const marker = bold && italic ? "***" : bold ? "**" : "*";
+  return match[1] + marker + match[2] + marker + match[3];
+}
+
+function serializeInlineTokens(tokens) {
+  const merged = [];
+  tokens.forEach((tok) => {
+    const clean = (tok.text || "").replace(/\u200B/g, "");
+    if (!clean) return;
+    const prev = merged.length > 0 ? merged[merged.length - 1] : null;
+    if (prev && prev.bold === tok.bold && prev.italic === tok.italic) {
+      prev.text += clean;
+    } else {
+      merged.push({ text: clean, bold: Boolean(tok.bold), italic: Boolean(tok.italic) });
+    }
+  });
+  return merged.map((tok) => wrapInlineToken(tok.text, tok.bold, tok.italic)).join("");
+}
+
+function serializeEditorToMarkdown(root) {
+  if (!root) return "";
+  const lines = [];
+  let pendingTokens = [];
+  let pendingHadContent = false;
+
+  function flushPending(forceLine) {
+    if (pendingHadContent || forceLine) {
+      lines.push(serializeInlineTokens(pendingTokens));
+    }
+    pendingTokens = [];
+    pendingHadContent = false;
+  }
+
+  function collectInline(node, bold, italic, targetTokens) {
+    if (!node) return;
+    if (node.nodeType === 3) {
+      const txt = node.nodeValue || "";
+      if (txt) {
+        targetTokens.push({ text: txt, bold, italic });
+      }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toUpperCase();
+    if (tag === "BR") {
+      targetTokens.push({ text: "\n", bold: false, italic: false });
+      return;
+    }
+    const nextBold = bold || tag === "STRONG" || tag === "B";
+    const nextItalic = italic || tag === "EM" || tag === "I";
+    node.childNodes.forEach((child) => collectInline(child, nextBold, nextItalic, targetTokens));
+  }
+
+  function walkBlockChildren(parent) {
+    parent.childNodes.forEach((child) => {
+      if (child.nodeType === 3) {
+        const txt = child.nodeValue || "";
+        if (txt.replace(/\u200B/g, "")) {
+          pendingTokens.push({ text: txt, bold: false, italic: false });
+          pendingHadContent = true;
+        }
+        return;
+      }
+      if (child.nodeType !== 1) return;
+      const tag = child.tagName.toUpperCase();
+
+      if (tag === "UL" || tag === "OL") {
+        flushPending(false);
+        Array.from(child.children).forEach((li) => {
+          if (li.tagName.toUpperCase() === "LI") {
+            const liInline = [];
+            const nestedLists = [];
+            li.childNodes.forEach((liChild) => {
+              if (liChild.nodeType === 1 && (liChild.tagName.toUpperCase() === "UL" || liChild.tagName.toUpperCase() === "OL")) {
+                nestedLists.push(liChild);
+              } else {
+                collectInline(liChild, false, false, liInline);
+              }
+            });
+            const liText = serializeInlineTokens(liInline).replace(/\n+$/g, "");
+            if (liText.includes("\n")) {
+              const parts = liText.split("\n");
+              parts.forEach((part, idx) => {
+                lines.push(idx === 0 ? "- " + part : part);
+              });
+            } else {
+              lines.push("- " + liText);
+            }
+            nestedLists.forEach((nested) => {
+              Array.from(nested.children).forEach((subLi) => {
+                if (subLi.tagName.toUpperCase() === "LI") {
+                  const subInline = [];
+                  collectInline(subLi, false, false, subInline);
+                  lines.push("- " + serializeInlineTokens(subInline).replace(/\n+$/g, ""));
+                }
+              });
+            });
+          }
+        });
+        return;
+      }
+
+      if (tag === "DIV" || tag === "P") {
+        flushPending(false);
+        const blockTokens = [];
+        let hasNestedBlock = false;
+        child.childNodes.forEach((bChild) => {
+          if (
+            bChild.nodeType === 1 &&
+            ["UL", "OL", "DIV", "P"].includes(bChild.tagName.toUpperCase())
+          ) {
+            hasNestedBlock = true;
+          }
+        });
+        if (hasNestedBlock) {
+          walkBlockChildren(child);
+          flushPending(false);
+        } else {
+          collectInline(child, false, false, blockTokens);
+          const blockText = serializeInlineTokens(blockTokens);
+          const normalized = blockText === "\n" ? "" : blockText.replace(/\n$/, "");
+          if (normalized.includes("\n")) {
+            normalized.split("\n").forEach((part) => lines.push(part));
+          } else {
+            lines.push(normalized);
+          }
+        }
+        return;
+      }
+
+      if (tag === "BR") {
+        flushPending(true);
+        return;
+      }
+
+      const inlineTokens = [];
+      collectInline(child, false, false, inlineTokens);
+      if (inlineTokens.length > 0) {
+        inlineTokens.forEach((tok) => pendingTokens.push(tok));
+        pendingHadContent = true;
+      }
+    });
+  }
+
+  walkBlockChildren(root);
+  flushPending(false);
+
+  while (lines.length > 0 && lines[lines.length - 1] === "") {
+    lines.pop();
+  }
+  return lines.join("\n");
+}
+
+function syncEditorEmptyState() {
+  const editor = document.getElementById("edit-content-editor");
+  if (!editor) return;
+  const hasList = Boolean(editor.querySelector("li"));
+  const text = (editor.textContent || "").replace(/\u200B/g, "").trim();
+  editor.dataset.empty = !hasList && text.length === 0 ? "true" : "false";
+}
+
+function syncEditorToHiddenInput() {
+  const editor = document.getElementById("edit-content-editor");
+  const hidden = document.getElementById("edit-content");
+  if (!editor || !hidden) return;
+  const markdown = serializeEditorToMarkdown(editor);
+  hidden.value = markdown;
+  syncEditorEmptyState();
+}
+
+function hydrateEditorFromMarkdown(rawText) {
+  const editor = document.getElementById("edit-content-editor");
+  if (!editor) return;
+  renderFormattedContent(editor, rawText || "");
+  syncEditorEmptyState();
+}
+
+let savedEditEditorRange = null;
+
+function isSelectionInsideEditEditor() {
+  const editor = document.getElementById("edit-content-editor");
+  if (!editor) return false;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return false;
+  const node = sel.anchorNode;
+  return Boolean(node && (node === editor || editor.contains(node)));
+}
+
+function syncEditFormatToolbarState() {
+  const toolbar = document.getElementById("edit-format-toolbar");
+  if (!toolbar) return;
+  const inEditor = isSelectionInsideEditEditor();
+  const checks = [
+    ["edit-fmt-bold-btn", "bold"],
+    ["edit-fmt-italic-btn", "italic"],
+    ["edit-fmt-bullet-btn", "insertUnorderedList"]
+  ];
+  checks.forEach(([id, cmd]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    let active = false;
+    if (inEditor && editModalMode === "edit") {
+      try {
+        active = Boolean(document.queryCommandState(cmd));
+      } catch (_) {
+        active = false;
+      }
+    }
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+function applyEditTextFormat(format) {
+  const editor = document.getElementById("edit-content-editor");
+  const hidden = document.getElementById("edit-content");
+  if (!editor || editModalMode !== "edit") return;
+
+  editor.focus();
+  if (!isSelectionInsideEditEditor() && savedEditEditorRange) {
+    const sel = window.getSelection();
+    if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(savedEditEditorRange);
+    }
+  } else if (!isSelectionInsideEditEditor()) {
+    const sel = window.getSelection();
+    if (sel) {
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  }
+
+  const cmdMap = {
+    bold: "bold",
+    italic: "italic",
+    bullet: "insertUnorderedList"
+  };
+  const cmd = cmdMap[format];
+  if (!cmd) return;
+
+  try {
+    document.execCommand("styleWithCSS", false, false);
+  } catch (_) {}
+
+  document.execCommand(cmd, false, null);
+
+  syncEditorToHiddenInput();
+  syncEditFormatToolbarState();
+  if (hidden) {
+    hidden.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+
+const editContentEditor = document.getElementById("edit-content-editor");
+if (editContentEditor) {
+  const editContentLabel = document.getElementById("edit-content-label");
+  if (editContentLabel) {
+    editContentLabel.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (editModalMode === "edit") editContentEditor.focus();
+    });
+  }
+  editContentEditor.addEventListener("input", () => {
+    syncEditorToHiddenInput();
+    syncEditFormatToolbarState();
+  });
+  editContentEditor.addEventListener("keyup", syncEditFormatToolbarState);
+  editContentEditor.addEventListener("mouseup", () => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && isSelectionInsideEditEditor()) {
+      savedEditEditorRange = sel.getRangeAt(0).cloneRange();
+    }
+    syncEditFormatToolbarState();
+  });
+  editContentEditor.addEventListener("focus", syncEditFormatToolbarState);
+  editContentEditor.addEventListener("blur", () => {
+    syncEditorToHiddenInput();
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && isSelectionInsideEditEditor()) {
+      savedEditEditorRange = sel.getRangeAt(0).cloneRange();
+    }
+  });
+  editContentEditor.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = (e.key || "").toLowerCase();
+      if (k === "b") {
+        e.preventDefault();
+        applyEditTextFormat("bold");
+      } else if (k === "i") {
+        e.preventDefault();
+        applyEditTextFormat("italic");
+      }
+    }
+  });
+  editContentEditor.addEventListener("paste", (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData("text/plain") || "";
+    document.execCommand("insertText", false, text);
+    syncEditorToHiddenInput();
+  });
+}
+
+document.addEventListener("selectionchange", () => {
+  if (editModalMode !== "edit") return;
+  const modal = document.getElementById("edit-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  if (isSelectionInsideEditEditor()) {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      savedEditEditorRange = sel.getRangeAt(0).cloneRange();
+    }
+    syncEditFormatToolbarState();
+  }
+});
+
+const editFormatToolbar = document.getElementById("edit-format-toolbar");
+if (editFormatToolbar) {
+  editFormatToolbar.querySelectorAll("[data-format]").forEach((btn) => {
+    btn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+    btn.addEventListener("click", () => {
+      applyEditTextFormat(btn.dataset.format);
+    });
+  });
+}
+
 document.getElementById("edit-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("edit-modal")) closeEditModal();
 });
@@ -4597,6 +5042,7 @@ if (delAcctConfirmYesBtn) {
         notify("error", "Verification Failed", res.message || "Email, password, or PIN is incorrect.", 5000);
       } else if (res && res.code === "UNAUTHORIZED") {
         closeDeleteAccountModals(true);
+        await logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });
         notify("error", "Session Expired", "Please sign in again before deleting your account.", 5000);
       } else {
         setDeleteAccountConfirmBusy(false);
@@ -5112,6 +5558,7 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   if (editModalMode !== "edit") return;
   let noteId = document.getElementById("edit-id").value;
   const sharedOwnerId = (document.getElementById("edit-shared-owner") && document.getElementById("edit-shared-owner").value) || "";
+  syncEditorToHiddenInput();
   const title = document.getElementById("edit-title").value.trim();
   const category = document.getElementById("edit-category").value.trim() || "General";
   const content = document.getElementById("edit-content").value.trim();

@@ -44,25 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    if (typeof tailwind !== 'undefined') {
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-          extend: {
-            fontFamily: {
-              display: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-              sans: ['"DM Sans"', 'system-ui', 'sans-serif'],
-              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace']
-            }
-          }
-        }
-      };
-    }
-  </script>
+  <link rel="stylesheet" href="./css/tailwind.css?v=62" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=59" />
+  <link rel="stylesheet" href="./css/style.css?v=62" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Floating Navigation Bar -->
@@ -950,9 +934,27 @@
     <form id="edit-form" novalidate class="w-full max-w-xl max-h-[90dvh] overflow-y-auto my-auto rounded-2xl border border-white/[0.12] bg-[#151B2B] shadow-2xl shadow-black/60 transition-colors">
       <div id="edit-accent-bar" class="h-[3px] w-full bg-indigo-500"></div>
       <div class="p-5 sm:p-6 space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <h2 id="edit-modal-title" class="font-display text-lg font-bold text-white">Edit Note</h2>
+        <div class="flex items-center justify-between gap-2 sm:gap-3">
+          <h2 id="edit-modal-title" class="font-display text-lg font-bold text-white truncate min-w-0">Edit Note</h2>
           <div class="flex items-center gap-1 shrink-0">
+            <div id="edit-format-toolbar" role="toolbar" aria-label="Quick text formatting" class="hidden items-center gap-0.5 rounded-lg border border-white/[0.1] bg-[#0D121D] p-0.5 mr-0.5 sm:mr-1">
+              <button type="button" id="edit-fmt-bold-btn" data-format="bold" aria-label="Bold" title="Bold (**text**)" class="edit-fmt-btn h-8 w-8 rounded-md flex items-center justify-center text-[13px] font-extrabold text-slate-300 hover:bg-white/10 hover:text-white active:scale-95 transition-colors">
+                <span aria-hidden="true">B</span>
+              </button>
+              <button type="button" id="edit-fmt-italic-btn" data-format="italic" aria-label="Italic" title="Italic (*text*)" class="edit-fmt-btn h-8 w-8 rounded-md flex items-center justify-center text-[13px] italic font-serif font-bold text-slate-300 hover:bg-white/10 hover:text-white active:scale-95 transition-colors">
+                <span aria-hidden="true">I</span>
+              </button>
+              <button type="button" id="edit-fmt-bullet-btn" data-format="bullet" aria-label="Bullet list" title="Bullet list (- item)" class="edit-fmt-btn h-8 w-8 rounded-md flex items-center justify-center text-slate-300 hover:bg-white/10 hover:text-white active:scale-95 transition-colors">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="9" x2="20" y1="6" y2="6" />
+                  <line x1="9" x2="20" y1="12" y2="12" />
+                  <line x1="9" x2="20" y1="18" y2="18" />
+                  <circle cx="4" cy="6" r="1" fill="currentColor" />
+                  <circle cx="4" cy="12" r="1" fill="currentColor" />
+                  <circle cx="4" cy="18" r="1" fill="currentColor" />
+                </svg>
+              </button>
+            </div>
             <button type="button" id="edit-mode-btn" aria-label="Edit note" title="Edit note" aria-pressed="false" class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white min-h-[40px] min-w-[40px] flex items-center justify-center transition-colors">
               <svg id="edit-mode-icon-pencil" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
               <svg id="edit-mode-icon-eye" class="hidden h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
@@ -987,8 +989,9 @@
             </div>
           </div>
           <div>
-            <label for="edit-content" class="block text-xs font-semibold text-slate-300 mb-1.5">Content</label>
-            <textarea id="edit-content" rows="6" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-200 focus:border-[#6366F1] focus:outline-none resize-y leading-relaxed"></textarea>
+            <label id="edit-content-label" for="edit-content" class="block text-xs font-semibold text-slate-300 mb-1.5">Content</label>
+            <div id="edit-content-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="edit-content-label" data-placeholder="Write your note..." data-empty="true" class="w-full min-h-[148px] max-h-[42dvh] overflow-y-auto rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-200 focus:border-[#6366F1] focus:outline-none resize-y leading-relaxed break-words"></div>
+            <textarea id="edit-content" rows="6" class="hidden" aria-hidden="true" tabindex="-1"></textarea>
           </div>
           <div id="edit-reminder-panel" class="hidden rounded-xl border border-indigo-400/25 bg-[#0D121D]/90 p-3 space-y-2.5 transition-colors duration-200">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1375,10 +1378,10 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=59"></script>
-  <script src="./js/pwa.js?v=59"></script>
-  <script src="./js/workspace-utils.js?v=59"></script>
-  <script src="./js/script.js?v=59"></script>
+  <script src="./js/auth-session.js?v=62"></script>
+  <script src="./js/pwa.js?v=62"></script>
+  <script src="./js/workspace-utils.js?v=62"></script>
+  <script src="./js/script.js?v=62"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
