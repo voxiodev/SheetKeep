@@ -974,7 +974,7 @@ async function dismissNoteReminder(noteId) {
   );
   saveCache();
   renderWorkspace();
-  notify("info", "Reminder Cleared", "Reminder removed from note.");
+  notify("info", "Reminder Cleared", "Reminder removed — note returned to its original position.");
   if (navigator.onLine === false) return;
   const targetId = await resolveServerNoteId(noteId);
   if (!targetId || targetId.startsWith("TEMP_")) return;
@@ -2016,6 +2016,13 @@ function renderWorkspace() {
     utils && typeof utils.sortActiveNotes === "function"
       ? utils.sortActiveNotes(rawActive)
       : rawActive.sort((a, b) => {
+          const ar = getNoteReminderAt(a);
+          const br = getNoteReminderAt(b);
+          if (Boolean(ar) !== Boolean(br)) return br ? 1 : -1;
+          if (ar && br) {
+            const diff = new Date(ar).getTime() - new Date(br).getTime();
+            if (diff !== 0) return diff;
+          }
           const ap = isNotePinned(a) ? 1 : 0;
           const bp = isNotePinned(b) ? 1 : 0;
           if (ap !== bp) return bp - ap;
@@ -2368,6 +2375,8 @@ function renderWorkspace() {
     visible.forEach((note) => {
       const col = getColorTheme(getColorObj(note.Color));
       const pinned = !isTrash && isNotePinned(note);
+      const cardReminderAt = !isTrash ? getNoteReminderAt(note) : "";
+      const hasReminder = Boolean(cardReminderAt);
       const shareRecord = !isTrash ? ownedSharesMap.get(note.Note_ID) : null;
       const isActivelyShared = Boolean(
         shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
@@ -2376,18 +2385,29 @@ function renderWorkspace() {
       const card = document.createElement("article");
       card.dataset.noteId = note.Note_ID;
       card.dataset.pinned = pinned ? "true" : "false";
+      card.dataset.reminder = hasReminder ? "true" : "false";
       card.style.backgroundColor = col.bg;
       card.style.backgroundImage = col.surface;
       card.style.backgroundRepeat = "no-repeat";
-      card.style.borderColor = pinned && note.Color === "white" ? "rgba(245,158,11,0.45)" : col.border;
+      card.style.borderColor =
+        hasReminder && note.Color === "white"
+          ? "rgba(99,102,241,0.5)"
+          : pinned && note.Color === "white"
+            ? "rgba(245,158,11,0.45)"
+            : col.border;
       card.className = "note-card rounded-2xl border flex flex-col justify-between " +
-        (pinned ? "ring-1 ring-amber-400/25 " : "") +
+        (hasReminder ? "ring-1 ring-indigo-400/30 " : pinned ? "ring-1 ring-amber-400/25 " : "") +
         (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
 
       const topBar = document.createElement("div");
       topBar.setAttribute("aria-hidden", "true");
       topBar.className = "h-[3px] w-full shrink-0";
-      topBar.style.backgroundColor = pinned && note.Color === "white" ? "#F59E0B" : col.accent;
+      topBar.style.backgroundColor =
+        hasReminder && note.Color === "white"
+          ? "#6366F1"
+          : pinned && note.Color === "white"
+            ? "#F59E0B"
+            : col.accent;
       card.appendChild(topBar);
 
       const inner = document.createElement("div");
@@ -2407,6 +2427,12 @@ function renderWorkspace() {
         deletedKicker.className = "block text-[11px] font-medium text-slate-400 mb-1";
         deletedKicker.textContent = "Deleted";
         top.appendChild(deletedKicker);
+      } else if (hasReminder) {
+        const remKicker = document.createElement("span");
+        remKicker.className = "reminder-kicker inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-300 mb-1";
+        remKicker.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
+        remKicker.querySelector("span").textContent = pinned ? "Reminder · Pinned" : "Reminder";
+        top.appendChild(remKicker);
       } else if (pinned) {
         const pinnedKicker = document.createElement("span");
         pinnedKicker.className = "pinned-kicker inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300 mb-1";
@@ -2696,14 +2722,41 @@ function setupSortable(enabled) {
     touchStartThreshold: 5,
     onMove(evt) {
       if (evt && evt.dragged && evt.related) {
-        return evt.dragged.dataset.pinned === evt.related.dataset.pinned;
+        return (
+          evt.dragged.dataset.reminder === evt.related.dataset.reminder &&
+          evt.dragged.dataset.pinned === evt.related.dataset.pinned
+        );
       }
       return true;
     },
-    onEnd() {
-      const orderedIds = Array.from(grid.children).map((el) => el.dataset.noteId).filter(Boolean);
-      const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
-      notes.forEach((n) => { if (orderMap.has(n.Note_ID)) n.Sort_Order = orderMap.get(n.Note_ID); });
+    onEnd(evt) {
+      const draggedEl = evt && evt.item;
+      const draggedIsReminder = Boolean(draggedEl && draggedEl.dataset.reminder === "true");
+      const draggedIsPinned = Boolean(draggedEl && draggedEl.dataset.pinned === "true");
+      const groupCards = Array.from(grid.children).filter(
+        (el) =>
+          el.dataset.noteId &&
+          (el.dataset.reminder === "true") === draggedIsReminder &&
+          (el.dataset.pinned === "true") === draggedIsPinned
+      );
+      if (groupCards.length > 0) {
+        const groupIds = groupCards.map((el) => el.dataset.noteId);
+        const existingSlots = groupIds
+          .map((id) => {
+            const match = notes.find((n) => n.Note_ID === id);
+            const val = Number(match && match.Sort_Order);
+            return Number.isFinite(val) ? val : 0;
+          })
+          .sort((a, b) => a - b);
+        groupIds.forEach((id, i) => {
+          const target = notes.find((n) => n.Note_ID === id);
+          if (target) target.Sort_Order = existingSlots[i];
+        });
+      }
+      const orderedIds = Array.from(notes)
+        .filter((n) => n.Status === "Active")
+        .sort((a, b) => Number(a.Sort_Order) - Number(b.Sort_Order))
+        .map((n) => n.Note_ID);
       saveCache();
       clearTimeout(reorderTimer);
       reorderTimer = setTimeout(async () => {

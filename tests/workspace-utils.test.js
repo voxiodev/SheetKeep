@@ -121,6 +121,42 @@ test("sortActiveNotes places pinned notes at the very top while preserving Sort_
   );
 });
 
+test("sortActiveNotes moves notes with active reminders to the very top and restores original position when cleared", () => {
+  const baseNotes = [
+    { Note_ID: "n1", Title: "Pinned", Pinned: true, Sort_Order: 0, Reminder_At: "" },
+    { Note_ID: "n2", Title: "First", Pinned: false, Sort_Order: 1, Reminder_At: "" },
+    { Note_ID: "n3", Title: "Second", Pinned: false, Sort_Order: 2, Reminder_At: "N/A" },
+    { Note_ID: "n4", Title: "Third", Pinned: false, Sort_Order: 3, Reminder_At: "invalid" },
+    { Note_ID: "n5", Title: "Fourth", Pinned: false, Sort_Order: 4, Reminder_At: "" }
+  ];
+
+  // Baseline order before any reminder is turned ON
+  assert.deepEqual(
+    sortActiveNotes(baseNotes).map((n) => n.Note_ID),
+    ["n1", "n2", "n3", "n4", "n5"]
+  );
+
+  // Turn reminders ON for n4 (later) and n5 (sooner) — both jump above even pinned n1
+  const withReminders = baseNotes.map((n) => {
+    if (n.Note_ID === "n4") return Object.assign({}, n, { Reminder_At: "2026-12-26T15:00:00.000Z" });
+    if (n.Note_ID === "n5") return Object.assign({}, n, { Reminder_At: "2026-12-26T09:00:00.000Z" });
+    return n;
+  });
+  assert.deepEqual(
+    sortActiveNotes(withReminders).map((n) => n.Note_ID),
+    ["n5", "n4", "n1", "n2", "n3"]
+  );
+
+  // Turn reminders OFF — both return cleanly to their exact original positions
+  const cleared = withReminders.map((n) =>
+    n.Note_ID === "n4" || n.Note_ID === "n5" ? Object.assign({}, n, { Reminder_At: "" }) : n
+  );
+  assert.deepEqual(
+    sortActiveNotes(cleared).map((n) => n.Note_ID),
+    ["n1", "n2", "n3", "n4", "n5"]
+  );
+});
+
 test("mergePinOverrides preserves local pin state and clears pins on trashed notes", () => {
   const serverNotes = [
     { Note_ID: "n1", Status: "Active" },

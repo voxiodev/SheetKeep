@@ -97,6 +97,20 @@
   function sortActiveNotes(notes) {
     const list = Array.isArray(notes) ? notes.slice() : [];
     return list.sort(function (a, b) {
+      const aRem = normalizeReminderAt(a && a.Reminder_At);
+      const bRem = normalizeReminderAt(b && b.Reminder_At);
+      const aHasRem = aRem ? 1 : 0;
+      const bHasRem = bRem ? 1 : 0;
+      if (aHasRem !== bHasRem) {
+        return bHasRem - aHasRem;
+      }
+      if (aHasRem && bHasRem) {
+        const aTime = new Date(aRem).getTime();
+        const bTime = new Date(bRem).getTime();
+        if (aTime !== bTime) {
+          return aTime - bTime;
+        }
+      }
       const aPinned = isNotePinned(a) ? 1 : 0;
       const bPinned = isNotePinned(b) ? 1 : 0;
       if (aPinned !== bPinned) {

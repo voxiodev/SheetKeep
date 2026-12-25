@@ -629,6 +629,10 @@ html.light-mode .pinned-kicker {
   color: #b45309 !important;
 }
 
+html.light-mode .reminder-kicker {
+  color: #4338ca !important;
+}
+
 html.light-mode .pin-btn-active {
   background-color: #fef3c7 !important;
   border-color: #f59e0b !important;
