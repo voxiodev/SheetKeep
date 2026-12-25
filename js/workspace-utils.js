@@ -55,7 +55,8 @@
       "Sort_Order",
       "Created_At",
       "Updated_At",
-      "Trashed_At"
+      "Trashed_At",
+      "Reminder_At"
     ];
     const rows = [headers.join(",")];
     const list = Array.isArray(notes) ? notes : [];
@@ -225,7 +226,8 @@
       Status: localTrashed ? "Trashed" : serverNote.Status,
       Trashed_At: localTrashed ? localNote.Trashed_At : serverNote.Trashed_At,
       Updated_At: localEdited || localTrashed ? localNote.Updated_At : serverNote.Updated_At,
-      Pinned: localNote._localPinDirty ? localPinned : (typeof serverNote.Pinned === "boolean" ? serverNote.Pinned : localPinned)
+      Pinned: localNote._localPinDirty ? localPinned : (typeof serverNote.Pinned === "boolean" ? serverNote.Pinned : localPinned),
+      Reminder_At: localNote._localReminderDirty ? normalizeReminderAt(localNote.Reminder_At) : normalizeReminderAt(serverNote.Reminder_At)
     });
 
     list[idx] = merged;
@@ -234,7 +236,8 @@
       mergedNote: merged,
       localEdited: localEdited,
       localTrashed: localTrashed,
-      localPinnedChanged: localPinnedChanged
+      localPinnedChanged: localPinnedChanged,
+      localReminderChanged: Boolean(localNote._localReminderDirty) && normalizeReminderAt(localNote.Reminder_At) !== normalizeReminderAt(serverNote.Reminder_At)
     };
   }
 
@@ -457,6 +460,90 @@
     return { score: 4, label: "Strong", level: "strong", percent: 100 };
   }
 
+  function normalizeReminderAt(value) {
+    if (value === null || value === undefined) return "";
+    const str = String(value).trim();
+    if (!str || str.toUpperCase() === "N/A") return "";
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return "";
+    return parsed.toISOString();
+  }
+
+  function toDateTimeLocalValue(isoString) {
+    const normalized = normalizeReminderAt(isoString);
+    if (!normalized) return "";
+    const d = new Date(normalized);
+    const pad = function (n) { return String(n).padStart(2, "0"); };
+    return (
+      d.getFullYear() +
+      "-" +
+      pad(d.getMonth() + 1) +
+      "-" +
+      pad(d.getDate()) +
+      "T" +
+      pad(d.getHours()) +
+      ":" +
+      pad(d.getMinutes())
+    );
+  }
+
+  function isReminderDue(isoString, nowMs) {
+    const normalized = normalizeReminderAt(isoString);
+    if (!normalized) return false;
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    return new Date(normalized).getTime() <= now;
+  }
+
+  function formatReminderLabel(isoString, nowMs) {
+    const normalized = normalizeReminderAt(isoString);
+    if (!normalized) return "";
+    const target = new Date(normalized);
+    const now = new Date(typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now());
+    const startOfDay = function (d) {
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    };
+    const dayDiff = Math.round((startOfDay(target) - startOfDay(now)) / 86400000);
+    const timeStr = target.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit"
+    });
+    let dateLabel = "";
+    if (dayDiff === 0) {
+      dateLabel = "Today, " + timeStr;
+    } else if (dayDiff === 1) {
+      dateLabel = "Tomorrow, " + timeStr;
+    } else if (dayDiff === -1) {
+      dateLabel = "Yesterday, " + timeStr;
+    } else if (target.getFullYear() === now.getFullYear()) {
+      dateLabel =
+        target.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
+        ", " +
+        timeStr;
+    } else {
+      dateLabel =
+        target.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) +
+        ", " +
+        timeStr;
+    }
+    return target.getTime() <= now.getTime() ? "Due · " + dateLabel : dateLabel;
+  }
+
+  function mergeReminderOverrides(notes, reminderOverrides) {
+    const list = Array.isArray(notes) ? notes : [];
+    const map = reminderOverrides && typeof reminderOverrides === "object" ? reminderOverrides : {};
+    return list.map(function (note) {
+      if (!note || typeof note !== "object") return note;
+      if (note.Status === "Trashed") {
+        return Object.assign({}, note, { Reminder_At: "" });
+      }
+      const id = String(note.Note_ID || "");
+      if (Object.prototype.hasOwnProperty.call(map, id)) {
+        return Object.assign({}, note, { Reminder_At: normalizeReminderAt(map[id]) });
+      }
+      return Object.assign({}, note, { Reminder_At: normalizeReminderAt(note.Reminder_At) });
+    });
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     computeNotesByteSize: computeNotesByteSize,
@@ -468,6 +555,11 @@
     isNotePinned: isNotePinned,
     sortActiveNotes: sortActiveNotes,
     mergePinOverrides: mergePinOverrides,
+    normalizeReminderAt: normalizeReminderAt,
+    toDateTimeLocalValue: toDateTimeLocalValue,
+    isReminderDue: isReminderDue,
+    formatReminderLabel: formatReminderLabel,
+    mergeReminderOverrides: mergeReminderOverrides,
     buildSharePayload: buildSharePayload,
     resolveAppBaseUrl: resolveAppBaseUrl,
     buildPublicShareLink: buildPublicShareLink,

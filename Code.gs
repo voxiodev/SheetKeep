@@ -58,7 +58,8 @@ var SCHEMA_CONFIG = {
       "Status",
       "Trashed_At",
       "Sort_Order",
-      "Pinned"
+      "Pinned",
+      "Reminder_At"
     ],
     User_Sessions: [
       "Token",
@@ -259,6 +260,8 @@ function doPost(e) {
         return handleReorderNotes_(params);
       case "pin":
         return handlePinNote_(params);
+      case "reminder":
+        return handleReminderNote_(params);
       case "update_share":
         return handleUpdateShare_(params);
       case "add_collaborator":
@@ -571,6 +574,15 @@ function normalizePinned_(value) {
   if (value === true || value === 1) return true;
   var s = String(value || "").trim().toLowerCase();
   return s === "true" || s === "1" || s === "yes";
+}
+
+function normalizeReminderAt_(value) {
+  if (value === null || value === undefined) return "";
+  var s = String(value).trim();
+  if (!s || s.toUpperCase() === "N/A") return "";
+  var d = new Date(s);
+  if (isNaN(d.getTime())) return "";
+  return d.toISOString();
 }
 
 function appendPlainTextRow_(sheet, rowArray) {
@@ -994,7 +1006,8 @@ function handleFetchNotes_(params) {
         Status: String(data[r][h.Status] || "Active") === "Trashed" ? "Trashed" : "Active",
         Trashed_At: String(data[r][h.Trashed_At] || SCHEMA_CONFIG.DEFAULT_VALUE),
         Sort_Order: isNaN(sortNum) ? r : sortNum,
-        Pinned: isPinned
+        Pinned: isPinned,
+        Reminder_At: h.Reminder_At !== undefined ? normalizeReminderAt_(data[r][h.Reminder_At]) : ""
       });
     }
 
@@ -1030,6 +1043,7 @@ function handleAddNote_(params) {
   var category = String(params.category || "").trim() || "General";
   var color = normalizeColor_(params.color);
   var pinned = normalizePinned_(params.pinned);
+  var reminderAt = normalizeReminderAt_(params.reminderAt);
 
   if (!title && !content) {
     return jsonResponse_({ success: false, message: "Title or content is required." });
@@ -1063,7 +1077,8 @@ function handleAddNote_(params) {
     Status: "Active",
     Trashed_At: SCHEMA_CONFIG.DEFAULT_VALUE,
     Sort_Order: "0",
-    Pinned: pinned ? "true" : "false"
+    Pinned: pinned ? "true" : "false",
+    Reminder_At: reminderAt || SCHEMA_CONFIG.DEFAULT_VALUE
   });
 
   appendPlainTextRow_(notesSheet, newRow);
@@ -1082,7 +1097,8 @@ function handleAddNote_(params) {
       Status: "Active",
       Trashed_At: SCHEMA_CONFIG.DEFAULT_VALUE,
       Sort_Order: 0,
-      Pinned: pinned
+      Pinned: pinned,
+      Reminder_At: reminderAt
     }
   });
 }
@@ -1133,6 +1149,12 @@ function handleEditNote_(params) {
         notesSheet.getRange(r + 1, h.Pinned + 1).setNumberFormat("@").setValue(nextPinnedVal);
         data[r][h.Pinned] = nextPinnedVal;
       }
+      if (params.reminderAt !== undefined && h.Reminder_At !== undefined) {
+        var nextReminder = normalizeReminderAt_(params.reminderAt);
+        var storedReminder = nextReminder || SCHEMA_CONFIG.DEFAULT_VALUE;
+        notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(storedReminder);
+        data[r][h.Reminder_At] = storedReminder;
+      }
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
 
       var updatedNoteObj = {
@@ -1147,7 +1169,8 @@ function handleEditNote_(params) {
         Status: String(data[r][h.Status]) === "Trashed" ? "Trashed" : "Active",
         Trashed_At: String(data[r][h.Trashed_At]),
         Sort_Order: parseInt(data[r][h.Sort_Order], 10) || 0,
-        Pinned: h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false
+        Pinned: h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false,
+        Reminder_At: h.Reminder_At !== undefined ? normalizeReminderAt_(data[r][h.Reminder_At]) : ""
       };
 
       syncShareNoteSnapshot_(ss, noteId, userId, updatedNoteObj, istNow);
@@ -1203,6 +1226,46 @@ function handlePinNote_(params) {
   return jsonResponse_({ success: false, message: "Note not found." });
 }
 
+function handleReminderNote_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+
+  if (!validateSession_(ss, userId, sessionToken)) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+
+  var notesSheet = ss.getSheetByName("Notes_Data");
+  var h = getHeaderMap_(notesSheet);
+  var data = notesSheet.getDataRange().getValues();
+
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][h.Note_ID]).trim() === noteId) {
+      if (String(data[r][h.User_ID]).trim() !== userId) {
+        return jsonResponse_({ success: false, message: "Forbidden: Access denied." });
+      }
+      var nextReminder = normalizeReminderAt_(params.reminderAt);
+      var istNow = getISTNow_();
+      if (h.Reminder_At !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(nextReminder || SCHEMA_CONFIG.DEFAULT_VALUE);
+      }
+      notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+      return jsonResponse_({
+        success: true,
+        message: nextReminder ? "Reminder saved." : "Reminder cleared.",
+        data: {
+          Note_ID: noteId,
+          Reminder_At: nextReminder,
+          Updated_At: istNow
+        }
+      });
+    }
+  }
+
+  return jsonResponse_({ success: false, message: "Note not found." });
+}
+
 function handleTrashNote_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
@@ -1226,6 +1289,9 @@ function handleTrashNote_(params) {
       notesSheet.getRange(r + 1, h.Status + 1).setValue("Trashed");
       if (h.Pinned !== undefined) {
         notesSheet.getRange(r + 1, h.Pinned + 1).setNumberFormat("@").setValue("false");
+      }
+      if (h.Reminder_At !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
       }
       notesSheet.getRange(r + 1, h.Trashed_At + 1).setNumberFormat("@").setValue(istNow);
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);

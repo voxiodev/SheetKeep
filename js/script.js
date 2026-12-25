@@ -235,8 +235,15 @@ let selectedTags = [];
 let tagMatchMode = "any"; // 'any' | 'all'
 let selectedColor = "white";
 let selectedPinned = false;
+let selectedReminderAt = "";
+let composerReminderOpen = false;
 let editColor = "white";
 let editPinned = false;
+let editReminderAt = "";
+let editReminderOpen = false;
+let editReminderSource = "none";
+let reminderCheckTimer = null;
+const REMINDER_CHECK_INTERVAL_MS = 15000;
 let sortableInstance = null;
 let reorderTimer = null;
 let isEditingProfile = false;
@@ -718,6 +725,273 @@ function syncPinToggleButton(btnId, labelId, pinned) {
   if (lbl) lbl.textContent = active ? "Pinned" : "Pin";
 }
 
+function getNoteReminderAt(note) {
+  if (!note || typeof note !== "object") return "";
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeReminderAt === "function") {
+    return window.SheetKeepUtils.normalizeReminderAt(note.Reminder_At);
+  }
+  const s = String(note.Reminder_At || "").trim();
+  if (!s || s.toUpperCase() === "N/A") return "";
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
+function loadReminderOverrides(userId) {
+  if (!userId) return {};
+  const raw = safeStorage.get("sheetkeep_reminders_" + userId);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveReminderOverrides(userId, map) {
+  if (!userId) return;
+  const clean = map && typeof map === "object" ? map : {};
+  if (Object.keys(clean).length === 0) {
+    safeStorage.remove("sheetkeep_reminders_" + userId);
+  } else {
+    safeStorage.set("sheetkeep_reminders_" + userId, JSON.stringify(clean));
+  }
+}
+
+function setReminderOverride(noteId, reminderAt) {
+  if (!session || !noteId) return;
+  const map = loadReminderOverrides(session.userId);
+  map[noteId] = reminderAt || "";
+  saveReminderOverrides(session.userId, map);
+}
+
+function clearReminderOverride(noteId) {
+  if (!session || !noteId) return;
+  const map = loadReminderOverrides(session.userId);
+  if (Object.prototype.hasOwnProperty.call(map, noteId)) {
+    delete map[noteId];
+    saveReminderOverrides(session.userId, map);
+  }
+}
+
+function mergeWithReminderOverrides(list) {
+  const arr = Array.isArray(list) ? list.filter((n) => n && typeof n === "object" && n.Note_ID) : [];
+  if (!session) return arr;
+  const map = loadReminderOverrides(session.userId);
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.mergeReminderOverrides === "function") {
+    return window.SheetKeepUtils.mergeReminderOverrides(arr, map);
+  }
+  return arr.map((note) => {
+    if (note.Status === "Trashed") return Object.assign({}, note, { Reminder_At: "" });
+    if (Object.prototype.hasOwnProperty.call(map, note.Note_ID)) {
+      return Object.assign({}, note, { Reminder_At: getNoteReminderAt({ Reminder_At: map[note.Note_ID] }) });
+    }
+    return Object.assign({}, note, { Reminder_At: getNoteReminderAt(note) });
+  });
+}
+
+function loadFiredReminders(userId) {
+  if (!userId) return {};
+  const raw = safeStorage.get("sheetkeep_fired_reminders_" + userId);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveFiredReminders(userId, map) {
+  if (!userId) return;
+  const entries = Object.entries(map || {});
+  const trimmed = entries.length > 150 ? Object.fromEntries(entries.slice(-150)) : (map || {});
+  safeStorage.set("sheetkeep_fired_reminders_" + userId, JSON.stringify(trimmed));
+}
+
+function formatReminderLabelText(isoString) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.formatReminderLabel === "function") {
+    return window.SheetKeepUtils.formatReminderLabel(isoString);
+  }
+  const norm = getNoteReminderAt({ Reminder_At: isoString });
+  if (!norm) return "";
+  const d = new Date(norm);
+  const label = d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return d.getTime() <= Date.now() ? "Due · " + label : label;
+}
+
+function isNoteReminderDue(isoString) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.isReminderDue === "function") {
+    return window.SheetKeepUtils.isReminderDue(isoString);
+  }
+  const norm = getNoteReminderAt({ Reminder_At: isoString });
+  return Boolean(norm && new Date(norm).getTime() <= Date.now());
+}
+
+function toDateTimeLocalStr(isoString) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.toDateTimeLocalValue === "function") {
+    return window.SheetKeepUtils.toDateTimeLocalValue(isoString);
+  }
+  const norm = getNoteReminderAt({ Reminder_At: isoString });
+  if (!norm) return "";
+  const d = new Date(norm);
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+function computeReminderPresetISO(preset) {
+  const now = new Date();
+  const target = new Date(now.getTime());
+  if (preset === "1h") {
+    target.setMinutes(target.getMinutes() + 60, 0, 0);
+  } else if (preset === "tonight") {
+    target.setHours(20, 0, 0, 0);
+    if (target.getTime() <= now.getTime()) {
+      target.setDate(target.getDate() + 1);
+    }
+  } else if (preset === "tomorrow") {
+    target.setDate(target.getDate() + 1);
+    target.setHours(9, 0, 0, 0);
+  } else {
+    return "";
+  }
+  return target.toISOString();
+}
+
+function requestReminderNotificationPermission() {
+  try {
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+  } catch (e) {}
+}
+
+function syncReminderControls(prefix, reminderAt, panelOpen) {
+  const btn = document.getElementById(prefix + "-reminder-btn");
+  const lbl = document.getElementById(prefix + "-reminder-label");
+  const panel = document.getElementById(prefix + "-reminder-panel");
+  const input = document.getElementById(prefix + "-reminder-input");
+  const clearBtn = document.getElementById(prefix + "-reminder-clear-btn");
+  const norm = getNoteReminderAt({ Reminder_At: reminderAt });
+  const hasReminder = Boolean(norm);
+  if (btn) {
+    btn.setAttribute("aria-pressed", String(hasReminder));
+    btn.setAttribute("aria-expanded", String(Boolean(panelOpen)));
+    btn.title = hasReminder ? "Reminder: " + formatReminderLabelText(norm) : "Set reminder";
+    btn.classList.toggle("reminder-btn-active", hasReminder);
+    btn.classList.toggle("border-white/[0.1]", !hasReminder);
+    btn.classList.toggle("text-slate-300", !hasReminder);
+  }
+  if (lbl) {
+    lbl.textContent = hasReminder ? formatReminderLabelText(norm).replace(/^Due · /, "") : "Remind";
+  }
+  if (panel) {
+    panel.classList.toggle("hidden", !panelOpen);
+    if (prefix === "edit") {
+      panel.classList.toggle("edit-rem-has-value", hasReminder);
+    }
+  }
+  if (input) input.value = hasReminder ? toDateTimeLocalStr(norm) : "";
+  if (clearBtn) clearBtn.classList.toggle("hidden", !hasReminder);
+  if (prefix === "edit") {
+    const statusBadge = document.getElementById("edit-reminder-status");
+    const statusText = document.getElementById("edit-reminder-status-text");
+    if (statusBadge && statusText) {
+      if (hasReminder) {
+        const cleanLabel = formatReminderLabelText(norm).replace(/^Due · /, "");
+        statusText.textContent =
+          (editReminderSource === "custom" ? "Custom set · " : "Set · ") + cleanLabel;
+        statusBadge.classList.remove("hidden");
+      } else {
+        statusText.textContent = "";
+        statusBadge.classList.add("hidden");
+      }
+    }
+  }
+}
+
+function checkDueReminders() {
+  if (!session || !Array.isArray(notes) || notes.length === 0) return;
+  const fired = loadFiredReminders(session.userId);
+  let changed = false;
+  const nowMs = Date.now();
+  notes.forEach((note) => {
+    if (!note || note.Status !== "Active") return;
+    const remAt = getNoteReminderAt(note);
+    if (!remAt) return;
+    const remMs = new Date(remAt).getTime();
+    if (remMs > nowMs) return;
+    const key = note.Note_ID + "@" + remAt;
+    if (fired[key]) return;
+    fired[key] = nowMs;
+    changed = true;
+    const titleText = note.Title || "Untitled Note";
+    const bodyText = note.Content
+      ? String(note.Content).slice(0, 120)
+      : "Reminder scheduled for " + formatReminderLabelText(remAt).replace(/^Due · /, "");
+    notify("warning", "Reminder: " + titleText, bodyText, 8000);
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        const n = new Notification("SheetKeep Reminder — " + titleText, {
+          body: bodyText,
+          icon: "./icons/icon-192.png",
+          tag: key
+        });
+        n.onclick = () => {
+          try { window.focus(); } catch (e) {}
+          openEditModal(note, { mode: "view" });
+          n.close();
+        };
+      }
+    } catch (e) {}
+  });
+  if (changed) {
+    saveFiredReminders(session.userId, fired);
+    renderWorkspace();
+  }
+}
+
+function startReminderWatcher() {
+  stopReminderWatcher();
+  checkDueReminders();
+  reminderCheckTimer = window.setInterval(checkDueReminders, REMINDER_CHECK_INTERVAL_MS);
+}
+
+function stopReminderWatcher() {
+  if (reminderCheckTimer) {
+    clearInterval(reminderCheckTimer);
+    reminderCheckTimer = null;
+  }
+}
+
+async function dismissNoteReminder(noteId) {
+  if (!session || !noteId) return;
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+  setReminderOverride(noteId, "");
+  notes = notes.map((n) =>
+    n.Note_ID === noteId ? Object.assign({}, n, { Reminder_At: "", Updated_At: istNow }) : n
+  );
+  saveCache();
+  renderWorkspace();
+  notify("info", "Reminder Cleared", "Reminder removed from note.");
+  if (navigator.onLine === false) return;
+  const targetId = await resolveServerNoteId(noteId);
+  if (!targetId || targetId.startsWith("TEMP_")) return;
+  try {
+    const res = await apiPost({
+      action: "reminder",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      reminderAt: ""
+    });
+    if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
+      clearReminderOverride(targetId);
+    }
+  } catch (e) {}
+}
+
 function saveCache() {
   if (session) safeStorage.set("sheetkeep_cache_" + session.userId, JSON.stringify(notes));
 }
@@ -728,7 +1002,7 @@ function loadCache() {
   if (!raw) return [];
   try {
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? mergeWithPinOverrides(arr) : [];
+    return Array.isArray(arr) ? mergeWithReminderOverrides(mergeWithPinOverrides(arr)) : [];
   } catch (e) {
     return [];
   }
@@ -1250,6 +1524,7 @@ function enterWorkspace(authData, purgedCount, options) {
   isHandlingRemoteLogout = false;
   startSessionWatcher();
   startAutoSync();
+  startReminderWatcher();
   if (navigator.onLine !== false) {
     Promise.resolve(cookiePromise).finally(() => {
       syncFromSheets(true, false);
@@ -1269,6 +1544,7 @@ async function logoutUser(options) {
   if (reorderTimer) { clearTimeout(reorderTimer); reorderTimer = null; }
   stopSessionWatcher();
   stopAutoSync();
+  stopReminderWatcher();
   const prevSession = session;
   session = null;
   isHandlingRemoteLogout = false;
@@ -1361,7 +1637,8 @@ function syncCreateNoteToServer(tempId, notePayload) {
         category: notePayload.category,
         content: notePayload.content,
         color: notePayload.color,
-        pinned: String(Boolean(notePayload.pinned))
+        pinned: String(Boolean(notePayload.pinned)),
+        reminderAt: getNoteReminderAt({ Reminder_At: notePayload.reminderAt })
       });
 
       if (res && res.success && res.data && res.data.Note_ID) {
@@ -1380,11 +1657,11 @@ function syncCreateNoteToServer(tempId, notePayload) {
           if (rec.localPinnedChanged && rec.mergedNote) followUpPin = Boolean(rec.mergedNote.Pinned);
         } else {
           notes = notes.map((n) =>
-            n.Note_ID === tempId ? Object.assign({}, res.data, { Note_ID: realId, Pinned: n.Pinned }) : n
+            n.Note_ID === tempId ? Object.assign({}, res.data, { Note_ID: realId, Pinned: n.Pinned, Reminder_At: n.Reminder_At }) : n
           );
         }
 
-        // Migrate pin override & active edit modal ID if open
+        // Migrate pin/reminder overrides & active edit modal ID if open
         if (session) {
           const pinMap = loadPinOverrides(session.userId);
           if (Object.prototype.hasOwnProperty.call(pinMap, tempId)) {
@@ -1394,6 +1671,15 @@ function syncCreateNoteToServer(tempId, notePayload) {
           }
           if (typeof res.data.Pinned === "boolean" && followUpPin === null) {
             clearPinOverride(realId);
+          }
+          const remMap = loadReminderOverrides(session.userId);
+          if (Object.prototype.hasOwnProperty.call(remMap, tempId)) {
+            remMap[realId] = remMap[tempId];
+            delete remMap[tempId];
+            saveReminderOverrides(session.userId, remMap);
+          }
+          if (Object.prototype.hasOwnProperty.call(res.data, "Reminder_At") && !followUpEdit) {
+            clearReminderOverride(realId);
           }
         }
         const editIdInp = document.getElementById("edit-id");
@@ -1417,7 +1703,8 @@ function syncCreateNoteToServer(tempId, notePayload) {
             category: followUpEdit.Category,
             content: followUpEdit.Content,
             color: followUpEdit.Color,
-            pinned: String(Boolean(followUpEdit.Pinned))
+            pinned: String(Boolean(followUpEdit.Pinned)),
+            reminderAt: getNoteReminderAt(followUpEdit)
           }).catch(() => {});
         } else if (followUpPin !== null && session) {
           apiPost({
@@ -1469,7 +1756,8 @@ async function flushPendingLocalNotes() {
       category: item.Category || "General",
       content: item.Content || "",
       color: item.Color || "white",
-      pinned: isNotePinned(item)
+      pinned: isNotePinned(item),
+      reminderAt: getNoteReminderAt(item)
     });
   }
 }
@@ -1487,7 +1775,8 @@ function computeNotesSignature(list) {
       n.Status || "",
       n.Trashed_At || "",
       n.Sort_Order !== undefined && n.Sort_Order !== null ? n.Sort_Order : "",
-      isNotePinned(n) ? "1" : "0"
+      isNotePinned(n) ? "1" : "0",
+      getNoteReminderAt(n)
     ].join("\x1f"))
     .join("\x1e");
 }
@@ -1516,7 +1805,7 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       if (mutationEpoch !== startEpoch || pendingAdds.size > 0) {
         return;
       }
-      const mergedServer = mergeWithPinOverrides(res.data);
+      const mergedServer = mergeWithReminderOverrides(mergeWithPinOverrides(res.data));
       const nextNotes =
         window.SheetKeepUtils && typeof window.SheetKeepUtils.mergeNotesWithUnsynced === "function"
           ? window.SheetKeepUtils.mergeNotesWithUnsynced(mergedServer, notes)
@@ -1538,6 +1827,7 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       if (!silent || themeChanged || nextSignature !== prevSignature) {
         renderWorkspace();
       }
+      checkDueReminders();
       if (res.purgedCount && res.purgedCount > 0) {
         notify("info", "Recycle Bin Cleaned", "Removed " + res.purgedCount + " expired note(s).");
       } else if (notifyOnSuccess) {
@@ -2172,6 +2462,36 @@ function renderWorkspace() {
         const foot = document.createElement("div");
         foot.className = "pt-2.5 border-t border-white/[0.07] flex flex-col gap-2";
 
+        const reminderAt = getNoteReminderAt(note);
+        if (reminderAt) {
+          const isDue = isNoteReminderDue(reminderAt);
+          const remRow = document.createElement("div");
+          remRow.className = "flex items-center gap-1 min-w-0";
+          const remChip = document.createElement("button");
+          remChip.type = "button";
+          remChip.className = "reminder-badge inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold truncate max-w-full transition-colors " + (isDue ? "reminder-badge-overdue" : "");
+          remChip.title = "Edit reminder (" + formatReminderLabelText(reminderAt) + ")";
+          remChip.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="truncate"></span>';
+          remChip.querySelector("span").textContent = formatReminderLabelText(reminderAt);
+          remChip.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openEditModal(note, { mode: "edit", openReminder: true });
+          });
+          const remDismiss = document.createElement("button");
+          remDismiss.type = "button";
+          remDismiss.setAttribute("aria-label", "Clear reminder");
+          remDismiss.title = "Clear reminder";
+          remDismiss.className = "rounded p-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300 transition-colors shrink-0";
+          remDismiss.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+          remDismiss.addEventListener("click", (e) => {
+            e.stopPropagation();
+            dismissNoteReminder(note.Note_ID);
+          });
+          remRow.appendChild(remChip);
+          remRow.appendChild(remDismiss);
+          foot.appendChild(remRow);
+        }
+
         const tagsWrap = document.createElement("div");
         tagsWrap.className = "flex flex-wrap items-center gap-1 min-w-0";
         const cardTags = getNoteTags(note);
@@ -2240,6 +2560,22 @@ function renderWorkspace() {
         trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
         trashBtn.addEventListener("click", () => openDeleteNoteModal(note));
 
+        const remindBtn = document.createElement("button");
+        remindBtn.type = "button";
+        const hasRem = Boolean(getNoteReminderAt(note));
+        remindBtn.setAttribute("aria-label", (hasRem ? "Edit reminder for " : "Set reminder for ") + (note.Title || "note"));
+        remindBtn.title = hasRem ? "Edit reminder" : "Add reminder";
+        remindBtn.className = "rounded-lg p-1 sm:p-1.5 transition-colors " +
+          (hasRem
+            ? "note-remind-btn-active hover:brightness-110"
+            : "text-slate-400 hover:bg-indigo-500/20 hover:text-indigo-300");
+        remindBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="' + (hasRem ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+        remindBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openEditModal(note, { mode: "edit", openReminder: true });
+        });
+
+        actions.appendChild(remindBtn);
         actions.appendChild(shareBtn);
         actions.appendChild(editBtn);
         actions.appendChild(trashBtn);
@@ -3041,6 +3377,19 @@ function setEditModalMode(mode) {
   if (nextMode === "view") {
     if (viewTitle) viewTitle.textContent = (titleInput && titleInput.value.trim()) || "Untitled Note";
     if (viewCat) viewCat.textContent = (catInput && catInput.value.trim()) || "General";
+    const viewRem = document.getElementById("edit-view-reminder");
+    if (viewRem) {
+      const remNorm = getNoteReminderAt({ Reminder_At: editReminderAt });
+      if (remNorm && !editModalIsCollab) {
+        const isDue = isNoteReminderDue(remNorm);
+        viewRem.className = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold reminder-badge " + (isDue ? "reminder-badge-overdue" : "");
+        viewRem.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
+        viewRem.querySelector("span").textContent = formatReminderLabelText(remNorm);
+        viewRem.classList.remove("hidden");
+      } else {
+        viewRem.classList.add("hidden");
+      }
+    }
     if (viewContent) {
       const text = contentInput ? contentInput.value : "";
       viewContent.textContent = text || "No content yet. Click the edit icon to edit.";
@@ -3092,6 +3441,14 @@ function openEditModal(note, options) {
   editColor = note.Color || "white";
   editPinned = isCollab ? false : isNotePinned(note);
   syncPinToggleButton("edit-pin-btn", "edit-pin-label", editPinned);
+  editReminderAt = isCollab ? "" : getNoteReminderAt(note);
+  editReminderSource = editReminderAt ? "custom" : "none";
+  editReminderOpen = !isCollab && Boolean(options && options.openReminder);
+  syncReminderControls("edit", editReminderAt, editReminderOpen);
+  const editRemBtn = document.getElementById("edit-reminder-btn");
+  if (editRemBtn) editRemBtn.classList.toggle("hidden", isCollab);
+  const editRemPanel = document.getElementById("edit-reminder-panel");
+  if (editRemPanel && isCollab) editRemPanel.classList.add("hidden");
   const pickEditColor = (k) => {
     editColor = k;
     renderColorPicker("edit-colors", editColor, pickEditColor);
@@ -3108,7 +3465,8 @@ async function trashNote(noteId) {
   const istNow = formatIST(new Date());
   mutationEpoch++;
   clearPinOverride(noteId);
-  notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Pinned: false, Trashed_At: istNow, Updated_At: istNow }) : n);
+  clearReminderOverride(noteId);
+  notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Pinned: false, Reminder_At: "", Trashed_At: istNow, Updated_At: istNow }) : n);
   saveCache(); renderWorkspace();
   notify("info", "Moved to Recycle Bin", "Moved to Recycle Bin (auto-deletes in 30 days).");
 
@@ -3240,6 +3598,20 @@ if (toggleForgotNewpassBtn) {
   });
 });
 
+function setLoginButtonLoading(isLoading) {
+  const btn = document.getElementById("login-submit-btn");
+  const lbl = document.getElementById("login-submit-label");
+  const spinner = document.getElementById("login-submit-spinner");
+  const arrow = document.getElementById("login-submit-arrow");
+  if (btn) {
+    btn.disabled = Boolean(isLoading);
+    btn.setAttribute("aria-busy", isLoading ? "true" : "false");
+  }
+  if (lbl) lbl.textContent = isLoading ? "Signing in..." : "Sign In";
+  if (spinner) spinner.classList.toggle("hidden", !isLoading);
+  if (arrow) arrow.classList.toggle("hidden", Boolean(isLoading));
+}
+
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const email = document.getElementById("login-email").value.trim();
@@ -3248,9 +3620,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     notify("error", "Sign In Error", "Enter both your email/username and password.");
     return;
   }
-  const btn = document.getElementById("login-submit-btn");
-  const lbl = document.getElementById("login-submit-label");
-  btn.disabled = true; lbl.textContent = "Signing in...";
+  setLoginButtonLoading(true);
   try {
     const res = await apiPost({ action: "login", email, password });
     if (res.success && res.data) {
@@ -3262,9 +3632,33 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   } catch (err) {
     notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   } finally {
-    btn.disabled = false; lbl.textContent = "Sign In";
+    setLoginButtonLoading(false);
   }
 });
+
+function setSignupButtonState(state) {
+  const btn = document.getElementById("signup-submit-btn");
+  const lbl = document.getElementById("signup-submit-label");
+  const spinner = document.getElementById("signup-submit-spinner");
+  const check = document.getElementById("signup-submit-check");
+  const arrow = document.getElementById("signup-submit-arrow");
+  if (!btn) return;
+  const isLoading = state === "loading";
+  const isSuccess = state === "success";
+  btn.disabled = isLoading || isSuccess;
+  btn.setAttribute("aria-busy", isLoading ? "true" : "false");
+  btn.classList.toggle("signup-btn-success", isSuccess);
+  if (spinner) spinner.classList.toggle("hidden", !isLoading);
+  if (check) check.classList.toggle("hidden", !isSuccess);
+  if (arrow) arrow.classList.toggle("hidden", isLoading || isSuccess);
+  if (lbl) {
+    lbl.textContent = isLoading
+      ? "Creating account..."
+      : isSuccess
+        ? "Account Created!"
+        : "Create Account";
+  }
+}
 
 document.getElementById("signup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -3277,23 +3671,48 @@ document.getElementById("signup-form").addEventListener("submit", async (e) => {
   if (password.length < 6) return notify("error", "Sign Up Error", "Password must be at least 6 characters.");
   if (!/^\d{4}$/.test(pin)) return notify("error", "Sign Up Error", "Security PIN must be exactly 4 numeric digits.");
 
-  const btn = document.getElementById("signup-submit-btn");
-  const lbl = document.getElementById("signup-submit-label");
-  btn.disabled = true; lbl.textContent = "Creating account...";
+  let succeeded = false;
+  setSignupButtonState("loading");
   try {
     const res = await apiPost({ action: "signup", fullName, email, password, pin, theme: currentTheme });
     if (res.success && res.data) {
+      succeeded = true;
+      setSignupButtonState("success");
       notify("success", "Account Created", "Welcome to SheetKeep, " + res.data.fullName + ".");
+      await new Promise((resolve) => setTimeout(resolve, 750));
       enterWorkspace(res.data, 0);
+      setSignupButtonState("idle");
     } else {
       notify("error", "Sign Up Failed", res.message || "Could not create account.");
     }
   } catch (err) {
     notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   } finally {
-    btn.disabled = false; lbl.textContent = "Create Account";
+    if (!succeeded) setSignupButtonState("idle");
   }
 });
+
+function setForgotButtonState(state) {
+  const btn = document.getElementById("forgot-submit-btn");
+  const lbl = document.getElementById("forgot-submit-label");
+  const spinner = document.getElementById("forgot-submit-spinner");
+  const check = document.getElementById("forgot-submit-check");
+  if (!btn) return;
+  const isLoading = state === "loading";
+  const isSuccess = state === "success";
+  btn.disabled = isLoading || isSuccess;
+  btn.setAttribute("aria-busy", isLoading ? "true" : "false");
+  btn.classList.toggle("forgot-btn-success", isSuccess);
+  if (spinner) spinner.classList.toggle("hidden", !isLoading);
+  if (check) check.classList.toggle("hidden", !isSuccess);
+  if (lbl) {
+    lbl.textContent = isLoading
+      ? "Verifying PIN..."
+      : isSuccess
+        ? "Password Updated!"
+        : "Verify PIN & Update Password";
+  }
+}
 
 document.getElementById("forgot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -3304,25 +3723,28 @@ document.getElementById("forgot-form").addEventListener("submit", async (e) => {
   if (!/^\d{4}$/.test(pin)) return notify("error", "Reset Error", "Enter your 4-digit numeric Security PIN.");
   if (newPassword.length < 6) return notify("error", "Reset Error", "New password must be at least 6 characters.");
 
-  const btn = document.getElementById("forgot-submit-btn");
-  const lbl = document.getElementById("forgot-submit-label");
-  btn.disabled = true; lbl.textContent = "Verifying PIN...";
+  let succeeded = false;
+  setForgotButtonState("loading");
   try {
     const res = await apiPost({ action: "reset_password", email, pin, newPassword });
     if (res.success) {
+      succeeded = true;
+      setForgotButtonState("success");
       notify("success", "Password Updated", res.message || "Password updated. Sign in with your new password.");
+      await new Promise((resolve) => setTimeout(resolve, 750));
       document.getElementById("login-email").value = email;
       document.getElementById("login-password").value = "";
       document.getElementById("forgot-pin").value = "";
       document.getElementById("forgot-newpass").value = "";
       switchAuthTab("login");
+      setForgotButtonState("idle");
     } else {
       notify("error", "Verification Failed", res.message || "Could not verify your Security PIN.");
     }
   } catch (err) {
     notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   } finally {
-    btn.disabled = false; lbl.textContent = "Verify PIN & Update Password";
+    if (!succeeded) setForgotButtonState("idle");
   }
 });
 
@@ -3494,6 +3916,65 @@ if (editPinBtn) {
   });
 }
 
+function wireReminderPicker(prefix, getVal, setVal, getOpen, setOpen) {
+  const btn = document.getElementById(prefix + "-reminder-btn");
+  const input = document.getElementById(prefix + "-reminder-input");
+  const clearBtn = document.getElementById(prefix + "-reminder-clear-btn");
+  if (btn) {
+    btn.addEventListener("click", () => {
+      const nextOpen = !getOpen();
+      setOpen(nextOpen);
+      if (nextOpen) requestReminderNotificationPermission();
+      syncReminderControls(prefix, getVal(), nextOpen);
+    });
+  }
+  if (input) {
+    const handleCustomInput = () => {
+      const raw = input.value;
+      const nextIso = raw ? getNoteReminderAt({ Reminder_At: raw }) : "";
+      if (nextIso) requestReminderNotificationPermission();
+      if (prefix === "edit") editReminderSource = nextIso ? "custom" : "none";
+      setVal(nextIso);
+      syncReminderControls(prefix, nextIso, getOpen());
+    };
+    input.addEventListener("change", handleCustomInput);
+    input.addEventListener("input", handleCustomInput);
+  }
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      if (prefix === "edit") editReminderSource = "none";
+      setVal("");
+      syncReminderControls(prefix, "", getOpen());
+    });
+  }
+  document.querySelectorAll('[data-reminder-target="' + prefix + '"]').forEach((presetBtn) => {
+    presetBtn.addEventListener("click", () => {
+      const nextIso = computeReminderPresetISO(presetBtn.dataset.reminderPreset);
+      if (!nextIso) return;
+      requestReminderNotificationPermission();
+      if (prefix === "edit") editReminderSource = "preset";
+      setVal(nextIso);
+      syncReminderControls(prefix, nextIso, true);
+    });
+  });
+}
+
+wireReminderPicker(
+  "composer",
+  () => selectedReminderAt,
+  (v) => { selectedReminderAt = v; },
+  () => composerReminderOpen,
+  (v) => { composerReminderOpen = v; }
+);
+
+wireReminderPicker(
+  "edit",
+  () => editReminderAt,
+  (v) => { editReminderAt = v; },
+  () => editReminderOpen,
+  (v) => { editReminderOpen = v; }
+);
+
 const composerContentEl = document.getElementById("note-content");
 if (composerContentEl) {
   composerContentEl.addEventListener("keydown", (e) => {
@@ -3519,6 +4000,7 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
   const content = (contentEl && contentEl.value ? contentEl.value : "").trim();
   const colorOnCreate = selectedColor;
   const pinOnCreate = Boolean(selectedPinned);
+  const reminderOnCreate = getNoteReminderAt({ Reminder_At: selectedReminderAt });
   if (!rawTitle && !content) {
     notify("error", "Empty Note", "Enter a note title or write some content before saving.");
     return;
@@ -3538,12 +4020,16 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
     Status: "Active",
     Trashed_At: "N/A",
     Sort_Order: 0,
-    Pinned: pinOnCreate
+    Pinned: pinOnCreate,
+    Reminder_At: reminderOnCreate
   };
 
   mutationEpoch++;
   if (pinOnCreate) {
     setPinOverride(tempId, true);
+  }
+  if (reminderOnCreate) {
+    setReminderOverride(tempId, reminderOnCreate);
   }
   notes.forEach((n) => {
     if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order || 0) + 1;
@@ -3556,12 +4042,21 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
   if (categoryEl) categoryEl.value = "General";
   selectedColor = "white";
   selectedPinned = false;
+  selectedReminderAt = "";
+  composerReminderOpen = false;
   syncPinToggleButton("composer-pin-btn", "composer-pin-label", false);
+  syncReminderControls("composer", "", false);
   renderColorPicker("composer-colors", selectedColor, pickComposerColor);
   applyComposerSurface();
   setComposerExpanded(false);
   renderWorkspace();
-  notify("success", "Note Saved", pinOnCreate ? "Saved and pinned to top." : "Saved successfully.");
+  notify(
+    "success",
+    "Note Saved",
+    reminderOnCreate
+      ? "Saved with reminder for " + formatReminderLabelText(reminderOnCreate).replace(/^Due · /, "") + "."
+      : (pinOnCreate ? "Saved and pinned to top." : "Saved successfully.")
+  );
 
   if (navigator.onLine !== false) {
     syncCreateNoteToServer(tempId, {
@@ -3569,7 +4064,8 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
       category,
       content,
       color: colorOnCreate,
-      pinned: pinOnCreate
+      pinned: pinOnCreate,
+      reminderAt: reminderOnCreate
     });
   }
 });
@@ -4426,25 +4922,35 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
     return;
   }
   mutationEpoch++;
+  const nextReminderAt = getNoteReminderAt({ Reminder_At: editReminderAt });
   const editSnapshot = {
     Title: title || "Untitled Note",
     Category: category,
     Content: content,
     Color: editColor,
     Pinned: nextPinned,
+    Reminder_At: nextReminderAt,
     Updated_At: istNow
   };
   setPinOverride(noteId, nextPinned);
+  setReminderOverride(noteId, nextReminderAt);
   notes = notes.map((n) =>
     n.Note_ID === noteId
       ? Object.assign({}, n, editSnapshot, {
           _localEdited: n.Note_ID.startsWith("TEMP_") ? true : n._localEdited,
-          _localPinDirty: n.Note_ID.startsWith("TEMP_") ? true : n._localPinDirty
+          _localPinDirty: n.Note_ID.startsWith("TEMP_") ? true : n._localPinDirty,
+          _localReminderDirty: n.Note_ID.startsWith("TEMP_") ? true : n._localReminderDirty
         })
       : n
   );
   saveCache(); renderWorkspace(); closeEditModal();
-  notify("success", "Note Updated", "Saved successfully.");
+  notify(
+    "success",
+    "Note Updated",
+    nextReminderAt
+      ? "Saved with reminder for " + formatReminderLabelText(nextReminderAt).replace(/^Due · /, "") + "."
+      : "Saved successfully."
+  );
 
   const resolvedId = await resolveServerNoteId(noteId);
   if (!resolvedId || resolvedId.startsWith("TEMP_")) {
@@ -4463,14 +4969,21 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
       category: editSnapshot.Category,
       content: editSnapshot.Content,
       color: editSnapshot.Color,
-      pinned: String(nextPinned)
+      pinned: String(nextPinned),
+      reminderAt: nextReminderAt
     });
     if (res.success && res.data) {
       if (typeof res.data.Pinned === "boolean") {
         clearPinOverride(noteId);
       }
+      if (Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
+        clearReminderOverride(noteId);
+      }
       const updated = Object.assign({}, res.data, {
-        Pinned: typeof res.data.Pinned === "boolean" ? res.data.Pinned : nextPinned
+        Pinned: typeof res.data.Pinned === "boolean" ? res.data.Pinned : nextPinned,
+        Reminder_At: Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")
+          ? getNoteReminderAt(res.data)
+          : nextReminderAt
       });
       // Only overwrite if user hasn't made another newer local edit while in flight
       notes = notes.map((n) =>
@@ -4597,6 +5110,7 @@ if (initialLocalSession) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
+    checkDueReminders();
     if (session && Date.now() - lastBackgroundSyncAt >= AUTO_SYNC_INTERVAL_MS) {
       runBackgroundDataSync();
     } else {

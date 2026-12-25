@@ -566,3 +566,63 @@ test("Code.gs enforces single-device login: new login immediately invalidates ol
   assert.equal(resetRes.success, true);
   assert.equal(gas.callGet({ action: "check_session", userId, sessionToken: tokenC }).success, false);
 });
+
+test("notes support Reminder_At on add, fetch, edit, reminder action, and clear on trash", () => {
+  const gas = createGasSandbox();
+  const signup = gas.callPost({
+    action: "signup",
+    fullName: "Rem User",
+    email: "rem@example.com",
+    password: "password123",
+    pin: "1234"
+  });
+  assert.equal(signup.success, true);
+  const { userId, sessionToken } = signup.data;
+
+  const iso1 = "2026-12-26T15:00:00.000Z";
+  const iso2 = "2026-12-27T09:30:00.000Z";
+
+  const addRes = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken,
+    title: "Call dentist",
+    content: "Confirm morning appointment",
+    reminderAt: iso1
+  });
+  assert.equal(addRes.success, true);
+  assert.equal(addRes.data.Reminder_At, iso1);
+  const noteId = addRes.data.Note_ID;
+
+  const fetch1 = gas.callGet({ action: "fetch", userId, sessionToken });
+  assert.equal(fetch1.success, true);
+  assert.equal(fetch1.data[0].Reminder_At, iso1);
+
+  const remRes = gas.callPost({
+    action: "reminder",
+    userId,
+    sessionToken,
+    noteId,
+    reminderAt: iso2
+  });
+  assert.equal(remRes.success, true);
+  assert.equal(remRes.data.Reminder_At, iso2);
+
+  const editRes = gas.callPost({
+    action: "edit",
+    userId,
+    sessionToken,
+    noteId,
+    title: "Call dentist tomorrow",
+    reminderAt: ""
+  });
+  assert.equal(editRes.success, true);
+  assert.equal(editRes.data.Reminder_At, "");
+
+  gas.callPost({ action: "reminder", userId, sessionToken, noteId, reminderAt: iso2 });
+  const trashRes = gas.callPost({ action: "trash", userId, sessionToken, noteId });
+  assert.equal(trashRes.success, true);
+  const fetchAfterTrash = gas.callGet({ action: "fetch", userId, sessionToken });
+  assert.equal(fetchAfterTrash.data[0].Status, "Trashed");
+  assert.equal(fetchAfterTrash.data[0].Reminder_At, "");
+});

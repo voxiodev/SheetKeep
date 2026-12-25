@@ -27,7 +27,12 @@ const {
   buildGasPostOptions,
   buildGasFormPostOptions,
   reconcileOptimisticNote,
-  mergeNotesWithUnsynced
+  mergeNotesWithUnsynced,
+  normalizeReminderAt,
+  toDateTimeLocalValue,
+  isReminderDue,
+  formatReminderLabel,
+  mergeReminderOverrides
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -66,7 +71,7 @@ test("buildNotesCsv serializes headers and escaped note rows", () => {
     }
   ]);
   const lines = csv.split("\r\n");
-  assert.equal(lines[0], "Note_ID,Title,Category,Content,Color,Status,Sort_Order,Created_At,Updated_At,Trashed_At");
+  assert.equal(lines[0], "Note_ID,Title,Category,Content,Color,Status,Sort_Order,Created_At,Updated_At,Trashed_At,Reminder_At");
   assert.ok(lines[1].includes('"Q3, ""Alpha"" Plan"'));
   assert.ok(lines[1].includes('"Line A\nLine B"'));
 });
@@ -341,4 +346,37 @@ test("evaluatePasswordStrength classifies empty, weak, fair, good, and strong pa
     level: "strong",
     percent: 100
   });
+});
+
+test("reminder helpers normalize, format, check due status, and merge overrides cleanly", () => {
+  assert.equal(normalizeReminderAt(""), "");
+  assert.equal(normalizeReminderAt("N/A"), "");
+  assert.equal(normalizeReminderAt("not-a-date"), "");
+
+  const iso = normalizeReminderAt("2026-12-26T09:30:00.000Z");
+  assert.equal(iso, "2026-12-26T09:30:00.000Z");
+  assert.match(toDateTimeLocalValue(iso), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  assert.equal(toDateTimeLocalValue("invalid"), "");
+
+  const pastMs = new Date("2026-12-25T10:00:00.000Z").getTime();
+  const futureMs = new Date("2026-12-27T10:00:00.000Z").getTime();
+  assert.equal(isReminderDue(iso, pastMs), false);
+  assert.equal(isReminderDue(iso, futureMs), true);
+  assert.equal(isReminderDue("", futureMs), false);
+
+  assert.equal(formatReminderLabel("", pastMs), "");
+  assert.ok(formatReminderLabel(iso, pastMs).length > 0);
+  assert.ok(formatReminderLabel(iso, futureMs).startsWith("Due · "));
+
+  const merged = mergeReminderOverrides(
+    [
+      { Note_ID: "N1", Status: "Active", Reminder_At: "" },
+      { Note_ID: "N2", Status: "Active", Reminder_At: iso },
+      { Note_ID: "N3", Status: "Trashed", Reminder_At: iso }
+    ],
+    { N1: iso, N2: "" }
+  );
+  assert.equal(merged[0].Reminder_At, iso);
+  assert.equal(merged[1].Reminder_At, "");
+  assert.equal(merged[2].Reminder_At, "");
 });
