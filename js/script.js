@@ -3204,6 +3204,34 @@ document.getElementById("toggle-password-btn").addEventListener("click", () => {
   document.getElementById("toggle-password-btn").setAttribute("aria-label", show ? "Hide password" : "Show password");
 });
 
+const toggleSignupPasswordBtn = document.getElementById("toggle-signup-password-btn");
+if (toggleSignupPasswordBtn) {
+  toggleSignupPasswordBtn.addEventListener("click", () => {
+    const inp = document.getElementById("signup-password");
+    setPasswordFieldVisibility(
+      "signup-password",
+      "toggle-signup-password-btn",
+      "signup-password-eye-icon",
+      inp ? inp.type === "password" : false,
+      "password"
+    );
+  });
+}
+
+const toggleForgotNewpassBtn = document.getElementById("toggle-forgot-newpass-btn");
+if (toggleForgotNewpassBtn) {
+  toggleForgotNewpassBtn.addEventListener("click", () => {
+    const inp = document.getElementById("forgot-newpass");
+    setPasswordFieldVisibility(
+      "forgot-newpass",
+      "toggle-forgot-newpass-btn",
+      "forgot-newpass-eye-icon",
+      inp ? inp.type === "password" : false,
+      "new password"
+    );
+  });
+}
+
 ["signup-pin", "forgot-pin", "change-pass-pin"].forEach((id) => {
   const el = document.getElementById(id);
   if (!el) return;

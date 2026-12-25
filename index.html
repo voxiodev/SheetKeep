@@ -62,7 +62,7 @@
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=44" />
+  <link rel="stylesheet" href="./css/style.css?v=48" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Floating Navigation Bar -->
@@ -352,23 +352,31 @@
           <!-- 2. SIGN UP FORM -->
           <form id="signup-form" novalidate class="hidden mt-6 space-y-4">
             <div>
-              <label for="signup-name" class="block text-xs font-medium text-slate-300 mb-2">Full Name</label>
-              <input id="signup-name" type="text" autocomplete="name" placeholder="Priya Nair" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+              <label for="signup-name" class="block text-xs font-medium text-slate-300 mb-2">Full Name <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+              <input id="signup-name" type="text" required aria-required="true" autocomplete="name" placeholder="Priya Nair" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
             </div>
 
             <div>
-              <label for="signup-email" class="block text-xs font-medium text-slate-300 mb-2">Email or Username</label>
-              <input id="signup-email" type="text" autocomplete="username" placeholder="priya@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+              <label for="signup-email" class="block text-xs font-medium text-slate-300 mb-2">Email or Username <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+              <input id="signup-email" type="text" required aria-required="true" autocomplete="username" placeholder="priya@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label for="signup-password" class="block text-xs font-medium text-slate-300 mb-2">Password (min 6)</label>
-                <input id="signup-password" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+                <label for="signup-password" class="block text-xs font-medium text-slate-300 mb-2">Password (min 6) <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+                <div class="relative">
+                  <input id="signup-password" type="password" required aria-required="true" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 pr-11 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+                  <button type="button" id="toggle-signup-password-btn" aria-label="Show password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
+                    <svg id="signup-password-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
               <div>
-                <label for="signup-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN</label>
-                <input id="signup-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4821" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+                <label for="signup-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+                <input id="signup-pin" type="password" required aria-required="true" inputmode="numeric" maxlength="4" placeholder="4821" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
               </div>
             </div>
 
@@ -387,18 +395,26 @@
           <!-- 3. FORGOT PASSWORD FORM -->
           <form id="forgot-form" novalidate class="hidden mt-6 space-y-4">
             <div>
-              <label for="forgot-email" class="block text-xs font-medium text-slate-300 mb-2">Registered Email or Username</label>
-              <input id="forgot-email" type="text" placeholder="you@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+              <label for="forgot-email" class="block text-xs font-medium text-slate-300 mb-2">Registered Email or Username <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+              <input id="forgot-email" type="text" required aria-required="true" placeholder="you@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label for="forgot-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN</label>
-                <input id="forgot-pin" type="password" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+                <label for="forgot-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+                <input id="forgot-pin" type="password" required aria-required="true" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
               </div>
               <div>
-                <label for="forgot-newpass" class="block text-xs font-medium text-slate-300 mb-2">New Password (min 6)</label>
-                <input id="forgot-newpass" type="password" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+                <label for="forgot-newpass" class="block text-xs font-medium text-slate-300 mb-2">New Password (min 6) <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+                <div class="relative">
+                  <input id="forgot-newpass" type="password" required aria-required="true" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 pr-11 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+                  <button type="button" id="toggle-forgot-newpass-btn" aria-label="Show new password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
+                    <svg id="forgot-newpass-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1204,10 +1220,10 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=44"></script>
-  <script src="./js/pwa.js?v=44"></script>
-  <script src="./js/workspace-utils.js?v=44"></script>
-  <script src="./js/script.js?v=44"></script>
+  <script src="./js/auth-session.js?v=48"></script>
+  <script src="./js/pwa.js?v=48"></script>
+  <script src="./js/workspace-utils.js?v=48"></script>
+  <script src="./js/script.js?v=48"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
