@@ -544,8 +544,62 @@
     });
   }
 
+  const TRASH_RETENTION_DAYS = 30;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+  function parseISTToMillis(value) {
+    const str = String(value || "").trim();
+    if (!str || str.toUpperCase() === "N/A") return null;
+    const m = /^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})\s+(AM|PM)$/i.exec(str);
+    if (m) {
+      const day = parseInt(m[1], 10);
+      const month = parseInt(m[2], 10);
+      const year = parseInt(m[3], 10);
+      let hours = parseInt(m[4], 10);
+      const minutes = parseInt(m[5], 10);
+      const seconds = parseInt(m[6], 10);
+      const period = m[7].toUpperCase();
+      if (period === "PM" && hours !== 12) hours += 12;
+      if (period === "AM" && hours === 12) hours = 0;
+      const ms = Date.UTC(year, month - 1, day, hours, minutes, seconds) - IST_OFFSET_MS;
+      return isNaN(ms) ? null : ms;
+    }
+    const parsed = Date.parse(str);
+    return isNaN(parsed) ? null : parsed;
+  }
+
+  function getTrashRetentionInfo(trashedAt, nowMs, retentionDays) {
+    const trashedMs = parseISTToMillis(trashedAt);
+    if (trashedMs === null) return null;
+    const totalDays =
+      typeof retentionDays === "number" && retentionDays > 0 ? retentionDays : TRASH_RETENTION_DAYS;
+    const now = typeof nowMs === "number" && !isNaN(nowMs) ? nowMs : Date.now();
+    const elapsedMs = Math.max(0, now - trashedMs);
+    const remainingMs = Math.max(0, totalDays * DAY_MS - elapsedMs);
+    const daysLeft = remainingMs === 0 ? 0 : Math.min(totalDays, Math.ceil(remainingMs / DAY_MS));
+    if (daysLeft === 0) {
+      return {
+        daysLeft: 0,
+        label: "Deletes soon",
+        urgency: "expired",
+        title: "Due for permanent deletion"
+      };
+    }
+    const dayWord = daysLeft === 1 ? "day" : "days";
+    return {
+      daysLeft: daysLeft,
+      label: daysLeft + " " + dayWord + " left",
+      urgency: daysLeft <= 7 ? "urgent" : "normal",
+      title: "Auto-deletes in " + daysLeft + " " + dayWord + " (" + totalDays + "-day Recycle Bin retention)"
+    };
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
+    TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
+    parseISTToMillis: parseISTToMillis,
+    getTrashRetentionInfo: getTrashRetentionInfo,
     computeNotesByteSize: computeNotesByteSize,
     formatStorageBytes: formatStorageBytes,
     computeStoragePercent: computeStoragePercent,

@@ -2604,8 +2604,46 @@ function renderWorkspace() {
         if (trashedDate && trashedDate !== "N/A") {
           const dateSpan = document.createElement("span");
           dateSpan.className = "hidden sm:inline font-mono tabular-nums text-[10px] text-slate-500 shrink-0";
-          dateSpan.textContent = trashedDate;
+          dateSpan.textContent = "Trashed " + trashedDate;
           metaRow.appendChild(dateSpan);
+        }
+
+        const retentionInfo =
+          window.SheetKeepUtils && typeof window.SheetKeepUtils.getTrashRetentionInfo === "function"
+            ? window.SheetKeepUtils.getTrashRetentionInfo(note.Trashed_At, Date.now(), 30)
+            : null;
+
+        let countdownEl = null;
+        if (retentionInfo) {
+          countdownEl = document.createElement("div");
+          const urgencyCls =
+            retentionInfo.urgency === "expired"
+              ? "trash-countdown-expired"
+              : retentionInfo.urgency === "urgent"
+                ? "trash-countdown-urgent"
+                : "trash-countdown-normal";
+          countdownEl.className =
+            "trash-countdown inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold leading-none whitespace-nowrap w-fit max-w-full " +
+            urgencyCls;
+          countdownEl.title = retentionInfo.title;
+          countdownEl.setAttribute("aria-label", retentionInfo.title);
+          countdownEl.innerHTML =
+            '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+          if (retentionInfo.daysLeft === 0) {
+            const textSpan = document.createElement("span");
+            textSpan.className = "tabular-nums truncate";
+            textSpan.textContent = "Deletes soon";
+            countdownEl.appendChild(textSpan);
+          } else {
+            const shortSpan = document.createElement("span");
+            shortSpan.className = "sm:hidden tabular-nums truncate";
+            shortSpan.textContent = retentionInfo.label;
+            const fullSpan = document.createElement("span");
+            fullSpan.className = "hidden sm:inline tabular-nums truncate";
+            fullSpan.textContent = retentionInfo.label + " to delete";
+            countdownEl.appendChild(shortSpan);
+            countdownEl.appendChild(fullSpan);
+          }
         }
 
         const btnRow = document.createElement("div");
@@ -2629,6 +2667,7 @@ function renderWorkspace() {
         btnRow.appendChild(delBtn);
 
         trashFoot.appendChild(metaRow);
+        if (countdownEl) trashFoot.appendChild(countdownEl);
         trashFoot.appendChild(btnRow);
         inner.appendChild(top);
         inner.appendChild(trashFoot);

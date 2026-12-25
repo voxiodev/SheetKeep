@@ -671,6 +671,32 @@ html.light-mode .reminder-badge-overdue {
   color: #9f1239 !important;
 }
 
+.trash-countdown-normal {
+  background-color: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fcd34d;
+}
+
+.trash-countdown-urgent,
+.trash-countdown-expired {
+  background-color: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.42);
+  color: #fda4af;
+}
+
+html.light-mode .trash-countdown-normal {
+  background-color: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+}
+
+html.light-mode .trash-countdown-urgent,
+html.light-mode .trash-countdown-expired {
+  background-color: #ffe4e6 !important;
+  border-color: #f43f5e !important;
+  color: #9f1239 !important;
+}
+
 html.light-mode #composer-reminder-panel,
 html.light-mode #edit-reminder-panel {
   background-color: #f8fafc !important;

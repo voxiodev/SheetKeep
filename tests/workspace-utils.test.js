@@ -32,7 +32,9 @@ const {
   toDateTimeLocalValue,
   isReminderDue,
   formatReminderLabel,
-  mergeReminderOverrides
+  mergeReminderOverrides,
+  parseISTToMillis,
+  getTrashRetentionInfo
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -380,3 +382,45 @@ test("reminder helpers normalize, format, check due status, and merge overrides 
   assert.equal(merged[1].Reminder_At, "");
   assert.equal(merged[2].Reminder_At, "");
 });
+
+test("parseISTToMillis and getTrashRetentionInfo compute exact 30-day Recycle Bin countdown", () => {
+  assert.equal(parseISTToMillis(""), null);
+  assert.equal(parseISTToMillis("N/A"), null);
+  assert.equal(parseISTToMillis("not-a-date"), null);
+
+  // 25-12-2026 12:00:00 PM IST === 2026-12-25T06:30:00.000Z
+  const dec25NoonIST = parseISTToMillis("25-12-2026 12:00:00 PM");
+  assert.equal(dec25NoonIST, Date.UTC(2026, 11, 25, 6, 30, 0));
+
+  // Midnight AM edge case: 25-12-2026 12:00:00 AM IST === 2026-12-24T18:30:00.000Z
+  assert.equal(parseISTToMillis("25-12-2026 12:00:00 AM"), Date.UTC(2026, 11, 24, 18, 30, 0));
+
+  const DAY = 24 * 60 * 60 * 1000;
+  assert.equal(getTrashRetentionInfo("N/A", dec25NoonIST), null);
+
+  const justTrashed = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 10000);
+  assert.equal(justTrashed.daysLeft, 30);
+  assert.equal(justTrashed.label, "30 days left");
+  assert.equal(justTrashed.urgency, "normal");
+
+  const tenDaysLater = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 10 * DAY);
+  assert.equal(tenDaysLater.daysLeft, 20);
+  assert.equal(tenDaysLater.label, "20 days left");
+  assert.equal(tenDaysLater.urgency, "normal");
+
+  const twentyFiveDaysLater = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 25 * DAY);
+  assert.equal(twentyFiveDaysLater.daysLeft, 5);
+  assert.equal(twentyFiveDaysLater.label, "5 days left");
+  assert.equal(twentyFiveDaysLater.urgency, "urgent");
+
+  const almostExpired = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 29.5 * DAY);
+  assert.equal(almostExpired.daysLeft, 1);
+  assert.equal(almostExpired.label, "1 day left");
+  assert.equal(almostExpired.urgency, "urgent");
+
+  const expired = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 31 * DAY);
+  assert.equal(expired.daysLeft, 0);
+  assert.equal(expired.label, "Deletes soon");
+  assert.equal(expired.urgency, "expired");
+});
+
