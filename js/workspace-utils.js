@@ -511,6 +511,13 @@
     return new Date(normalized).getTime() <= now;
   }
 
+  function computeSnoozedReminderAt(minutes, nowMs) {
+    const mins = Number(minutes);
+    if (!Number.isFinite(mins) || mins <= 0) return "";
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    return new Date(now + Math.round(mins * 60000)).toISOString();
+  }
+
   function formatReminderLabel(isoString, nowMs) {
     const normalized = normalizeReminderAt(isoString);
     if (!normalized) return "";
@@ -875,6 +882,7 @@
     normalizeReminderAt: normalizeReminderAt,
     toDateTimeLocalValue: toDateTimeLocalValue,
     isReminderDue: isReminderDue,
+    computeSnoozedReminderAt: computeSnoozedReminderAt,
     formatReminderLabel: formatReminderLabel,
     mergeReminderOverrides: mergeReminderOverrides,
     buildSharePayload: buildSharePayload,

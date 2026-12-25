@@ -164,26 +164,32 @@ function dismissNotification(id) {
   if (el && el.parentNode) el.parentNode.removeChild(el);
 }
 
-function notify(type, title, message, durationMs) {
+function notify(type, title, message, durationMs, options) {
   const container = document.getElementById("notification-center");
   const id = "notif_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
   const ms = durationMs || (type === "error" ? 4500 : 3500);
+  const opts = options && typeof options === "object" ? options : {};
 
   while (container.children.length >= 4) {
     dismissNotification(container.firstElementChild.id);
   }
 
   const palette = type === "success"
-    ? { iconBg: "bg-emerald-500/15 border border-emerald-500/30", iconColor: "text-emerald-400", bar: "bg-emerald-400", path: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/>' }
+    ? { iconBg: "bg-emerald-500/15 border border-emerald-500/30", iconColor: "text-emerald-400", bar: "bg-emerald-400", border: "border-white/[0.12]", path: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/>' }
     : type === "error"
-      ? { iconBg: "bg-red-500/15 border border-red-500/30", iconColor: "text-red-400", bar: "bg-red-400", path: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' }
-      : { iconBg: "bg-indigo-500/15 border border-indigo-500/30", iconColor: "text-indigo-400", bar: "bg-indigo-400", path: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>' };
+      ? { iconBg: "bg-red-500/15 border border-red-500/30", iconColor: "text-red-400", bar: "bg-red-400", border: "border-white/[0.12]", path: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' }
+      : type === "warning"
+        ? { iconBg: "bg-amber-500/15 border border-amber-400/35", iconColor: "text-amber-300", bar: "bg-amber-400", border: "border-amber-400/35", path: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>' }
+        : { iconBg: "bg-indigo-500/15 border border-indigo-500/30", iconColor: "text-indigo-400", bar: "bg-indigo-400", border: "border-white/[0.12]", path: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>' };
 
   const card = document.createElement("div");
   card.id = id;
   card.setAttribute("role", type === "error" ? "alert" : "status");
   card.setAttribute("aria-live", type === "error" ? "assertive" : "polite");
-  card.className = "notif-enter pointer-events-auto w-full relative overflow-hidden rounded-2xl bg-[#161D2E] border border-white/[0.12] shadow-2xl shadow-black/60 p-3.5 flex items-start gap-3";
+  card.className = "notif-enter pointer-events-auto w-full relative overflow-hidden rounded-2xl bg-[#161D2E] border " + palette.border + " shadow-2xl shadow-black/60 p-3.5 flex items-start gap-3";
+  if (opts.noteId) {
+    card.dataset.reminderNoteId = String(opts.noteId);
+  }
 
   const iconWrap = document.createElement("div");
   iconWrap.className = "h-8 w-8 rounded-xl flex items-center justify-center shrink-0 " + palette.iconBg;
@@ -199,6 +205,33 @@ function notify(type, title, message, durationMs) {
   msgEl.textContent = message;
   textWrap.appendChild(titleEl);
   textWrap.appendChild(msgEl);
+
+  if (Array.isArray(opts.actions) && opts.actions.length > 0) {
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "mt-2.5 flex flex-wrap items-center gap-1.5";
+    if (opts.actionsLabel) {
+      const lbl = document.createElement("span");
+      lbl.className = "text-[10px] font-semibold uppercase tracking-wide text-slate-400 mr-0.5";
+      lbl.textContent = opts.actionsLabel;
+      actionsRow.appendChild(lbl);
+    }
+    opts.actions.forEach((act) => {
+      if (!act || !act.label) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = act.variant === "snooze"
+        ? "notif-snooze-btn rounded-lg px-2.5 py-1 text-[11px] font-semibold leading-none transition-colors active:scale-95 min-h-[26px]"
+        : "rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/[0.12] leading-none transition-colors active:scale-95 min-h-[26px]";
+      if (act.ariaLabel) btn.setAttribute("aria-label", act.ariaLabel);
+      btn.textContent = act.label;
+      btn.addEventListener("click", () => {
+        if (typeof act.onClick === "function") act.onClick();
+        if (act.dismiss !== false) dismissNotification(id);
+      });
+      actionsRow.appendChild(btn);
+    });
+    textWrap.appendChild(actionsRow);
+  }
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
@@ -638,10 +671,8 @@ function applyComposerSurface() {
 }
 
 function applyEditSurface() {
-  const form = document.getElementById("edit-form");
   const bar = document.getElementById("edit-accent-bar");
   const surf = getColorTheme(getColorObj(editColor));
-  if (form) form.style.borderColor = surf.border;
   if (bar) bar.style.backgroundColor = surf.accent;
 }
 
@@ -910,6 +941,136 @@ function syncReminderControls(prefix, reminderAt, panelOpen) {
   }
 }
 
+let reminderAudioCtx = null;
+
+function getReminderAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  try {
+    if (!reminderAudioCtx) {
+      reminderAudioCtx = new AudioCtx();
+    }
+    return reminderAudioCtx;
+  } catch (e) {
+    return null;
+  }
+}
+
+function unlockReminderAudio() {
+  const ctx = getReminderAudioContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      ctx.resume().catch(() => {});
+    }
+  } catch (e) {}
+}
+
+document.addEventListener("pointerdown", unlockReminderAudio, { once: true, passive: true });
+document.addEventListener("keydown", unlockReminderAudio, { once: true, passive: true });
+
+function playReminderChime() {
+  const ctx = getReminderAudioContext();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0.18, now);
+    masterGain.connect(ctx.destination);
+
+    // Warm ascending bell triad: E5 -> G#5 -> B5
+    const notesSeq = [
+      { freq: 659.25, offset: 0, duration: 0.75 },
+      { freq: 830.61, offset: 0.14, duration: 0.8 },
+      { freq: 987.77, offset: 0.28, duration: 0.95 }
+    ];
+
+    notesSeq.forEach(({ freq, offset, duration }) => {
+      const start = now + offset;
+      const oscMain = ctx.createOscillator();
+      const oscOver = ctx.createOscillator();
+      const noteGain = ctx.createGain();
+      const overGain = ctx.createGain();
+
+      oscMain.type = "sine";
+      oscMain.frequency.setValueAtTime(freq, start);
+      oscOver.type = "triangle";
+      oscOver.frequency.setValueAtTime(freq * 2, start);
+
+      overGain.gain.setValueAtTime(0.12, start);
+      noteGain.gain.setValueAtTime(0.0001, start);
+      noteGain.gain.exponentialRampToValueAtTime(0.85, start + 0.018);
+      noteGain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      oscMain.connect(noteGain);
+      oscOver.connect(overGain);
+      overGain.connect(noteGain);
+      noteGain.connect(masterGain);
+
+      oscMain.start(start);
+      oscOver.start(start);
+      oscMain.stop(start + duration + 0.04);
+      oscOver.stop(start + duration + 0.04);
+    });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function snoozeNoteReminder(noteId, minutes) {
+  if (!session || !noteId) return;
+  const mins = Number(minutes);
+  const nextIso =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.computeSnoozedReminderAt === "function"
+      ? window.SheetKeepUtils.computeSnoozedReminderAt(mins, Date.now())
+      : Number.isFinite(mins) && mins > 0
+        ? new Date(Date.now() + Math.round(mins * 60000)).toISOString()
+        : "";
+  if (!nextIso) return;
+
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+  setReminderOverride(noteId, nextIso);
+  notes = notes.map((n) =>
+    n.Note_ID === noteId
+      ? Object.assign({}, n, {
+          Reminder_At: nextIso,
+          Updated_At: istNow,
+          _localReminderDirty: n.Note_ID.startsWith("TEMP_") ? true : n._localReminderDirty
+        })
+      : n
+  );
+  saveCache();
+  renderWorkspace();
+  const label = mins === 60 ? "1 hour" : mins + " mins";
+  notify(
+    "success",
+    "Reminder Snoozed",
+    "Snoozed for " + label + " — rescheduled for " + formatReminderLabelText(nextIso).replace(/^Due · /, "") + ".",
+    3500
+  );
+
+  if (navigator.onLine === false) return;
+  const targetId = await resolveServerNoteId(noteId);
+  if (!targetId || targetId.startsWith("TEMP_")) return;
+  try {
+    const res = await apiPost({
+      action: "reminder",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      reminderAt: nextIso
+    });
+    if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
+      clearReminderOverride(targetId);
+    }
+  } catch (e) {}
+}
+
 function checkDueReminders() {
   if (!session || !Array.isArray(notes) || notes.length === 0) return;
   const fired = loadFiredReminders(session.userId);
@@ -929,7 +1090,24 @@ function checkDueReminders() {
     const bodyText = note.Content
       ? String(note.Content).slice(0, 120)
       : "Reminder scheduled for " + formatReminderLabelText(remAt).replace(/^Due · /, "");
-    notify("warning", "Reminder: " + titleText, bodyText, 8000);
+    notify("warning", "Reminder: " + titleText, bodyText, 15000, {
+      noteId: note.Note_ID,
+      actionsLabel: "Snooze",
+      actions: [
+        {
+          label: "15 mins",
+          variant: "snooze",
+          ariaLabel: "Snooze reminder for 15 minutes",
+          onClick: () => snoozeNoteReminder(note.Note_ID, 15)
+        },
+        {
+          label: "1 hour",
+          variant: "snooze",
+          ariaLabel: "Snooze reminder for 1 hour",
+          onClick: () => snoozeNoteReminder(note.Note_ID, 60)
+        }
+      ]
+    });
     try {
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         const n = new Notification("SheetKeep Reminder — " + titleText, {
@@ -947,6 +1125,7 @@ function checkDueReminders() {
   });
   if (changed) {
     saveFiredReminders(session.userId, fired);
+    playReminderChime();
     renderWorkspace();
   }
 }
@@ -2377,6 +2556,7 @@ function renderWorkspace() {
       const pinned = !isTrash && isNotePinned(note);
       const cardReminderAt = !isTrash ? getNoteReminderAt(note) : "";
       const hasReminder = Boolean(cardReminderAt);
+      const isCardReminderDue = hasReminder && isNoteReminderDue(cardReminderAt);
       const shareRecord = !isTrash ? ownedSharesMap.get(note.Note_ID) : null;
       const isActivelyShared = Boolean(
         shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
@@ -2386,28 +2566,39 @@ function renderWorkspace() {
       card.dataset.noteId = note.Note_ID;
       card.dataset.pinned = pinned ? "true" : "false";
       card.dataset.reminder = hasReminder ? "true" : "false";
+      card.dataset.reminderDue = isCardReminderDue ? "true" : "false";
       card.style.backgroundColor = col.bg;
       card.style.backgroundImage = col.surface;
       card.style.backgroundRepeat = "no-repeat";
       card.style.borderColor =
-        hasReminder && note.Color === "white"
-          ? "rgba(99,102,241,0.5)"
-          : pinned && note.Color === "white"
-            ? "rgba(245,158,11,0.45)"
-            : col.border;
+        isCardReminderDue
+          ? "rgba(251,113,133,0.65)"
+          : hasReminder && note.Color === "white"
+            ? "rgba(99,102,241,0.5)"
+            : pinned && note.Color === "white"
+              ? "rgba(245,158,11,0.45)"
+              : col.border;
       card.className = "note-card rounded-2xl border flex flex-col justify-between " +
-        (hasReminder ? "ring-1 ring-indigo-400/30 " : pinned ? "ring-1 ring-amber-400/25 " : "") +
+        (isCardReminderDue
+          ? "note-card-reminder-due "
+          : hasReminder
+            ? "ring-1 ring-indigo-400/30 "
+            : pinned
+              ? "ring-1 ring-amber-400/25 "
+              : "") +
         (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
 
       const topBar = document.createElement("div");
       topBar.setAttribute("aria-hidden", "true");
       topBar.className = "h-[3px] w-full shrink-0";
       topBar.style.backgroundColor =
-        hasReminder && note.Color === "white"
-          ? "#6366F1"
-          : pinned && note.Color === "white"
-            ? "#F59E0B"
-            : col.accent;
+        isCardReminderDue
+          ? "#F43F5E"
+          : hasReminder && note.Color === "white"
+            ? "#6366F1"
+            : pinned && note.Color === "white"
+              ? "#F59E0B"
+              : col.accent;
       card.appendChild(topBar);
 
       const inner = document.createElement("div");
@@ -2429,9 +2620,13 @@ function renderWorkspace() {
         top.appendChild(deletedKicker);
       } else if (hasReminder) {
         const remKicker = document.createElement("span");
-        remKicker.className = "reminder-kicker inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-300 mb-1";
+        remKicker.className =
+          "reminder-kicker inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider mb-1 " +
+          (isCardReminderDue ? "reminder-kicker-due text-rose-300" : "text-indigo-300");
         remKicker.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
-        remKicker.querySelector("span").textContent = pinned ? "Reminder · Pinned" : "Reminder";
+        remKicker.querySelector("span").textContent = isCardReminderDue
+          ? (pinned ? "Reminder Due · Pinned" : "Reminder Due")
+          : (pinned ? "Reminder · Pinned" : "Reminder");
         top.appendChild(remKicker);
       } else if (pinned) {
         const pinnedKicker = document.createElement("span");
@@ -3480,8 +3675,10 @@ function setEditModalMode(mode) {
         viewRem.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
         viewRem.querySelector("span").textContent = formatReminderLabelText(remNorm);
         viewRem.classList.remove("hidden");
+        viewRem.classList.add("inline-flex");
       } else {
         viewRem.classList.add("hidden");
+        viewRem.classList.remove("inline-flex");
       }
     }
     if (viewContent) {
@@ -3574,7 +3771,19 @@ function openEditModal(note, options) {
   };
   renderColorPicker("edit-colors", editColor, pickEditColor);
   applyEditSurface();
-  document.getElementById("edit-modal").classList.remove("hidden");
+  const notePage = document.getElementById("edit-modal");
+  const wasHidden = notePage.classList.contains("hidden");
+  notePage.classList.remove("hidden");
+  notePage.scrollTop = 0;
+  document.body.classList.add("overflow-hidden");
+  if (wasHidden && window.history && typeof window.history.pushState === "function") {
+    try {
+      notePagePushedHistory = true;
+      window.history.pushState({ sheetkeepNotePage: true, noteId: note.Note_ID }, "");
+    } catch (e) {
+      notePagePushedHistory = false;
+    }
+  }
   setEditModalMode(initialMode);
 }
 
@@ -4212,14 +4421,29 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
   }
 });
 
-// Edit Modal
-function closeEditModal() {
-  document.getElementById("edit-modal").classList.add("hidden");
+// Full-Page Note View & Editor
+let notePagePushedHistory = false;
+function closeEditModal(options) {
+  const opts = options && typeof options === "object" ? options : {};
+  const notePage = document.getElementById("edit-modal");
+  if (!notePage || notePage.classList.contains("hidden")) return;
+  notePage.classList.add("hidden");
+  document.body.classList.remove("overflow-hidden");
+  if (notePagePushedHistory && !opts.fromPopstate) {
+    notePagePushedHistory = false;
+    try {
+      if (window.history && window.history.state && window.history.state.sheetkeepNotePage) {
+        window.history.back();
+      }
+    } catch (e) {}
+  } else if (opts.fromPopstate) {
+    notePagePushedHistory = false;
+  }
 }
-document.getElementById("edit-cancel-btn").addEventListener("click", closeEditModal);
-document.getElementById("edit-close-x").addEventListener("click", closeEditModal);
+document.getElementById("edit-cancel-btn").addEventListener("click", () => closeEditModal());
+document.getElementById("edit-close-x").addEventListener("click", () => closeEditModal());
 const editViewCloseBtn = document.getElementById("edit-view-close-btn");
-if (editViewCloseBtn) editViewCloseBtn.addEventListener("click", closeEditModal);
+if (editViewCloseBtn) editViewCloseBtn.addEventListener("click", () => closeEditModal());
 const editModeBtn = document.getElementById("edit-mode-btn");
 if (editModeBtn) {
   editModeBtn.addEventListener("click", () => {
@@ -4622,9 +4846,7 @@ if (editFormatToolbar) {
   });
 }
 
-document.getElementById("edit-modal").addEventListener("click", (e) => {
-  if (e.target === document.getElementById("edit-modal")) closeEditModal();
-});
+// (Note editor is now a full dedicated page — closed via Back, Cancel, or Escape)
 
 // Empty Bin Confirmation Modal
 function openEmptyBinModal() {
@@ -5581,6 +5803,11 @@ if (sharedEditForm) {
 }
 
 window.addEventListener("popstate", () => {
+  const notePage = document.getElementById("edit-modal");
+  if (notePage && !notePage.classList.contains("hidden")) {
+    closeEditModal({ fromPopstate: true });
+    return;
+  }
   const token = getPublicShareTokenFromLocation();
   if (token) {
     openPublicShareScreen(token);

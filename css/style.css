@@ -571,7 +571,61 @@ html.light-mode .note-card:hover {
   box-shadow: 0 12px 24px -10px rgba(15, 23, 42, 0.16) !important;
 }
 
-html.light-mode #edit-modal,
+@keyframes notePageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#edit-modal:not(.hidden) {
+  animation: notePageEnter 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #edit-modal:not(.hidden) {
+    animation: none;
+  }
+}
+
+html.light-mode #edit-modal {
+  background-color: #f4f6fb !important;
+}
+
+html.light-mode #edit-page-header {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.09) !important;
+}
+
+html.light-mode #edit-close-x,
+html.light-mode #edit-view-close-btn {
+  background-color: #f1f5f9 !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #1e293b !important;
+}
+
+html.light-mode #edit-close-x:hover,
+html.light-mode #edit-view-close-btn:hover {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #edit-view-content,
+html.light-mode #edit-content-editor,
+html.light-mode #edit-title,
+html.light-mode #edit-category,
+html.light-mode #edit-reminder-panel,
+html.light-mode #edit-pin-btn,
+html.light-mode #edit-reminder-btn {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+
 html.light-mode #share-modal,
 html.light-mode #install-modal,
 html.light-mode #empty-bin-modal,
@@ -673,6 +727,74 @@ html.light-mode .reminder-badge-overdue {
   background-color: #ffe4e6 !important;
   border-color: #fda4af !important;
   color: #9f1239 !important;
+}
+
+@keyframes reminderCardGlowPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.42), 0 0 14px -2px rgba(244, 63, 94, 0.28), 0 12px 24px -10px rgba(0, 0, 0, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.34), 0 0 28px 3px rgba(244, 63, 94, 0.48), 0 14px 28px -10px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@keyframes reminderCardGlowPulseLight {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(225, 29, 72, 0.35), 0 0 12px -2px rgba(225, 29, 72, 0.2), 0 6px 16px -8px rgba(15, 23, 42, 0.12);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.26), 0 0 24px 2px rgba(225, 29, 72, 0.34), 0 10px 22px -8px rgba(15, 23, 42, 0.16);
+  }
+}
+
+.note-card-reminder-due {
+  border-color: rgba(251, 113, 133, 0.65) !important;
+  animation: reminderCardGlowPulse 2.2s ease-in-out infinite;
+}
+
+html.light-mode .note-card-reminder-due {
+  border-color: rgba(225, 29, 72, 0.5) !important;
+  animation: reminderCardGlowPulseLight 2.2s ease-in-out infinite;
+}
+
+.reminder-kicker-due {
+  color: #fda4af !important;
+}
+
+html.light-mode .reminder-kicker-due {
+  color: #be123c !important;
+}
+
+.notif-snooze-btn {
+  background-color: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  color: #fde68a;
+}
+
+.notif-snooze-btn:hover {
+  background-color: rgba(245, 158, 11, 0.28);
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #ffffff;
+}
+
+html.light-mode .notif-snooze-btn {
+  background-color: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+}
+
+html.light-mode .notif-snooze-btn:hover {
+  background-color: #fde68a !important;
+  border-color: #d97706 !important;
+  color: #78350f !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-card-reminder-due,
+  html.light-mode .note-card-reminder-due {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.48), 0 0 18px 0 rgba(244, 63, 94, 0.28);
+  }
 }
 
 .trash-countdown-normal {

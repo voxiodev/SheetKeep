@@ -31,6 +31,7 @@ const {
   normalizeReminderAt,
   toDateTimeLocalValue,
   isReminderDue,
+  computeSnoozedReminderAt,
   formatReminderLabel,
   mergeReminderOverrides,
   parseISTToMillis,
@@ -407,6 +408,12 @@ test("reminder helpers normalize, format, check due status, and merge overrides 
   assert.equal(isReminderDue(iso, pastMs), false);
   assert.equal(isReminderDue(iso, futureMs), true);
   assert.equal(isReminderDue("", futureMs), false);
+
+  assert.equal(computeSnoozedReminderAt(15, pastMs), "2026-12-25T10:15:00.000Z");
+  assert.equal(computeSnoozedReminderAt(60, pastMs), "2026-12-25T11:00:00.000Z");
+  assert.equal(computeSnoozedReminderAt(0, pastMs), "");
+  assert.equal(computeSnoozedReminderAt(-10, pastMs), "");
+  assert.equal(computeSnoozedReminderAt("bad", pastMs), "");
 
   assert.equal(formatReminderLabel("", pastMs), "");
   assert.ok(formatReminderLabel(iso, pastMs).length > 0);
