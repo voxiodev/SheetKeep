@@ -271,6 +271,12 @@ let selectedPinned = false;
 let selectedReminderAt = "";
 let composerReminderOpen = false;
 let editColor = "white";
+let editBackground = "none";
+let editAttachments = [];
+let editChecklistMode = false;
+let editChecklistItems = [];
+let editInitialSnapshot = "";
+let editActiveSheet = "";
 let editPinned = false;
 let editReminderAt = "";
 let editReminderOpen = false;
@@ -670,10 +676,100 @@ function applyComposerSurface() {
   }
 }
 
+function loadNoteMetaOverrides(userId) {
+  if (!userId) return {};
+  const raw = safeStorage.get("sheetkeep_meta_" + userId);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function getNoteMeta(noteId) {
+  if (!session || !noteId) return { background: "none", attachments: [] };
+  const map = loadNoteMetaOverrides(session.userId);
+  const entry = map[noteId];
+  if (!entry || typeof entry !== "object") return { background: "none", attachments: [] };
+  return {
+    background: String(entry.background || "none"),
+    attachments: Array.isArray(entry.attachments) ? entry.attachments : []
+  };
+}
+
+function setNoteMeta(noteId, partial) {
+  if (!session || !noteId) return;
+  const map = loadNoteMetaOverrides(session.userId);
+  const current = map[noteId] && typeof map[noteId] === "object" ? map[noteId] : {};
+  map[noteId] = Object.assign({ background: "none", attachments: [] }, current, partial || {});
+  try {
+    safeStorage.set("sheetkeep_meta_" + session.userId, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function clearNoteMeta(noteId) {
+  if (!session || !noteId) return;
+  const map = loadNoteMetaOverrides(session.userId);
+  if (Object.prototype.hasOwnProperty.call(map, noteId)) {
+    delete map[noteId];
+    safeStorage.set("sheetkeep_meta_" + session.userId, JSON.stringify(map));
+  }
+}
+
 function applyEditSurface() {
-  const bar = document.getElementById("edit-accent-bar");
-  const surf = getColorTheme(getColorObj(editColor));
-  if (bar) bar.style.backgroundColor = surf.accent;
+  const modal = document.getElementById("edit-modal");
+  const bgArt = document.getElementById("edit-bg-art");
+  if (!modal) return;
+
+  const themes = window.SheetKeepThemes;
+  const bgTheme = themes ? themes.getBackgroundTheme(editBackground) : { key: "none", url: "" };
+  const colTheme = themes ? themes.getSheetColor(editColor) : null;
+  const light = isLightMode();
+
+  if (bgTheme && bgTheme.key !== "none" && bgTheme.url) {
+    modal.style.setProperty("--keep-page-bg", bgTheme.pageBg);
+    modal.style.setProperty("--keep-text", bgTheme.textColor);
+    modal.style.setProperty("--keep-muted", "rgba(27, 32, 38, 0.52)");
+    modal.style.setProperty("--keep-pill-bg", "rgba(255, 255, 255, 0.44)");
+    modal.style.setProperty("--keep-bar-bg", bgTheme.barBg);
+    modal.style.setProperty("--keep-sheet-bg", bgTheme.sheetBg);
+    modal.style.setProperty("--keep-hover", "rgba(27, 32, 38, 0.08)");
+    modal.style.setProperty("--keep-border", "rgba(27, 32, 38, 0.12)");
+    modal.style.setProperty("--keep-accent-ring", "#2d4c84");
+    modal.dataset.themeSurface = "scenic";
+    if (bgArt) {
+      bgArt.style.backgroundImage = 'url("' + bgTheme.url + '")';
+      bgArt.style.opacity = "1";
+    }
+  } else {
+    if (bgArt) {
+      bgArt.style.backgroundImage = "none";
+      bgArt.style.opacity = "0";
+    }
+    modal.dataset.themeSurface = light ? "light" : "dark";
+    if (colTheme) {
+      modal.style.setProperty("--keep-page-bg", light ? colTheme.pageBgLight : colTheme.pageBgDark);
+      modal.style.setProperty("--keep-text", light ? colTheme.textLight : colTheme.textDark);
+      modal.style.setProperty(
+        "--keep-muted",
+        light ? "rgba(27, 32, 38, 0.48)" : "rgba(241, 245, 249, 0.52)"
+      );
+      modal.style.setProperty("--keep-pill-bg", light ? colTheme.pillBgLight : colTheme.pillBgDark);
+      modal.style.setProperty("--keep-bar-bg", light ? colTheme.barBgLight : colTheme.barBgDark);
+      modal.style.setProperty("--keep-sheet-bg", light ? colTheme.sheetBgLight : colTheme.sheetBgDark);
+      modal.style.setProperty(
+        "--keep-hover",
+        light ? "rgba(15, 23, 42, 0.07)" : "rgba(255, 255, 255, 0.10)"
+      );
+      modal.style.setProperty(
+        "--keep-border",
+        light ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.12)"
+      );
+      modal.style.setProperty("--keep-accent-ring", light ? "#2d4c84" : "#6366f1");
+    }
+  }
 }
 
 function isNotePinned(note) {
@@ -933,9 +1029,11 @@ function syncReminderControls(prefix, reminderAt, panelOpen) {
         statusText.textContent =
           (editReminderSource === "custom" ? "Custom set · " : "Set · ") + cleanLabel;
         statusBadge.classList.remove("hidden");
+        statusBadge.classList.add("inline-flex");
       } else {
         statusText.textContent = "";
         statusBadge.classList.add("hidden");
+        statusBadge.classList.remove("inline-flex");
       }
     }
   }
@@ -2607,7 +2705,7 @@ function renderWorkspace() {
         inner.addEventListener("click", (e) => {
           if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
           if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
-          openEditModal(note, { mode: "view" });
+          openEditModal(note, { mode: "edit" });
         });
       }
 
@@ -2672,6 +2770,21 @@ function renderWorkspace() {
       }
 
       top.appendChild(titleRow);
+
+      const cardMeta = getNoteMeta(note.Note_ID);
+      const cardImgAtts = Array.isArray(cardMeta.attachments)
+        ? cardMeta.attachments.filter((a) => a && String(a.mimeType || "").startsWith("image/") && (a.thumbnailDataUrl || a.driveFileId))
+        : [];
+      if (cardImgAtts.length > 0 && cardImgAtts[0].thumbnailDataUrl) {
+        const thumbWrap = document.createElement("div");
+        thumbWrap.className = "mt-2 rounded-xl overflow-hidden border border-white/10 max-h-36 bg-black/20";
+        const thumbImg = document.createElement("img");
+        thumbImg.src = cardImgAtts[0].thumbnailDataUrl;
+        thumbImg.alt = cardImgAtts[0].name || "Attached image";
+        thumbImg.className = "w-full h-28 object-cover block";
+        thumbWrap.appendChild(thumbImg);
+        top.appendChild(thumbWrap);
+      }
 
       if (note.Content) {
         const bodyEl = document.createElement("div");
@@ -3644,138 +3757,162 @@ let editModalMode = "edit";
 let editModalIsCollab = false;
 
 function setEditModalMode(mode) {
-  const nextMode = mode === "view" ? "view" : "edit";
+  const nextMode = mode === "view" && editModalIsCollab ? "view" : "edit";
   editModalMode = nextMode;
   const modal = document.getElementById("edit-modal");
   const modalTitle = document.getElementById("edit-modal-title");
-  const modeBtn = document.getElementById("edit-mode-btn");
-  const formatToolbar = document.getElementById("edit-format-toolbar");
-  const pencilIcon = document.getElementById("edit-mode-icon-pencil");
-  const eyeIcon = document.getElementById("edit-mode-icon-eye");
-  const readonlyPanel = document.getElementById("edit-readonly-panel");
-  const fieldsPanel = document.getElementById("edit-fields-panel");
-  const titleInput = document.getElementById("edit-title");
-  const catInput = document.getElementById("edit-category");
-  const contentInput = document.getElementById("edit-content");
-  const viewTitle = document.getElementById("edit-view-title");
-  const viewCat = document.getElementById("edit-view-category");
-  const viewContent = document.getElementById("edit-view-content");
-
   if (modal) modal.dataset.mode = nextMode;
+  if (modalTitle) {
+    modalTitle.textContent = editModalIsCollab ? "Shared Note" : "Edit Note";
+  }
+  syncEditChipBar();
+  syncEditFormatToolbarState();
+}
 
-  if (nextMode === "view") {
-    if (viewTitle) viewTitle.textContent = (titleInput && titleInput.value.trim()) || "Untitled Note";
-    if (viewCat) viewCat.textContent = (catInput && catInput.value.trim()) || "General";
-    const viewRem = document.getElementById("edit-view-reminder");
-    if (viewRem) {
-      const remNorm = getNoteReminderAt({ Reminder_At: editReminderAt });
-      if (remNorm && !editModalIsCollab) {
-        const isDue = isNoteReminderDue(remNorm);
-        viewRem.className = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold reminder-badge " + (isDue ? "reminder-badge-overdue" : "");
-        viewRem.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
-        viewRem.querySelector("span").textContent = formatReminderLabelText(remNorm);
-        viewRem.classList.remove("hidden");
-        viewRem.classList.add("inline-flex");
-      } else {
-        viewRem.classList.add("hidden");
-        viewRem.classList.remove("inline-flex");
-      }
-    }
-    if (viewContent) {
-      const editorEl = document.getElementById("edit-content-editor");
-      if (editorEl && editModalMode === "edit") {
-        syncEditorToHiddenInput();
-      }
-      const text = contentInput ? contentInput.value : "";
-      if (text.trim()) {
-        renderFormattedContent(viewContent, text);
-        viewContent.classList.remove("italic", "text-slate-500");
-      } else {
-        viewContent.textContent = "No content yet. Click the edit icon to edit.";
-        viewContent.classList.add("italic", "text-slate-500");
-      }
-    }
-    if (modalTitle) modalTitle.textContent = editModalIsCollab ? "Shared Note" : "View Note";
-    if (readonlyPanel) readonlyPanel.classList.remove("hidden");
-    if (fieldsPanel) fieldsPanel.classList.add("hidden");
-    if (modeBtn) {
-      modeBtn.setAttribute("aria-pressed", "false");
-      modeBtn.setAttribute("aria-label", "Edit note");
-      modeBtn.title = "Edit note";
-    }
-    if (formatToolbar) {
-      formatToolbar.classList.add("hidden");
-      formatToolbar.classList.remove("flex");
-    }
-    if (pencilIcon) pencilIcon.classList.remove("hidden");
-    if (eyeIcon) eyeIcon.classList.add("hidden");
+function getEditNoteSnapshotKey() {
+  if (editChecklistMode) {
+    syncChecklistToHiddenInput();
   } else {
-    if (modalTitle) modalTitle.textContent = editModalIsCollab ? "Edit Shared Note" : "Edit Note";
-    if (readonlyPanel) readonlyPanel.classList.add("hidden");
-    if (fieldsPanel) fieldsPanel.classList.remove("hidden");
-    if (modeBtn) {
-      modeBtn.setAttribute("aria-pressed", "true");
-      modeBtn.setAttribute("aria-label", "Preview note");
-      modeBtn.title = "Preview note";
+    syncEditorToHiddenInput();
+  }
+  const titleVal = (document.getElementById("edit-title") && document.getElementById("edit-title").value) || "";
+  const catVal = (document.getElementById("edit-category") && document.getElementById("edit-category").value) || "General";
+  const contentVal = (document.getElementById("edit-content") && document.getElementById("edit-content").value) || "";
+  return JSON.stringify({
+    t: titleVal.trim(),
+    c: catVal.trim() || "General",
+    b: contentVal.trim(),
+    col: editColor,
+    bg: editBackground,
+    pin: Boolean(editPinned),
+    rem: getNoteReminderAt({ Reminder_At: editReminderAt }),
+    attCount: editAttachments.length,
+    attIds: editAttachments.map((a) => a.id).join(",")
+  });
+}
+
+function syncEditChipBar() {
+  const chipsRow = document.getElementById("edit-chips-row");
+  const remBtn = document.getElementById("edit-view-reminder");
+  const labelsWrap = document.getElementById("edit-label-chips");
+  let hasAny = false;
+
+  if (remBtn) {
+    const remNorm = getNoteReminderAt({ Reminder_At: editReminderAt });
+    if (remNorm && !editModalIsCollab) {
+      const isDue = isNoteReminderDue(remNorm);
+      remBtn.className =
+        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold reminder-badge hover:brightness-95 transition-all " +
+        (isDue ? "reminder-badge-overdue" : "");
+      remBtn.innerHTML =
+        '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
+      remBtn.querySelector("span").textContent = formatReminderLabelText(remNorm);
+      remBtn.classList.remove("hidden");
+      remBtn.classList.add("inline-flex");
+      hasAny = true;
+    } else {
+      remBtn.classList.add("hidden");
+      remBtn.classList.remove("inline-flex");
     }
-    if (formatToolbar) {
-      formatToolbar.classList.remove("hidden");
-      formatToolbar.classList.add("flex");
-    }
-    if (pencilIcon) pencilIcon.classList.add("hidden");
-    if (eyeIcon) eyeIcon.classList.remove("hidden");
-    syncEditFormatToolbarState();
-    window.setTimeout(() => {
-      const editorEl = document.getElementById("edit-content-editor");
-      if (editorEl && editModalMode === "edit") {
-        editorEl.focus();
-        syncEditFormatToolbarState();
-      } else if (contentInput && editModalMode === "edit") {
-        contentInput.focus();
-      }
-    }, 0);
+  }
+
+  if (labelsWrap) {
+    labelsWrap.textContent = "";
+    const rawCat = (document.getElementById("edit-category") && document.getElementById("edit-category").value) || "";
+    const tags = rawCat
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s && s.toLowerCase() !== "general");
+    tags.forEach((tag) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "keep-meta-chip rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:brightness-95 transition-all";
+      chip.textContent = tag;
+      chip.addEventListener("click", () => openLabelsModal());
+      labelsWrap.appendChild(chip);
+      hasAny = true;
+    });
+  }
+
+  if (chipsRow) {
+    chipsRow.classList.toggle("hidden", !hasAny);
+    chipsRow.classList.toggle("flex", hasAny);
   }
 }
 
 function openEditModal(note, options) {
   const isCollab = Boolean(note && note.sharedOwnerId);
-  const initialMode = options && options.mode === "view" ? "view" : "edit";
   editModalIsCollab = isCollab;
 
   const ownerInput = document.getElementById("edit-shared-owner");
-  const metaControls = document.getElementById("edit-meta-controls");
-
+  const addMenuBtn = document.getElementById("edit-add-menu-btn");
+  const paletteBtn = document.getElementById("edit-palette-btn");
+  const pinBtn = document.getElementById("edit-pin-btn");
   if (ownerInput) ownerInput.value = isCollab ? String(note.sharedOwnerId) : "";
-  if (metaControls) metaControls.classList.toggle("hidden", isCollab);
+  if (addMenuBtn) addMenuBtn.classList.toggle("hidden", isCollab);
+  if (paletteBtn) paletteBtn.classList.toggle("hidden", isCollab);
+  if (pinBtn) pinBtn.classList.toggle("hidden", isCollab);
 
   document.getElementById("edit-id").value = note.Note_ID;
   document.getElementById("edit-title").value = note.Title || "";
   document.getElementById("edit-category").value = note.Category || "General";
   document.getElementById("edit-content").value = note.Content || "";
-  hydrateEditorFromMarkdown(note.Content || "");
+
+  const rawContent = note.Content || "";
+  const hasChecklist = /^\s*[-*•]\s+\[([ xX])\]/m.test(rawContent);
+  editChecklistMode = hasChecklist;
+  if (hasChecklist) {
+    editChecklistItems =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.extractChecklistItems === "function"
+        ? window.SheetKeepUtils.extractChecklistItems(rawContent)
+        : [{ checked: false, text: rawContent }];
+    setChecklistModeUI(true);
+    renderChecklistItems();
+  } else {
+    editChecklistItems = [];
+    setChecklistModeUI(false);
+    hydrateEditorFromMarkdown(rawContent);
+  }
+
   editColor = note.Color || "white";
+  const meta = getNoteMeta(note.Note_ID);
+  editBackground = note.Background || meta.background || "none";
+  editAttachments = Array.isArray(note.Attachments)
+    ? note.Attachments.slice()
+    : Array.isArray(meta.attachments)
+    ? meta.attachments.slice()
+    : [];
+
   editPinned = isCollab ? false : isNotePinned(note);
   syncPinToggleButton("edit-pin-btn", "edit-pin-label", editPinned);
   editReminderAt = isCollab ? "" : getNoteReminderAt(note);
   editReminderSource = editReminderAt ? "custom" : "none";
-  editReminderOpen = !isCollab && Boolean(options && options.openReminder);
-  syncReminderControls("edit", editReminderAt, editReminderOpen);
-  const editRemBtn = document.getElementById("edit-reminder-btn");
-  if (editRemBtn) editRemBtn.classList.toggle("hidden", isCollab);
-  const editRemPanel = document.getElementById("edit-reminder-panel");
-  if (editRemPanel && isCollab) editRemPanel.classList.add("hidden");
-  const pickEditColor = (k) => {
-    editColor = k;
-    renderColorPicker("edit-colors", editColor, pickEditColor);
-    applyEditSurface();
-  };
-  renderColorPicker("edit-colors", editColor, pickEditColor);
+  editReminderOpen = false;
+  syncReminderControls("edit", editReminderAt, false);
+
+  const editedText = document.getElementById("edit-more-edited-text");
+  if (editedText) {
+    editedText.textContent =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.formatEditedShortDate === "function"
+        ? window.SheetKeepUtils.formatEditedShortDate(note.Updated_At || note.Date_Time)
+        : "Edited " + (note.Updated_At || "just now");
+  }
+
+  closeAllEditSheets();
+  hideFormatStrip();
+  closeFindBar();
+  renderKeepPaletteControls();
+  renderEditAttachments();
   applyEditSurface();
+  syncEditChipBar();
+
   const notePage = document.getElementById("edit-modal");
   const wasHidden = notePage.classList.contains("hidden");
   notePage.classList.remove("hidden");
-  notePage.scrollTop = 0;
+  const scrollBody = document.getElementById("edit-scroll-body");
+  if (scrollBody) scrollBody.scrollTop = 0;
   document.body.classList.add("overflow-hidden");
+
   if (wasHidden && window.history && typeof window.history.pushState === "function") {
     try {
       notePagePushedHistory = true;
@@ -3784,7 +3921,13 @@ function openEditModal(note, options) {
       notePagePushedHistory = false;
     }
   }
-  setEditModalMode(initialMode);
+
+  setEditModalMode("edit");
+  editInitialSnapshot = getEditNoteSnapshotKey();
+
+  if (options && options.openReminder && !isCollab) {
+    openReminderModal();
+  }
 }
 
 async function trashNote(noteId) {
@@ -4421,12 +4564,21 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
   }
 });
 
-// Full-Page Note View & Editor
+// Full-Page Keep-Style Note View & Editor
 let notePagePushedHistory = false;
 function closeEditModal(options) {
   const opts = options && typeof options === "object" ? options : {};
   const notePage = document.getElementById("edit-modal");
   if (!notePage || notePage.classList.contains("hidden")) return;
+  closeAllEditSheets();
+  hideFormatStrip();
+  closeFindBar();
+  if (!opts.skipAutoSave && !editModalIsCollab && editModalMode === "edit") {
+    const currentSnap = getEditNoteSnapshotKey();
+    if (editInitialSnapshot && currentSnap !== editInitialSnapshot) {
+      persistCurrentEditNote({ silentClose: true });
+    }
+  }
   notePage.classList.add("hidden");
   document.body.classList.remove("overflow-hidden");
   if (notePagePushedHistory && !opts.fromPopstate) {
@@ -4440,7 +4592,7 @@ function closeEditModal(options) {
     notePagePushedHistory = false;
   }
 }
-document.getElementById("edit-cancel-btn").addEventListener("click", () => closeEditModal());
+document.getElementById("edit-cancel-btn").addEventListener("click", () => closeEditModal({ skipAutoSave: true }));
 document.getElementById("edit-close-x").addEventListener("click", () => closeEditModal());
 const editViewCloseBtn = document.getElementById("edit-view-close-btn");
 if (editViewCloseBtn) editViewCloseBtn.addEventListener("click", () => closeEditModal());
@@ -4486,7 +4638,22 @@ function renderFormattedContent(container, rawText) {
 
   let activeList = null;
   lines.forEach((lineObj) => {
-    if (lineObj.type === "bullet") {
+    if (lineObj.type === "checkbox") {
+      activeList = null;
+      const row = document.createElement("div");
+      row.className = "note-checkbox-row text-[inherit] my-0.5";
+      const box = document.createElement("span");
+      box.className = "note-checkbox-box pointer-events-none " + (lineObj.checked ? "is-checked" : "");
+      if (lineObj.checked) {
+        box.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>';
+      }
+      const label = document.createElement("span");
+      if (lineObj.checked) label.className = "line-through opacity-60";
+      appendInlineRunsToElement(label, lineObj.runs);
+      row.appendChild(box);
+      row.appendChild(label);
+      container.appendChild(row);
+    } else if (lineObj.type === "bullet") {
       if (!activeList) {
         activeList = document.createElement("ul");
         container.appendChild(activeList);
@@ -4846,7 +5013,947 @@ if (editFormatToolbar) {
   });
 }
 
-// (Note editor is now a full dedicated page — closed via Back, Cancel, or Escape)
+// =========================================================================
+// KEEP-STYLE BOTTOM SHEETS, CHECKLISTS, DRAWING, AUDIO & GOOGLE DRIVE
+// =========================================================================
+
+function closeAllEditSheets() {
+  editActiveSheet = "";
+  const backdrop = document.getElementById("edit-sheet-backdrop");
+  if (backdrop) backdrop.classList.add("hidden");
+  ["edit-add-sheet", "edit-palette-sheet", "edit-more-sheet"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add("hidden");
+  });
+  ["edit-add-menu-btn", "edit-palette-btn", "edit-more-menu-btn"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.setAttribute("aria-expanded", "false");
+  });
+}
+
+function openEditSheet(name) {
+  if (editActiveSheet === name) {
+    closeAllEditSheets();
+    return;
+  }
+  closeAllEditSheets();
+  hideFormatStrip();
+  const map = {
+    add: ["edit-add-sheet", "edit-add-menu-btn"],
+    palette: ["edit-palette-sheet", "edit-palette-btn"],
+    more: ["edit-more-sheet", "edit-more-menu-btn"]
+  };
+  const pair = map[name];
+  if (!pair) return;
+  const sheet = document.getElementById(pair[0]);
+  const trigger = document.getElementById(pair[1]);
+  const backdrop = document.getElementById("edit-sheet-backdrop");
+  if (backdrop) backdrop.classList.remove("hidden");
+  if (sheet) sheet.classList.remove("hidden");
+  if (trigger) trigger.setAttribute("aria-expanded", "true");
+  editActiveSheet = name;
+  if (name === "palette") renderKeepPaletteControls();
+  if (name === "add") {
+    const cbLabel = document.getElementById("sheet-checkboxes-label");
+    if (cbLabel) cbLabel.textContent = editChecklistMode ? "Hide checkboxes" : "Checkboxes";
+  }
+}
+
+function toggleFormatStrip() {
+  const strip = document.getElementById("edit-format-toolbar");
+  const btn = document.getElementById("edit-format-toggle-btn");
+  if (!strip) return;
+  closeAllEditSheets();
+  const isHidden = strip.classList.contains("hidden");
+  strip.classList.toggle("hidden", !isHidden);
+  strip.classList.toggle("flex", isHidden);
+  if (btn) btn.setAttribute("aria-pressed", String(isHidden));
+  if (isHidden) syncEditFormatToolbarState();
+}
+
+function hideFormatStrip() {
+  const strip = document.getElementById("edit-format-toolbar");
+  const btn = document.getElementById("edit-format-toggle-btn");
+  if (strip) {
+    strip.classList.add("hidden");
+    strip.classList.remove("flex");
+  }
+  if (btn) btn.setAttribute("aria-pressed", "false");
+}
+
+function renderKeepPaletteControls() {
+  const themes = window.SheetKeepThemes;
+  if (!themes) return;
+  const colorRow = document.getElementById("keep-color-row");
+  const bgRow = document.getElementById("keep-bg-row");
+  const light = isLightMode() || editBackground !== "none";
+
+  if (colorRow) {
+    colorRow.textContent = "";
+    themes.SHEET_COLORS.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = editColor === c.key;
+      btn.className = "keep-swatch-btn " + (active ? "is-active" : "");
+      btn.title = c.label;
+      btn.setAttribute("aria-label", "Color " + c.label);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.style.backgroundColor = light ? c.swatchLight : c.swatchDark;
+      btn.style.border = light ? "1.5px solid rgba(15,23,42,0.18)" : "1.5px solid rgba(255,255,255,0.22)";
+      if (c.isNone) {
+        btn.innerHTML =
+          '<svg class="h-5 w-5" style="color:' + (light ? "#1f2937" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
+      }
+      if (active) {
+        const badge = document.createElement("span");
+        badge.className = "keep-check-badge";
+        badge.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>';
+        btn.appendChild(badge);
+      }
+      btn.addEventListener("click", () => {
+        editColor = c.key;
+        applyEditSurface();
+        renderKeepPaletteControls();
+      });
+      colorRow.appendChild(btn);
+    });
+  }
+
+  if (bgRow) {
+    bgRow.textContent = "";
+    themes.BACKGROUNDS.forEach((b) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = editBackground === b.key;
+      btn.className = "keep-bg-btn " + (active ? "is-active" : "");
+      btn.title = b.label;
+      btn.setAttribute("aria-label", "Background " + b.label);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.style.border = light ? "1.5px solid rgba(15,23,42,0.16)" : "1.5px solid rgba(255,255,255,0.22)";
+      if (b.isNone) {
+        btn.style.backgroundColor = light ? "#ffffff" : "#1f2937";
+        btn.innerHTML =
+          '<svg class="h-6 w-6 opacity-70" style="color:' + (light ? "#334155" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="4" y1="20" x2="20" y2="4"/></svg>';
+      } else {
+        btn.style.backgroundImage = 'url("' + b.thumbUrl + '")';
+      }
+      if (active) {
+        const badge = document.createElement("span");
+        badge.className = "keep-check-badge";
+        badge.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>';
+        btn.appendChild(badge);
+      }
+      btn.addEventListener("click", () => {
+        editBackground = b.key;
+        applyEditSurface();
+        renderKeepPaletteControls();
+      });
+      bgRow.appendChild(btn);
+    });
+  }
+}
+
+// Checkboxes mode
+function setChecklistModeUI(enabled) {
+  const editor = document.getElementById("edit-content-editor");
+  const panel = document.getElementById("edit-checklist-panel");
+  if (editor) editor.classList.toggle("hidden", enabled);
+  if (panel) panel.classList.toggle("hidden", !enabled);
+}
+
+function syncChecklistToHiddenInput() {
+  const hidden = document.getElementById("edit-content");
+  if (!hidden) return;
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.serializeChecklistItems === "function") {
+    hidden.value = window.SheetKeepUtils.serializeChecklistItems(editChecklistItems);
+  } else {
+    hidden.value = editChecklistItems
+      .filter((it) => it && String(it.text || "").trim())
+      .map((it) => "- [" + (it.checked ? "x" : " ") + "] " + String(it.text).trim())
+      .join("\n");
+  }
+}
+
+function renderChecklistItems() {
+  const wrap = document.getElementById("edit-checklist-items");
+  if (!wrap) return;
+  wrap.textContent = "";
+  if (editChecklistItems.length === 0) {
+    editChecklistItems.push({ checked: false, text: "" });
+  }
+  editChecklistItems.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "flex items-center gap-2.5";
+
+    const box = document.createElement("button");
+    box.type = "button";
+    box.className = "note-checkbox-box " + (item.checked ? "is-checked" : "");
+    box.setAttribute("aria-label", item.checked ? "Uncheck item" : "Check item");
+    box.setAttribute("aria-pressed", String(Boolean(item.checked)));
+    if (item.checked) {
+      box.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>';
+    }
+    box.addEventListener("click", () => {
+      editChecklistItems[idx].checked = !editChecklistItems[idx].checked;
+      syncChecklistToHiddenInput();
+      renderChecklistItems();
+    });
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = item.text || "";
+    input.placeholder = "List item";
+    input.className =
+      "flex-1 min-w-0 bg-transparent border-0 p-1 text-[16px] focus:outline-none " +
+      (item.checked ? "line-through opacity-55" : "");
+    input.style.color = "inherit";
+    input.addEventListener("input", () => {
+      editChecklistItems[idx].text = input.value;
+      syncChecklistToHiddenInput();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        editChecklistItems.splice(idx + 1, 0, { checked: false, text: "" });
+        syncChecklistToHiddenInput();
+        renderChecklistItems();
+        window.setTimeout(() => {
+          const inputs = wrap.querySelectorAll('input[type="text"]');
+          if (inputs[idx + 1]) inputs[idx + 1].focus();
+        }, 0);
+      }
+    });
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.setAttribute("aria-label", "Remove item");
+    del.className = "h-8 w-8 rounded-full flex items-center justify-center opacity-50 hover:opacity-100";
+    del.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+    del.addEventListener("click", () => {
+      editChecklistItems.splice(idx, 1);
+      syncChecklistToHiddenInput();
+      renderChecklistItems();
+    });
+
+    row.appendChild(box);
+    row.appendChild(input);
+    row.appendChild(del);
+    wrap.appendChild(row);
+  });
+}
+
+function toggleChecklistMode() {
+  if (!editChecklistMode) {
+    syncEditorToHiddenInput();
+    const raw = (document.getElementById("edit-content") && document.getElementById("edit-content").value) || "";
+    editChecklistItems =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.extractChecklistItems === "function"
+        ? window.SheetKeepUtils.extractChecklistItems(raw)
+        : raw.split("\n").filter(Boolean).map((line) => ({ checked: false, text: line }));
+    editChecklistMode = true;
+    setChecklistModeUI(true);
+    renderChecklistItems();
+    syncChecklistToHiddenInput();
+  } else {
+    syncChecklistToHiddenInput();
+    const plain = editChecklistItems
+      .filter((it) => it && String(it.text || "").trim())
+      .map((it) => String(it.text).trim())
+      .join("\n");
+    editChecklistMode = false;
+    setChecklistModeUI(false);
+    document.getElementById("edit-content").value = plain;
+    hydrateEditorFromMarkdown(plain);
+  }
+}
+
+// Attachments & Google Drive Uploads
+let pendingDriveUploadFiles = [];
+let pendingDeleteAttachment = null;
+
+function setUploadStatus(visible, text) {
+  const pill = document.getElementById("edit-upload-status");
+  const label = document.getElementById("edit-upload-status-text");
+  if (!pill) return;
+  pill.classList.toggle("hidden", !visible);
+  pill.classList.toggle("inline-flex", visible);
+  if (label && text) label.textContent = text;
+}
+
+function renderEditAttachments() {
+  const wrap = document.getElementById("edit-attachments-wrap");
+  const grid = document.getElementById("edit-attachments-grid");
+  const audioList = document.getElementById("edit-audio-list");
+  if (!wrap || !grid || !audioList) return;
+  grid.textContent = "";
+  audioList.textContent = "";
+
+  const images = editAttachments.filter((a) => a && String(a.mimeType || "").startsWith("image/"));
+  const audios = editAttachments.filter((a) => a && String(a.mimeType || "").startsWith("audio/"));
+  wrap.classList.toggle("hidden", images.length === 0 && audios.length === 0);
+
+  images.forEach((att) => {
+    const card = document.createElement("div");
+    card.className = "relative group rounded-2xl overflow-hidden bg-black/15 border border-black/10 min-h-[120px]";
+    const img = document.createElement("img");
+    img.alt = att.name || "Note attachment";
+    img.className = "w-full max-h-[280px] object-cover block cursor-pointer";
+    if (att.thumbnailDataUrl) {
+      img.src = att.thumbnailDataUrl;
+    }
+    if (att.driveFileId && window.SheetKeepDrive && typeof window.SheetKeepDrive.fetchDriveFileObjectUrl === "function") {
+      window.SheetKeepDrive.fetchDriveFileObjectUrl(att.driveFileId).then((objUrl) => {
+        if (objUrl) img.src = objUrl;
+      });
+    }
+    img.addEventListener("click", () => openImageLightbox(att, img.src));
+
+    const badge = document.createElement("span");
+    badge.className =
+      "pointer-events-none absolute left-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs";
+    badge.textContent = att.driveFileId ? "Google Drive" : "Local";
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.setAttribute("aria-label", "Remove " + (att.name || "image"));
+    rmBtn.className = "absolute right-2 top-2 h-8 w-8 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-rose-600 transition-colors";
+    rmBtn.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+    rmBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openDeleteDriveFileModal(att);
+    });
+
+    card.appendChild(img);
+    card.appendChild(badge);
+    card.appendChild(rmBtn);
+    grid.appendChild(card);
+  });
+
+  audios.forEach((att) => {
+    const row = document.createElement("div");
+    row.className = "keep-meta-chip flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5";
+    const audio = document.createElement("audio");
+    audio.controls = true;
+    audio.className = "flex-1 h-8 max-w-full";
+    if (att.audioDataUrl) audio.src = att.audioDataUrl;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.setAttribute("aria-label", "Remove recording");
+    rm.className = "h-8 w-8 rounded-full flex items-center justify-center opacity-70 hover:opacity-100";
+    rm.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+    rm.addEventListener("click", () => {
+      openDeleteDriveFileModal(att);
+    });
+    row.appendChild(audio);
+    row.appendChild(rm);
+    audioList.appendChild(row);
+  });
+}
+
+async function attachFilesToCurrentNote(fileList, preferDrive) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (files.length === 0) return;
+
+  const drive = window.SheetKeepDrive;
+  const shouldUseDrive = preferDrive !== false && Boolean(drive);
+  if (shouldUseDrive && !drive.getState().connected) {
+    pendingDriveUploadFiles = files;
+    const errEl = document.getElementById("drive-connect-error");
+    if (errEl) errEl.classList.add("hidden");
+    const modal = document.getElementById("drive-connect-modal");
+    if (modal) modal.classList.remove("hidden");
+    return;
+  }
+
+  setUploadStatus(true, shouldUseDrive ? "Uploading to Google Drive..." : "Attaching image...");
+  try {
+    let uploadedCount = 0;
+    for (const file of files) {
+      const thumb = drive ? await drive.createCompressedThumbnail(file, 640) : "";
+      if (shouldUseDrive && drive.getState().connected) {
+        const uploaded = await drive.uploadFileToDrive(file, { name: file.name || ("note-" + Date.now() + ".png") });
+        uploaded.thumbnailDataUrl = thumb;
+        editAttachments.push(uploaded);
+        uploadedCount++;
+      } else {
+        editAttachments.push({
+          id: "att_local_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6),
+          name: file.name || "note-image.jpg",
+          mimeType: file.type || "image/jpeg",
+          size: file.size || 0,
+          thumbnailDataUrl: thumb,
+          uploadedAt: new Date().toISOString()
+        });
+        uploadedCount++;
+      }
+    }
+    const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
+    if (noteId) {
+      setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
+    }
+    renderEditAttachments();
+    notify(
+      "success",
+      shouldUseDrive ? "Uploaded to Drive" : "Image Attached",
+      uploadedCount + (uploadedCount === 1 ? " image added to this note." : " images added to this note.")
+    );
+  } catch (err) {
+    notify("error", "Upload Failed", (err && err.message) || "Could not upload image.");
+  } finally {
+    setUploadStatus(false);
+  }
+}
+
+function openImageLightbox(att, srcUrl) {
+  const modal = document.getElementById("image-lightbox-modal");
+  const img = document.getElementById("lightbox-img");
+  const cap = document.getElementById("lightbox-caption");
+  const driveLink = document.getElementById("lightbox-drive-link");
+  const delBtn = document.getElementById("lightbox-delete-btn");
+  if (!modal || !img) return;
+  img.src = srcUrl || att.thumbnailDataUrl || "";
+  if (cap) cap.textContent = att.name || "Attachment";
+  if (driveLink) {
+    if (att.webViewLink && /^https:\/\//i.test(att.webViewLink)) {
+      driveLink.href = att.webViewLink;
+      driveLink.classList.remove("hidden");
+    } else {
+      driveLink.classList.add("hidden");
+    }
+  }
+  if (delBtn) {
+    delBtn.onclick = () => {
+      modal.classList.add("hidden");
+      openDeleteDriveFileModal(att);
+    };
+  }
+  modal.classList.remove("hidden");
+}
+
+function openDeleteDriveFileModal(att) {
+  pendingDeleteAttachment = att;
+  const modal = document.getElementById("delete-drive-file-modal");
+  const title = document.getElementById("delete-drive-file-title");
+  const desc = document.getElementById("delete-drive-file-desc");
+  const foreverBtn = document.getElementById("delete-drive-forever-btn");
+  if (!modal) return;
+  if (title) title.textContent = 'Remove "' + (att.name || "attachment") + '"?';
+  if (desc) {
+    desc.textContent = att.driveFileId
+      ? "Choose whether to remove this image only from the note, or permanently delete it from your Google Drive folder."
+      : "Remove this attachment from the note?";
+  }
+  if (foreverBtn) foreverBtn.classList.toggle("hidden", !att.driveFileId);
+  modal.classList.remove("hidden");
+}
+
+function openReminderModal() {
+  const modal = document.getElementById("edit-reminder-modal");
+  if (!modal) return;
+  editReminderOpen = true;
+  syncReminderControls("edit", editReminderAt, true);
+  modal.classList.remove("hidden");
+}
+
+function closeReminderModal() {
+  const modal = document.getElementById("edit-reminder-modal");
+  if (modal) modal.classList.add("hidden");
+  syncEditChipBar();
+}
+
+function openLabelsModal() {
+  const modal = document.getElementById("edit-labels-modal");
+  const input = document.getElementById("edit-labels-input");
+  const cat = document.getElementById("edit-category");
+  if (!modal || !input) return;
+  input.value = cat && cat.value && cat.value !== "General" ? cat.value : "";
+  modal.classList.remove("hidden");
+  window.setTimeout(() => input.focus(), 50);
+}
+
+function closeLabelsModal() {
+  const modal = document.getElementById("edit-labels-modal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function closeFindBar() {
+  const bar = document.getElementById("edit-find-bar");
+  const input = document.getElementById("edit-find-input");
+  const count = document.getElementById("edit-find-count");
+  if (bar) bar.classList.add("hidden");
+  if (input) input.value = "";
+  if (count) count.textContent = "0 / 0";
+}
+
+function updateFindCount() {
+  const input = document.getElementById("edit-find-input");
+  const count = document.getElementById("edit-find-count");
+  if (!input || !count) return;
+  const q = input.value.trim().toLowerCase();
+  if (!q) {
+    count.textContent = "0 / 0";
+    return;
+  }
+  const haystack = (
+    ((document.getElementById("edit-title") && document.getElementById("edit-title").value) || "") +
+    "\n" +
+    ((document.getElementById("edit-content") && document.getElementById("edit-content").value) || "")
+  ).toLowerCase();
+  let hits = 0;
+  let idx = 0;
+  while ((idx = haystack.indexOf(q, idx)) !== -1) {
+    hits++;
+    idx += q.length;
+  }
+  count.textContent = hits > 0 ? hits + " found" : "0 / 0";
+}
+
+// Drawing pad controller
+let drawColor = "#1E293B";
+let isDrawingStroke = false;
+function openDrawingModal() {
+  const modal = document.getElementById("drawing-modal");
+  const canvas = document.getElementById("drawing-canvas");
+  if (!modal || !canvas) return;
+  modal.classList.remove("hidden");
+  window.setTimeout(() => {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    canvas.width = Math.max(300, Math.round(rect.width));
+    canvas.height = Math.max(300, Math.round(rect.height));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }, 30);
+}
+
+// Voice Recording controller
+let mediaRecorderRef = null;
+let recordChunks = [];
+let recordInterval = null;
+let recordSeconds = 0;
+function openRecordingModal() {
+  const modal = document.getElementById("recording-modal");
+  const title = document.getElementById("recording-status-title");
+  const timer = document.getElementById("recording-timer");
+  const btn = document.getElementById("recording-toggle-btn");
+  if (!modal) return;
+  recordSeconds = 0;
+  if (title) title.textContent = "Ready to record";
+  if (timer) timer.textContent = "00:00";
+  if (btn) btn.textContent = "Start";
+  modal.classList.remove("hidden");
+}
+
+function stopRecordingCleanup() {
+  if (recordInterval) {
+    window.clearInterval(recordInterval);
+    recordInterval = null;
+  }
+  if (mediaRecorderRef && mediaRecorderRef.state !== "inactive") {
+    try {
+      mediaRecorderRef.stop();
+    } catch (e) {}
+  }
+  if (mediaRecorderRef && mediaRecorderRef.stream) {
+    mediaRecorderRef.stream.getTracks().forEach((t) => t.stop());
+  }
+  mediaRecorderRef = null;
+}
+
+// Make a Copy of current note
+function duplicateCurrentEditNote() {
+  if (!session) return;
+  if (editChecklistMode) syncChecklistToHiddenInput();
+  else syncEditorToHiddenInput();
+  const title = (document.getElementById("edit-title").value || "").trim() || "Untitled Note";
+  const category = (document.getElementById("edit-category").value || "").trim() || "General";
+  const content = (document.getElementById("edit-content").value || "").trim();
+  const istNow = formatIST(new Date());
+  const copyId = "TEMP_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+  const copyNote = {
+    Note_ID: copyId,
+    User_ID: session.userId,
+    Date_Time: istNow,
+    Updated_At: istNow,
+    Title: title + " (Copy)",
+    Category: category,
+    Content: content,
+    Color: editColor,
+    Status: "Active",
+    Trashed_At: "N/A",
+    Sort_Order: 0,
+    Pinned: false,
+    Reminder_At: ""
+  };
+  notes.forEach((n) => {
+    if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order || 0) + 1;
+  });
+  notes.unshift(copyNote);
+  setNoteMeta(copyId, { background: editBackground, attachments: editAttachments.slice() });
+  saveCache();
+  renderWorkspace();
+  notify("success", "Note Copied", 'Created "' + copyNote.Title + '".');
+  if (navigator.onLine !== false) {
+    syncCreateNoteToServer(copyId, { title: copyNote.Title, category, content, color: editColor, pinned: false, reminderAt: "" });
+  }
+}
+
+// Wire all Keep-style buttons & modals
+(function wireKeepEditorControls() {
+  const addBtn = document.getElementById("edit-add-menu-btn");
+  const palBtn = document.getElementById("edit-palette-btn");
+  const fmtBtn = document.getElementById("edit-format-toggle-btn");
+  const moreBtn = document.getElementById("edit-more-menu-btn");
+  const scrim = document.getElementById("edit-sheet-backdrop");
+
+  if (addBtn) addBtn.addEventListener("click", () => openEditSheet("add"));
+  if (palBtn) palBtn.addEventListener("click", () => openEditSheet("palette"));
+  if (fmtBtn) fmtBtn.addEventListener("click", toggleFormatStrip);
+  if (moreBtn) moreBtn.addEventListener("click", () => openEditSheet("more"));
+  if (scrim) scrim.addEventListener("click", closeAllEditSheets);
+
+  const fmtCheckBtn = document.getElementById("edit-fmt-check-btn");
+  if (fmtCheckBtn) {
+    fmtCheckBtn.addEventListener("click", () => {
+      toggleChecklistMode();
+      hideFormatStrip();
+    });
+  }
+
+  const addListBtn = document.getElementById("edit-checklist-add-btn");
+  if (addListBtn) {
+    addListBtn.addEventListener("click", () => {
+      editChecklistItems.push({ checked: false, text: "" });
+      renderChecklistItems();
+      const wrap = document.getElementById("edit-checklist-items");
+      if (wrap) {
+        const inputs = wrap.querySelectorAll('input[type="text"]');
+        if (inputs.length > 0) inputs[inputs.length - 1].focus();
+      }
+    });
+  }
+
+  // + Add sheet actions
+  const camInput = document.getElementById("edit-camera-input");
+  const imgInput = document.getElementById("edit-image-input");
+  const actCam = document.getElementById("sheet-action-camera");
+  const actImg = document.getElementById("sheet-action-image");
+  const actRec = document.getElementById("sheet-action-recording");
+  const actDraw = document.getElementById("sheet-action-drawing");
+  const actCheck = document.getElementById("sheet-action-checkboxes");
+
+  if (actCam && camInput) actCam.addEventListener("click", () => { closeAllEditSheets(); camInput.click(); });
+  if (actImg && imgInput) actImg.addEventListener("click", () => { closeAllEditSheets(); imgInput.click(); });
+  if (camInput) camInput.addEventListener("change", () => { attachFilesToCurrentNote(camInput.files, true); camInput.value = ""; });
+  if (imgInput) imgInput.addEventListener("change", () => { attachFilesToCurrentNote(imgInput.files, true); imgInput.value = ""; });
+  if (actRec) actRec.addEventListener("click", () => { closeAllEditSheets(); openRecordingModal(); });
+  if (actDraw) actDraw.addEventListener("click", () => { closeAllEditSheets(); openDrawingModal(); });
+  if (actCheck) actCheck.addEventListener("click", () => { closeAllEditSheets(); toggleChecklistMode(); });
+
+  // ⋮ More sheet actions
+  const actRem = document.getElementById("sheet-action-reminder");
+  const actFind = document.getElementById("sheet-action-find");
+  const actCopy = document.getElementById("sheet-action-copy");
+  const actSend = document.getElementById("sheet-action-send");
+  const actLabels = document.getElementById("sheet-action-labels");
+  const actDel = document.getElementById("sheet-action-delete");
+  const actHelp = document.getElementById("sheet-action-help");
+
+  if (actRem) actRem.addEventListener("click", () => { closeAllEditSheets(); openReminderModal(); });
+  if (actFind) actFind.addEventListener("click", () => {
+    closeAllEditSheets();
+    const bar = document.getElementById("edit-find-bar");
+    const input = document.getElementById("edit-find-input");
+    if (bar) bar.classList.remove("hidden");
+    if (input) window.setTimeout(() => input.focus(), 40);
+  });
+  if (actCopy) actCopy.addEventListener("click", () => { closeAllEditSheets(); duplicateCurrentEditNote(); });
+  if (actSend) actSend.addEventListener("click", () => {
+    closeAllEditSheets();
+    const noteId = document.getElementById("edit-id").value;
+    const found = notes.find((n) => n.Note_ID === noteId);
+    if (found) openShareModal(found);
+  });
+  if (actLabels) actLabels.addEventListener("click", () => { closeAllEditSheets(); openLabelsModal(); });
+  if (actDel) actDel.addEventListener("click", () => {
+    closeAllEditSheets();
+    const noteId = document.getElementById("edit-id").value;
+    const found = notes.find((n) => n.Note_ID === noteId);
+    if (found) {
+      closeEditModal({ skipAutoSave: true });
+      openDeleteNoteModal(found);
+    }
+  });
+  if (actHelp) actHelp.addEventListener("click", () => {
+    closeAllEditSheets();
+    const hm = document.getElementById("help-feedback-modal");
+    if (hm) hm.classList.remove("hidden");
+  });
+
+  // Reminder chip & modal
+  const remChip = document.getElementById("edit-view-reminder");
+  if (remChip) remChip.addEventListener("click", openReminderModal);
+  const remClose = document.getElementById("edit-reminder-modal-close");
+  const remDone = document.getElementById("edit-reminder-done-btn");
+  if (remClose) remClose.addEventListener("click", closeReminderModal);
+  if (remDone) remDone.addEventListener("click", closeReminderModal);
+
+  // Labels modal
+  const labClose = document.getElementById("edit-labels-close-btn");
+  const labSave = document.getElementById("edit-labels-save-btn");
+  if (labClose) labClose.addEventListener("click", closeLabelsModal);
+  if (labSave) labSave.addEventListener("click", () => {
+    const input = document.getElementById("edit-labels-input");
+    const cat = document.getElementById("edit-category");
+    if (cat && input) {
+      cat.value = input.value.trim() || "General";
+    }
+    closeLabelsModal();
+    syncEditChipBar();
+  });
+
+  // Find bar
+  const findInput = document.getElementById("edit-find-input");
+  const findClose = document.getElementById("edit-find-close-btn");
+  if (findInput) findInput.addEventListener("input", updateFindCount);
+  if (findClose) findClose.addEventListener("click", closeFindBar);
+
+  // Help modal
+  const helpClose = document.getElementById("help-feedback-close-btn");
+  const helpOk = document.getElementById("help-feedback-ok-btn");
+  if (helpClose) helpClose.addEventListener("click", () => document.getElementById("help-feedback-modal").classList.add("hidden"));
+  if (helpOk) helpOk.addEventListener("click", () => document.getElementById("help-feedback-modal").classList.add("hidden"));
+
+  // Lightbox modal
+  const lbClose = document.getElementById("lightbox-close-btn");
+  if (lbClose) lbClose.addEventListener("click", () => document.getElementById("image-lightbox-modal").classList.add("hidden"));
+
+  // Confirm delete attachment / Drive file modal
+  const delCancel = document.getElementById("delete-drive-cancel-btn");
+  const delNoteOnly = document.getElementById("delete-drive-note-only-btn");
+  const delDriveForever = document.getElementById("delete-drive-forever-btn");
+  const delModal = document.getElementById("delete-drive-file-modal");
+  if (delCancel) delCancel.addEventListener("click", () => { pendingDeleteAttachment = null; delModal.classList.add("hidden"); });
+  if (delNoteOnly) delNoteOnly.addEventListener("click", () => {
+    if (pendingDeleteAttachment) {
+      editAttachments = editAttachments.filter((a) => a.id !== pendingDeleteAttachment.id);
+      const noteId = document.getElementById("edit-id").value;
+      if (noteId) setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
+      renderEditAttachments();
+      notify("info", "Removed", "Attachment removed from this note.");
+    }
+    pendingDeleteAttachment = null;
+    delModal.classList.add("hidden");
+  });
+  if (delDriveForever) delDriveForever.addEventListener("click", async () => {
+    const att = pendingDeleteAttachment;
+    pendingDeleteAttachment = null;
+    delModal.classList.add("hidden");
+    if (!att || !att.driveFileId) return;
+    try {
+      await window.SheetKeepDrive.deleteDriveFile(att.driveFileId);
+      editAttachments = editAttachments.filter((a) => a.id !== att.id);
+      const noteId = document.getElementById("edit-id").value;
+      if (noteId) setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
+      renderEditAttachments();
+      notify("success", "Deleted from Drive", '"' + (att.name || "Image") + '" was deleted from Google Drive.');
+    } catch (err) {
+      notify("error", "Delete Failed", (err && err.message) || "Could not delete file from Google Drive.");
+    }
+  });
+
+  // Drive connect prompt modal & Profile Drive section
+  const driveConnectModal = document.getElementById("drive-connect-modal");
+  const driveSignInBtn = document.getElementById("drive-connect-signin-btn");
+  const driveLocalBtn = document.getElementById("drive-connect-local-btn");
+  const driveCancelBtn = document.getElementById("drive-connect-cancel-btn");
+  const profConnectBtn = document.getElementById("profile-drive-connect-btn");
+  const profDisconnectBtn = document.getElementById("profile-drive-disconnect-btn");
+
+  async function handleGoogleDriveConnect() {
+    const errEl = document.getElementById("drive-connect-error");
+    if (errEl) errEl.classList.add("hidden");
+    if (!window.SheetKeepDrive) return;
+    try {
+      await window.SheetKeepDrive.connectGoogleDrive();
+      if (driveConnectModal) driveConnectModal.classList.add("hidden");
+      if (pendingDriveUploadFiles.length > 0) {
+        const queued = pendingDriveUploadFiles.slice();
+        pendingDriveUploadFiles = [];
+        attachFilesToCurrentNote(queued, true);
+      } else {
+        notify("success", "Google Drive Connected", "Images will now upload to your Drive folder.");
+      }
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = (err && err.message) || "Sign-in was cancelled or blocked.";
+        errEl.classList.remove("hidden");
+      } else {
+        notify("error", "Connection Failed", (err && err.message) || "Could not connect Google Drive.");
+      }
+    }
+  }
+
+  if (driveSignInBtn) driveSignInBtn.addEventListener("click", handleGoogleDriveConnect);
+  if (profConnectBtn) profConnectBtn.addEventListener("click", handleGoogleDriveConnect);
+  if (profDisconnectBtn) profDisconnectBtn.addEventListener("click", async () => {
+    if (window.SheetKeepDrive) {
+      await window.SheetKeepDrive.disconnectGoogleDrive();
+      notify("info", "Disconnected", "Google Drive has been disconnected.");
+    }
+  });
+  if (driveLocalBtn) driveLocalBtn.addEventListener("click", () => {
+    if (driveConnectModal) driveConnectModal.classList.add("hidden");
+    const queued = pendingDriveUploadFiles.slice();
+    pendingDriveUploadFiles = [];
+    if (queued.length > 0) attachFilesToCurrentNote(queued, false);
+  });
+  if (driveCancelBtn) driveCancelBtn.addEventListener("click", () => {
+    pendingDriveUploadFiles = [];
+    if (driveConnectModal) driveConnectModal.classList.add("hidden");
+  });
+
+  function updateDriveUIState(state) {
+    const statusText = document.getElementById("profile-drive-status");
+    const badge = document.getElementById("sheet-drive-badge");
+    if (statusText) {
+      statusText.textContent = state && state.connected
+        ? "Connected as " + (state.email || state.displayName || "Google account") + " — uploading directly to your Drive folder."
+        : "Not connected — sign in with Google to upload note photos and drawings directly to your Drive folder.";
+    }
+    if (profConnectBtn) profConnectBtn.classList.toggle("hidden", Boolean(state && state.connected));
+    if (profDisconnectBtn) profDisconnectBtn.classList.toggle("hidden", !(state && state.connected));
+    if (badge) badge.textContent = state && state.connected ? "Connected" : "Drive";
+  }
+
+  window.addEventListener("load", () => {
+    if (window.SheetKeepDrive && typeof window.SheetKeepDrive.onStateChange === "function") {
+      window.SheetKeepDrive.onStateChange(updateDriveUIState);
+    }
+  });
+  if (window.SheetKeepDrive && typeof window.SheetKeepDrive.onStateChange === "function") {
+    window.SheetKeepDrive.onStateChange(updateDriveUIState);
+  }
+
+  // Drawing canvas events
+  const canvas = document.getElementById("drawing-canvas");
+  if (canvas) {
+    const ctx = canvas.getContext("2d");
+    const getPos = (ev) => {
+      const r = canvas.getBoundingClientRect();
+      const pt = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
+      return { x: pt.clientX - r.left, y: pt.clientY - r.top };
+    };
+    const startDraw = (ev) => {
+      ev.preventDefault();
+      isDrawingStroke = true;
+      const p = getPos(ev);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+    };
+    const moveDraw = (ev) => {
+      if (!isDrawingStroke) return;
+      ev.preventDefault();
+      const p = getPos(ev);
+      ctx.strokeStyle = drawColor;
+      ctx.lineWidth = drawColor === "#FFFFFF" ? 20 : 3.5;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    };
+    const endDraw = () => { isDrawingStroke = false; };
+    canvas.addEventListener("pointerdown", startDraw);
+    canvas.addEventListener("pointermove", moveDraw);
+    window.addEventListener("pointerup", endDraw);
+
+    document.querySelectorAll(".draw-color-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        drawColor = btn.dataset.drawColor || "#1E293B";
+        document.querySelectorAll(".draw-color-btn").forEach((b) => b.classList.remove("ring-2", "ring-indigo-500", "ring-offset-2"));
+        btn.classList.add("ring-2", "ring-indigo-500", "ring-offset-2");
+      });
+    });
+    document.getElementById("drawing-clear-btn").addEventListener("click", () => {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    });
+    document.getElementById("drawing-cancel-btn").addEventListener("click", () => {
+      document.getElementById("drawing-modal").classList.add("hidden");
+    });
+    document.getElementById("drawing-save-btn").addEventListener("click", () => {
+      canvas.toBlob((blob) => {
+        document.getElementById("drawing-modal").classList.add("hidden");
+        if (!blob) return;
+        const file = new File([blob], "drawing-" + Date.now() + ".png", { type: "image/png" });
+        attachFilesToCurrentNote([file], Boolean(window.SheetKeepDrive && window.SheetKeepDrive.getState().connected));
+      }, "image/png");
+    });
+  }
+
+  // Recording modal events
+  const recToggle = document.getElementById("recording-toggle-btn");
+  const recCancel = document.getElementById("recording-cancel-btn");
+  if (recCancel) {
+    recCancel.addEventListener("click", () => {
+      stopRecordingCleanup();
+      document.getElementById("recording-modal").classList.add("hidden");
+    });
+  }
+  if (recToggle) {
+    recToggle.addEventListener("click", async () => {
+      if (mediaRecorderRef && mediaRecorderRef.state === "recording") {
+        stopRecordingCleanup();
+        return;
+      }
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          notify("error", "Unavailable", "Microphone recording is not supported on this browser.");
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        recordChunks = [];
+        mediaRecorderRef = new MediaRecorder(stream);
+        mediaRecorderRef.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) recordChunks.push(ev.data);
+        };
+        mediaRecorderRef.onstop = () => {
+          const blob = new Blob(recordChunks, { type: "audio/webm" });
+          const reader = new FileReader();
+          reader.onload = () => {
+            editAttachments.push({
+              id: "aud_" + Date.now().toString(36),
+              name: "Voice Note " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              mimeType: "audio/webm",
+              audioDataUrl: reader.result,
+              uploadedAt: new Date().toISOString()
+            });
+            const noteId = document.getElementById("edit-id").value;
+            if (noteId) setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
+            renderEditAttachments();
+            document.getElementById("recording-modal").classList.add("hidden");
+            notify("success", "Recording Saved", "Voice memo added to this note.");
+          };
+          reader.readAsDataURL(blob);
+        };
+        mediaRecorderRef.start();
+        recordSeconds = 0;
+        document.getElementById("recording-status-title").textContent = "Recording...";
+        recToggle.textContent = "Stop & Save";
+        recordInterval = window.setInterval(() => {
+          recordSeconds++;
+          const m = String(Math.floor(recordSeconds / 60)).padStart(2, "0");
+          const s = String(recordSeconds % 60).padStart(2, "0");
+          document.getElementById("recording-timer").textContent = m + ":" + s;
+        }, 1000);
+      } catch (err) {
+        notify("error", "Microphone Blocked", "Allow microphone permission to record voice notes.");
+      }
+    });
+  }
+})();
+
+// (Note editor is now a full Keep-style page — closed via Back, Save, or Escape)
 
 // Empty Bin Confirmation Modal
 function openEmptyBinModal() {
@@ -5823,6 +6930,19 @@ window.addEventListener("popstate", () => {
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (editActiveSheet) {
+      closeAllEditSheets();
+      return;
+    }
+    const openSubModal = ["edit-reminder-modal", "edit-labels-modal", "drive-connect-modal", "delete-drive-file-modal", "image-lightbox-modal", "help-feedback-modal", "drawing-modal", "recording-modal"].find((id) => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains("hidden");
+    });
+    if (openSubModal) {
+      if (openSubModal === "recording-modal") stopRecordingCleanup();
+      document.getElementById(openSubModal).classList.add("hidden");
+      return;
+    }
     closeEditModal();
     closeShareModal();
     closeEmptyBinModal();
@@ -5833,18 +6953,20 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-document.getElementById("edit-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (editModalMode !== "edit") return;
+async function persistCurrentEditNote(options) {
+  const opts = options && typeof options === "object" ? options : {};
   let noteId = document.getElementById("edit-id").value;
   const sharedOwnerId = (document.getElementById("edit-shared-owner") && document.getElementById("edit-shared-owner").value) || "";
-  syncEditorToHiddenInput();
+  if (editChecklistMode) syncChecklistToHiddenInput();
+  else syncEditorToHiddenInput();
   const title = document.getElementById("edit-title").value.trim();
   const category = document.getElementById("edit-category").value.trim() || "General";
   const content = document.getElementById("edit-content").value.trim();
   const nextPinned = Boolean(editPinned);
-  if (!title && !content) {
-    notify("error", "Empty Note", "Note must have a title or content.");
+  if (!title && !content && editAttachments.length === 0) {
+    if (!opts.silentClose) {
+      notify("error", "Empty Note", "Note must have a title, content, or attachment.");
+    }
     return;
   }
   const istNow = formatIST(new Date());
@@ -5852,7 +6974,7 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   // Collaborator editing a shared note
   if (sharedOwnerId) {
     const saveBtn = document.getElementById("edit-save-btn");
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving..."; }
+    if (saveBtn) saveBtn.disabled = true;
     try {
       const res = await apiPost({
         action: "edit_collaborator_note",
@@ -5871,7 +6993,7 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
             ? Object.assign({}, item, { note: res.data.note, version: res.data.version, lastEditedBy: res.data.lastEditedBy })
             : item
         );
-        closeEditModal();
+        if (!opts.silentClose) closeEditModal({ skipAutoSave: true });
         renderWorkspace();
         notify("success", "Note Saved", "Saved successfully.");
       } else {
@@ -5880,7 +7002,7 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
     } catch (err) {
       notify("error", "Update Failed", "Unable to save changes right now.");
     } finally {
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save Changes"; }
+      if (saveBtn) saveBtn.disabled = false;
     }
     return;
   }
@@ -5897,10 +7019,12 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
     Category: category,
     Content: content,
     Color: editColor,
+    Background: editBackground,
     Pinned: nextPinned,
     Reminder_At: nextReminderAt,
     Updated_At: istNow
   };
+  setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
   setPinOverride(noteId, nextPinned);
   setReminderOverride(noteId, nextReminderAt);
   notes = notes.map((n) =>
@@ -5912,14 +7036,28 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
         })
       : n
   );
-  saveCache(); renderWorkspace(); closeEditModal();
-  notify(
-    "success",
-    "Note Updated",
-    nextReminderAt
-      ? "Saved with reminder for " + formatReminderLabelText(nextReminderAt).replace(/^Due · /, "") + "."
-      : "Saved successfully."
-  );
+  saveCache();
+  renderWorkspace();
+  if (!opts.silentClose) {
+    closeEditModal({ skipAutoSave: true });
+    notify(
+      "success",
+      "Note Saved",
+      nextReminderAt
+        ? "Saved with reminder for " + formatReminderLabelText(nextReminderAt).replace(/^Due · /, "") + "."
+        : "Saved successfully."
+    );
+  }
+  syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminderAt, istNow);
+}
+
+document.getElementById("edit-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (editModalMode !== "edit") return;
+  await persistCurrentEditNote({ silentClose: false });
+});
+
+async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminderAt, istNow) {
 
   const resolvedId = await resolveServerNoteId(noteId);
   if (!resolvedId || resolvedId.startsWith("TEMP_")) {
@@ -5965,7 +7103,7 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   } catch (err) {
     notify("error", "Update Failed", "Unable to save changes right now.");
   }
-});
+}
 
 // PWA Install Prompt, Offline Banner, Standalone Auto-Hide & Auto-Updating Service Worker
 const pwaController = window.SheetKeepPWA

@@ -849,8 +849,17 @@
     const str = rawText === null || rawText === undefined ? "" : String(rawText);
     if (!str) return [];
     const rawLines = str.replace(/\r\n?/g, "\n").split("\n");
+    const checkboxRe = /^\s*[-*•]\s+\[([ xX])\]\s*(.*)$/;
     const bulletRe = /^\s*(?:[-*•])\s+(.*)$/;
     return rawLines.map(function (line) {
+      const cb = checkboxRe.exec(line);
+      if (cb) {
+        return {
+          type: "checkbox",
+          checked: cb[1].toLowerCase() === "x",
+          runs: parseInlineFormatting(cb[2], false, false, [])
+        };
+      }
       const m = bulletRe.exec(line);
       if (m) {
         return {
@@ -863,6 +872,56 @@
         runs: parseInlineFormatting(line, false, false, [])
       };
     });
+  }
+
+  function extractChecklistItems(rawText) {
+    const str = rawText === null || rawText === undefined ? "" : String(rawText);
+    const lines = str.replace(/\r\n?/g, "\n").split("\n");
+    const checkboxRe = /^\s*[-*•]\s+\[([ xX])\]\s*(.*)$/;
+    const items = [];
+    lines.forEach(function (line) {
+      const cb = checkboxRe.exec(line);
+      if (cb) {
+        items.push({ checked: cb[1].toLowerCase() === "x", text: cb[2] });
+      } else if (line.trim().length > 0) {
+        items.push({ checked: false, text: line.replace(/^\s*[-*•]\s+/, "") });
+      }
+    });
+    return items;
+  }
+
+  function serializeChecklistItems(items) {
+    const list = Array.isArray(items) ? items : [];
+    return list
+      .filter(function (it) {
+        return it && String(it.text || "").trim().length > 0;
+      })
+      .map(function (it) {
+        return "- [" + (it.checked ? "x" : " ") + "] " + String(it.text || "").trim();
+      })
+      .join("\n");
+  }
+
+  function formatEditedShortDate(rawDate) {
+    const str = String(rawDate || "").trim();
+    if (!str) return "Edited just now";
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const istMs = parseISTToMillis(str);
+    const parsedMs = Number.isFinite(istMs) ? istMs : Date.parse(str);
+    if (!Number.isFinite(parsedMs)) {
+      return "Edited " + str;
+    }
+    const d = new Date(parsedMs);
+    return "Edited " + months[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+  }
+
+  function parseDriveFolderId(input) {
+    const raw = String(input || "").trim();
+    if (!raw) return "";
+    const match = raw.match(/\/folders\/([A-Za-z0-9_-]{10,120})/);
+    if (match && match[1]) return match[1];
+    if (/^[A-Za-z0-9_-]{10,120}$/.test(raw)) return raw;
+    return "";
   }
 
   return {
@@ -904,6 +963,10 @@
     reconcileOptimisticNote: reconcileOptimisticNote,
     mergeNotesWithUnsynced: mergeNotesWithUnsynced,
     applyTextFormat: applyTextFormat,
-    parseFormattedLines: parseFormattedLines
+    parseFormattedLines: parseFormattedLines,
+    extractChecklistItems: extractChecklistItems,
+    serializeChecklistItems: serializeChecklistItems,
+    formatEditedShortDate: formatEditedShortDate,
+    parseDriveFolderId: parseDriveFolderId
   };
 });

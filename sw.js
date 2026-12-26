@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v65";
+const CACHE_VERSION = "v67";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -8,12 +8,14 @@ const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./css/tailwind.css?v=65",
-  "./css/style.css?v=65",
-  "./js/auth-session.js?v=65",
-  "./js/pwa.js?v=65",
-  "./js/workspace-utils.js?v=65",
-  "./js/script.js?v=65",
+  "./css/tailwind.css?v=67",
+  "./css/style.css?v=67",
+  "./js/auth-session.js?v=67",
+  "./js/pwa.js?v=67",
+  "./js/workspace-utils.js?v=67",
+  "./js/note-backgrounds.js?v=67",
+  "./js/drive-upload.js?v=67",
+  "./js/script.js?v=67",
   "./apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -30,10 +32,15 @@ const EXTERNAL_STATIC_HOSTS = new Set([
   "cdn.jsdelivr.net"
 ]);
 
-// Let the browser handle Google Apps Script CORS + 302 redirects natively without SW interference
+// Let the browser handle Google Apps Script, Firebase Auth, and Google Drive APIs natively without SW interference
 const BYPASS_HOSTS = new Set([
   "script.google.com",
-  "script.googleusercontent.com"
+  "script.googleusercontent.com",
+  "www.googleapis.com",
+  "www.gstatic.com",
+  "identitytoolkit.googleapis.com",
+  "securetoken.googleapis.com",
+  "apis.google.com"
 ]);
 
 function getScopeUrl() {

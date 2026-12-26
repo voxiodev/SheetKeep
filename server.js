@@ -323,6 +323,16 @@ app.get('/manifest.json', (_req, res) => {
   res.sendFile(path.join(__dirname, 'manifest.json'));
 });
 
+app.get('/firebase-applet-config.json', (_req, res) => {
+  const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
+  if (!fs.existsSync(cfgPath)) {
+    return res.status(404).json({ error: 'Firebase configuration not found.' });
+  }
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(cfgPath);
+});
+
 app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

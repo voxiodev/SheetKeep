@@ -175,7 +175,7 @@ html.auth-white #offline-banner {
 }
 
 html.light-mode #auth-screen .hover\:text-white:hover,
-html.light-mode header .hover\:text-white:hover {
+html.light-mode header:not(#edit-page-header) .hover\:text-white:hover {
   color: #0f172a !important;
 }
 
@@ -184,7 +184,7 @@ html.light-mode #auth-screen .hover\:text-indigo-300:hover {
 }
 
 /* Header (transparent wrapper, floating frosted capsule), Sidebar, Mobile Bottom Navigation */
-header > div {
+header:not(#edit-page-header) > div {
   background: linear-gradient(
       120deg,
       rgba(99, 102, 241, 0.26) 0%,
@@ -289,7 +289,7 @@ html.light-mode header {
   border-color: transparent !important;
 }
 
-html.light-mode header > div {
+html.light-mode header:not(#edit-page-header) > div {
   background: linear-gradient(
     120deg,
     rgba(224, 231, 255, 0.94) 0%,
@@ -587,43 +587,354 @@ html.light-mode .note-card:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #edit-modal:not(.hidden) {
-    animation: none;
+  #edit-modal:not(.hidden),
+  .keep-bottom-sheet:not(.hidden) {
+    animation: none !important;
   }
 }
 
-html.light-mode #edit-modal {
-  background-color: #f4f6fb !important;
+/* Keep-style full-page note editor dynamic theme variables */
+#edit-modal {
+  --keep-page-bg: #111827;
+  --keep-text: #f1f5f9;
+  --keep-muted: rgba(241, 245, 249, 0.56);
+  --keep-pill-bg: rgba(255, 255, 255, 0.1);
+  --keep-bar-bg: rgba(20, 28, 43, 0.88);
+  --keep-sheet-bg: #1c2538;
+  --keep-hover: rgba(255, 255, 255, 0.09);
+  --keep-border: rgba(255, 255, 255, 0.12);
+  --keep-accent-ring: #60a5fa;
+  background-color: var(--keep-page-bg) !important;
+  color: var(--keep-text) !important;
 }
 
-html.light-mode #edit-page-header {
-  background-color: rgba(255, 255, 255, 0.92) !important;
-  border-color: rgba(15, 23, 42, 0.09) !important;
+#edit-page-header {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--keep-text) !important;
 }
 
-html.light-mode #edit-close-x,
-html.light-mode #edit-view-close-btn {
-  background-color: #f1f5f9 !important;
-  border-color: rgba(15, 23, 42, 0.12) !important;
-  color: #1e293b !important;
+#edit-page-header > div,
+#edit-top-actions {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
-html.light-mode #edit-close-x:hover,
-html.light-mode #edit-view-close-btn:hover {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
+.keep-icon-plain {
+  color: var(--keep-text);
+  background: transparent;
 }
 
-html.light-mode #edit-view-content,
-html.light-mode #edit-content-editor,
-html.light-mode #edit-title,
-html.light-mode #edit-category,
-html.light-mode #edit-reminder-panel,
-html.light-mode #edit-pin-btn,
-html.light-mode #edit-reminder-btn {
+.keep-icon-plain:hover {
+  background-color: var(--keep-hover);
+}
+
+.keep-top-pill {
+  background-color: var(--keep-pill-bg);
+  color: var(--keep-text);
+  backdrop-filter: blur(8px);
+}
+
+.keep-top-pill:hover {
+  filter: brightness(0.95);
+}
+
+.keep-top-pill[aria-pressed="true"] {
+  background-color: var(--keep-text) !important;
+  color: var(--keep-page-bg) !important;
+}
+
+.keep-title-input {
+  color: var(--keep-text) !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.keep-title-input::placeholder {
+  color: var(--keep-muted) !important;
+}
+
+.keep-body-editor {
+  color: var(--keep-text) !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.keep-find-pill {
+  background-color: var(--keep-sheet-bg);
+  color: var(--keep-text);
+  border: 1px solid var(--keep-border);
+}
+
+.keep-meta-chip {
+  background-color: var(--keep-pill-bg);
+  color: var(--keep-text);
+}
+
+#edit-bottom-bar {
+  background-color: var(--keep-bar-bg);
+  color: var(--keep-text);
+}
+
+.keep-bar-circle {
+  background-color: var(--keep-pill-bg);
+  color: var(--keep-text);
+}
+
+.keep-bar-circle:hover,
+.keep-bar-circle[aria-expanded="true"],
+.keep-bar-circle[aria-pressed="true"] {
+  background-color: var(--keep-hover);
+  box-shadow: inset 0 0 0 1.5px var(--keep-border);
+}
+
+.keep-format-strip {
+  background-color: var(--keep-sheet-bg);
+  color: var(--keep-text);
+  border: 1px solid var(--keep-border);
+}
+
+.keep-format-strip .edit-fmt-btn {
+  color: var(--keep-text);
+}
+
+.keep-format-strip .edit-fmt-btn:hover {
+  background-color: var(--keep-hover);
+}
+
+.keep-format-strip .edit-fmt-btn[aria-pressed="true"] {
+  background-color: var(--keep-accent-ring) !important;
+  color: #ffffff !important;
+}
+
+@keyframes keepSheetUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.keep-bottom-sheet {
+  background-color: var(--keep-sheet-bg) !important;
+  color: var(--keep-text) !important;
+}
+
+.keep-bottom-sheet:not(.hidden) {
+  animation: keepSheetUp 220ms cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+.keep-sheet-row {
+  color: var(--keep-text);
+}
+
+.keep-sheet-row:hover {
+  background-color: var(--keep-hover);
+}
+
+.keep-swatch-btn {
+  position: relative;
+  height: 46px;
+  width: 46px;
+  min-width: 46px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.keep-swatch-btn:hover {
+  transform: scale(1.05);
+}
+
+.keep-swatch-btn.is-active {
+  box-shadow: 0 0 0 2.5px #2d4c84;
+}
+
+.keep-bg-btn {
+  position: relative;
+  height: 58px;
+  width: 58px;
+  min-width: 58px;
+  border-radius: 9999px;
+  overflow: visible;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-size: cover;
+  background-position: center;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.keep-bg-btn:hover {
+  transform: scale(1.04);
+}
+
+.keep-bg-btn.is-active {
+  box-shadow: 0 0 0 2.5px #2d4c84;
+}
+
+.keep-check-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  height: 20px;
+  width: 20px;
+  border-radius: 9999px;
+  background-color: #2d4c84;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Official-style Sign in with Google button */
+.gsi-material-button {
+  user-select: none;
+  appearance: none;
+  background-color: #ffffff;
+  border: 1px solid #747775;
+  border-radius: 9999px;
+  box-sizing: border-box;
+  color: #1f1f1f;
+  cursor: pointer;
+  font-family: "DM Sans", Roboto, Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  height: 40px;
+  letter-spacing: 0.2px;
+  outline: none;
+  overflow: hidden;
+  padding: 0 16px;
+  position: relative;
+  text-align: center;
+  transition: background-color 0.2s, box-shadow 0.2s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.gsi-material-button:hover {
+  box-shadow: 0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 2px 6px 2px rgba(60, 64, 67, 0.15);
+  background-color: #f8f9fa;
+}
+
+.gsi-material-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.gsi-material-button .gsi-material-button-content-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.gsi-material-button .gsi-material-button-icon {
+  height: 18px;
+  width: 18px;
+  min-width: 18px;
+}
+
+html.light-mode #profile-drive-section {
   background-color: #ffffff !important;
-  border-color: rgba(15, 23, 42, 0.12) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.light-mode #edit-reminder-modal > div,
+html.light-mode #edit-labels-modal > div,
+html.light-mode #recording-modal > div,
+html.light-mode #drive-connect-modal > div,
+html.light-mode #delete-drive-file-modal > div,
+html.light-mode #help-feedback-modal > div {
+  background-color: #ffffff !important;
   color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html.light-mode #edit-reminder-modal h3,
+html.light-mode #edit-labels-modal h3,
+html.light-mode #recording-modal h3,
+html.light-mode #drive-connect-modal h3,
+html.light-mode #delete-drive-file-modal h3,
+html.light-mode #help-feedback-modal h3 {
+  color: #0f172a !important;
+}
+
+html.light-mode #edit-reminder-panel {
+  background-color: #f8fafc !important;
+  border-color: rgba(99, 102, 241, 0.25) !important;
+}
+
+html.light-mode #edit-reminder-input,
+html.light-mode #edit-labels-input {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.15) !important;
+}
+
+.note-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.note-checkbox-box {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin-top: 2px;
+  border-radius: 4px;
+  border: 1.8px solid currentColor;
+  opacity: 0.72;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.note-checkbox-box.is-checked {
+  background-color: #4f46e5;
+  border-color: #4f46e5;
+  opacity: 1;
+  color: #ffffff;
+}
+
+.note-auto-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: inherit;
+}
+
+mark.find-highlight {
+  background-color: #fde047;
+  color: #111827;
+  border-radius: 2px;
+  padding: 0 1px;
 }
 
 html.light-mode #share-modal,
@@ -1029,16 +1340,13 @@ html.light-mode #edit-format-toolbar .edit-fmt-btn[aria-pressed="true"] {
 
 #edit-content-editor[data-empty="true"]::before {
   content: attr(data-placeholder);
-  color: #64748b;
+  color: var(--keep-muted, #64748b);
   pointer-events: none;
 }
 
-html.light-mode #edit-content-editor[data-empty="true"]::before {
-  color: #94a3b8;
-}
-
 #edit-content-editor:focus {
-  border-color: #6366f1 !important;
+  border-color: transparent !important;
+  outline: none !important;
 }
 
 #edit-content-editor ul,

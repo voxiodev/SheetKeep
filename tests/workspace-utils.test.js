@@ -573,3 +573,49 @@ test("parseFormattedLines parses bold, italic, combined, nested, bullets, and li
   });
 });
 
+test("checklist helpers, edited short date, and Drive folder ID parser work accurately", () => {
+  const {
+    parseFormattedLines,
+    extractChecklistItems,
+    serializeChecklistItems,
+    formatEditedShortDate,
+    parseDriveFolderId
+  } = require("../js/workspace-utils.js");
+
+  const parsed = parseFormattedLines("- [ ] Buy milk\n- [x] Call **Alex**");
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].type, "checkbox");
+  assert.equal(parsed[0].checked, false);
+  assert.equal(parsed[1].type, "checkbox");
+  assert.equal(parsed[1].checked, true);
+  assert.deepEqual(parsed[1].runs, [
+    { text: "Call ", bold: false, italic: false },
+    { text: "Alex", bold: true, italic: false }
+  ]);
+
+  const items = extractChecklistItems("- [x] Done task\n- [ ] Open task\nPlain note line");
+  assert.deepEqual(items, [
+    { checked: true, text: "Done task" },
+    { checked: false, text: "Open task" },
+    { checked: false, text: "Plain note line" }
+  ]);
+  assert.equal(
+    serializeChecklistItems([
+      { checked: true, text: "Done task" },
+      { checked: false, text: "   " },
+      { checked: false, text: "Next task" }
+    ]),
+    "- [x] Done task\n- [ ] Next task"
+  );
+
+  assert.equal(formatEditedShortDate("22 Oct 2024, 10:27 AM"), "Edited Oct 22, 2024");
+  assert.equal(formatEditedShortDate(""), "Edited just now");
+
+  assert.equal(
+    parseDriveFolderId("https://drive.google.com/drive/folders/1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H?usp=drive_link"),
+    "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H"
+  );
+  assert.equal(parseDriveFolderId("invalid"), "");
+});
+
+

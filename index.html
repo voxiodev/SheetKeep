@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=65" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=67" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=65" />
+  <link rel="stylesheet" href="./css/style.css?v=67" />
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
   <!-- Top Floating Navigation Bar -->
@@ -872,6 +872,38 @@
               </div>
             </section>
 
+            <section id="profile-drive-section" class="rounded-2xl border border-white/[0.08] bg-[#151B2B] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2">
+                  <svg class="h-4 w-4 shrink-0 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 19h7l3-5 3 5h7L12 2z"/></svg>
+                  <h2 class="font-display text-sm font-bold text-white">Google Drive Image Storage</h2>
+                </div>
+                <p id="profile-drive-status" class="text-xs text-slate-400">Not connected — sign in with Google to upload note photos and drawings directly to your Drive folder.</p>
+                <a href="https://drive.google.com/drive/folders/1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H?usp=drive_link" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline-offset-2 hover:underline">
+                  <span>Open upload folder</span>
+                  <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                </a>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" id="profile-drive-connect-btn" class="gsi-material-button">
+                  <div class="gsi-material-button-state"></div>
+                  <div class="gsi-material-button-content-wrapper">
+                    <div class="gsi-material-button-icon">
+                      <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style="display: block;">
+                        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                        <path fill="none" d="M0 0h48v48H0z"></path>
+                      </svg>
+                    </div>
+                    <span class="gsi-material-button-contents">Sign in with Google</span>
+                  </div>
+                </button>
+                <button type="button" id="profile-drive-disconnect-btn" class="hidden rounded-xl border border-white/[0.12] bg-white/[0.05] px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.12] transition-colors min-h-[40px]">Disconnect</button>
+              </div>
+            </section>
+
             <section id="profile-delete-account-section" class="rounded-2xl border border-rose-500/25 bg-[#151B2B] p-5 sm:p-6 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <h2 class="font-display text-sm font-bold text-rose-400">Delete Account</h2>
@@ -929,125 +961,411 @@
     </button>
   </nav>
 
-  <!-- Full-Page Note View & Editor -->
-  <div id="edit-modal" class="hidden fixed inset-0 z-40 w-full h-[100dvh] overflow-y-auto bg-[#0B0F17] transition-colors" role="region" aria-labelledby="edit-modal-title">
-    <form id="edit-form" novalidate class="min-h-[100dvh] w-full flex flex-col">
-      <div id="edit-accent-bar" class="h-[3px] w-full bg-indigo-500 shrink-0"></div>
-      <div id="edit-page-header" class="sticky top-0 z-10 w-full border-b border-white/[0.08] bg-[#0B0F17]/92 backdrop-blur-xl">
-        <div class="mx-auto w-full max-w-4xl px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
-          <div class="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button type="button" id="edit-close-x" aria-label="Back to notes" title="Back to notes" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.1] hover:text-white min-h-[38px] shrink-0 transition-colors">
-              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-              <span class="hidden sm:inline">Back</span>
-            </button>
-            <h2 id="edit-modal-title" class="font-display text-base sm:text-lg font-bold text-white truncate min-w-0">Edit Note</h2>
+  <!-- Full-Page Keep-Style Note View & Editor -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-40 w-full h-[100dvh] overflow-hidden bg-[#111827] transition-colors" role="region" aria-labelledby="edit-modal-title">
+    <!-- Background artwork layer (Sunset arch, Beach, Groceries, Notes, Forest) -->
+    <div id="edit-bg-art" class="pointer-events-none absolute inset-0 bg-no-repeat bg-bottom bg-cover transition-all duration-300" aria-hidden="true"></div>
+
+    <form id="edit-form" novalidate class="relative z-10 h-[100dvh] w-full flex flex-col">
+      <!-- Hidden inputs keeping full compatibility with existing logic -->
+      <input id="edit-id" type="hidden" />
+      <input id="edit-shared-owner" type="hidden" />
+      <input id="edit-category" type="hidden" value="General" />
+      <h2 id="edit-modal-title" class="sr-only">Edit Note</h2>
+
+      <!-- Hidden file inputs for Camera & Gallery upload to Google Drive -->
+      <input id="edit-camera-input" type="file" accept="image/*" capture="environment" class="hidden" aria-hidden="true" />
+      <input id="edit-image-input" type="file" accept="image/*" multiple class="hidden" aria-hidden="true" />
+
+      <!-- Minimal Top Bar matching screenshot (← on left, Pin + Archive/Save pills on right) -->
+      <header id="edit-page-header" class="relative z-20 shrink-0 w-full px-3 sm:px-6 pt-3 pb-2 flex items-center justify-between gap-3">
+        <button type="button" id="edit-close-x" aria-label="Back to notes" title="Back to notes" class="keep-icon-plain h-11 w-11 rounded-full flex items-center justify-center active:scale-95 transition-all">
+          <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        </button>
+
+        <div id="edit-top-actions" class="flex items-center gap-2 shrink-0">
+          <button type="button" id="edit-pin-btn" aria-pressed="false" aria-label="Pin note" title="Pin note" class="keep-top-pill h-11 w-11 rounded-[14px] flex items-center justify-center active:scale-95 transition-all">
+            <svg class="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+            </svg>
+            <span id="edit-pin-label" class="sr-only">Pin</span>
+          </button>
+          <button type="submit" id="edit-save-btn" aria-label="Save note" title="Save note" class="keep-top-pill h-11 w-11 rounded-[14px] flex items-center justify-center active:scale-95 transition-all">
+            <svg class="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8h18"/><path d="M12 11v6"/><path d="m9.5 14.5 2.5 2.5 2.5-2.5"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Inline Find in Note Bar (opened via ⋮ → Find in note) -->
+      <div id="edit-find-bar" class="hidden relative z-20 mx-auto w-full max-w-3xl px-4 sm:px-6 pb-2">
+        <div class="keep-find-pill flex items-center gap-2 rounded-2xl px-3.5 py-2 shadow-sm">
+          <svg class="h-4 w-4 shrink-0 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="edit-find-input" type="text" placeholder="Find in note..." class="flex-1 min-w-0 bg-transparent text-sm focus:outline-none" />
+          <span id="edit-find-count" class="text-[11px] font-semibold opacity-70 whitespace-nowrap tabular-nums">0 / 0</span>
+          <button type="button" id="edit-find-close-btn" aria-label="Close find bar" class="h-7 w-7 rounded-lg flex items-center justify-center hover:bg-black/10 transition-colors">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Borderless Note Canvas -->
+      <div id="edit-scroll-body" class="relative z-10 flex-1 overflow-y-auto px-5 sm:px-8 pt-2 pb-28">
+        <div class="mx-auto w-full max-w-3xl flex flex-col gap-4">
+          <!-- Attached Images, Drawings & Audio Recordings -->
+          <div id="edit-attachments-wrap" class="hidden space-y-2.5">
+            <div id="edit-attachments-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+            <div id="edit-audio-list" class="space-y-2"></div>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <div id="edit-format-toolbar" role="toolbar" aria-label="Quick text formatting" class="hidden items-center gap-0.5 rounded-lg border border-white/[0.1] bg-[#0D121D] p-0.5 mr-0.5 sm:mr-1">
-              <button type="button" id="edit-fmt-bold-btn" data-format="bold" aria-label="Bold" title="Bold (**text**)" class="edit-fmt-btn h-8 w-8 rounded-md flex items-center justify-center text-[13px] font-extrabold text-slate-300 hover:bg-white/10 hover:text-white active:scale-95 transition-colors">
-                <span aria-hidden="true">B</span>
-              </button>
-              <button type="button" id="edit-fmt-italic-btn" data-format="italic" aria-label="Italic" title="Italic (*text*)" class="edit-fmt-btn h-8 w-8 rounded-md flex items-center justify-center text-[13px] italic font-serif font-bold text-slate-300 hover:bg-white/10 hover:text-white active:scale-95 transition-colors">
-                <span aria-hidden="true">I</span>
-              </button>
-              <button type="button" id="edit-fmt-bullet-btn" data-format="bullet" aria-label="Bullet list" title="Bullet list (- item)" class="edit-fmt-btn h-8 w-8 rounded-md flex items-center justify-center text-slate-300 hover:bg-white/10 hover:text-white active:scale-95 transition-colors">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="9" x2="20" y1="6" y2="6" />
-                  <line x1="9" x2="20" y1="12" y2="12" />
-                  <line x1="9" x2="20" y1="18" y2="18" />
-                  <circle cx="4" cy="6" r="1" fill="currentColor" />
-                  <circle cx="4" cy="12" r="1" fill="currentColor" />
-                  <circle cx="4" cy="18" r="1" fill="currentColor" />
-                </svg>
-              </button>
-            </div>
-            <button type="button" id="edit-mode-btn" aria-label="Edit note" title="Edit note" aria-pressed="false" class="rounded-xl p-1.5 text-slate-400 hover:bg-white/10 hover:text-white min-h-[38px] min-w-[38px] flex items-center justify-center transition-colors">
-              <svg id="edit-mode-icon-pencil" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-              <svg id="edit-mode-icon-eye" class="hidden h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+
+          <!-- Upload progress pill -->
+          <div id="edit-upload-status" class="hidden self-start items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold keep-meta-chip">
+            <svg class="h-3.5 w-3.5 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" stroke-opacity="0.3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+            <span id="edit-upload-status-text">Uploading to Google Drive...</span>
+          </div>
+
+          <!-- Borderless Title -->
+          <input id="edit-title" type="text" placeholder="Title" autocomplete="off" class="keep-title-input w-full bg-transparent border-0 p-0 text-[24px] sm:text-[28px] font-medium leading-tight tracking-tight focus:outline-none focus:ring-0" />
+
+          <!-- Borderless Rich Text Editor (supports bold, italic, bullet lists, underlined links/numbers) -->
+          <div id="edit-content-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note content" data-placeholder="Note" data-empty="true" class="keep-body-editor w-full min-h-[26dvh] bg-transparent border-0 p-0 text-[16px] sm:text-[17px] leading-[1.6] focus:outline-none break-words"></div>
+          <textarea id="edit-content" rows="6" class="hidden" aria-hidden="true" tabindex="-1"></textarea>
+
+          <!-- Interactive Checkboxes List (toggled via + → Checkboxes) -->
+          <div id="edit-checklist-panel" class="hidden space-y-2 pt-1">
+            <div id="edit-checklist-items" class="space-y-1.5"></div>
+            <button type="button" id="edit-checklist-add-btn" class="inline-flex items-center gap-2.5 py-1.5 px-1 text-[15px] font-medium opacity-75 hover:opacity-100 transition-opacity">
+              <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              <span>List item</span>
             </button>
+          </div>
+
+          <!-- Compact Reminder & Labels Chips -->
+          <div id="edit-chips-row" class="hidden flex-wrap items-center gap-2 pt-2">
+            <button type="button" id="edit-view-reminder" class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold reminder-badge hover:brightness-95 transition-all"></button>
+            <div id="edit-label-chips" class="flex flex-wrap items-center gap-1.5"></div>
+          </div>
+
+          <!-- Legacy hidden hooks for compatibility -->
+          <div id="edit-readonly-panel" class="hidden">
+            <span id="edit-view-title"></span>
+            <span id="edit-view-category"></span>
+            <div id="edit-view-content"></div>
+            <button type="button" id="edit-view-close-btn" class="hidden"></button>
+          </div>
+          <div id="edit-meta-controls" class="hidden">
+            <div id="edit-colors"></div>
+            <button type="button" id="edit-reminder-btn" aria-pressed="false" aria-expanded="false"><span id="edit-reminder-label">Remind</span></button>
+            <button type="button" id="edit-cancel-btn">Cancel</button>
+            <button type="button" id="edit-mode-btn" aria-pressed="true"><svg id="edit-mode-icon-pencil"></svg><svg id="edit-mode-icon-eye"></svg></button>
           </div>
         </div>
       </div>
 
-      <div class="mx-auto w-full max-w-4xl flex-1 px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5">
-        <input id="edit-id" type="hidden" />
-        <input id="edit-shared-owner" type="hidden" />
-        <div id="edit-readonly-panel" class="hidden flex-1 flex flex-col gap-5">
-          <div class="space-y-2">
-            <h3 id="edit-view-title" class="font-display text-2xl sm:text-3xl font-bold text-white leading-tight break-words"></h3>
-            <div class="flex flex-wrap items-center gap-2">
-              <p id="edit-view-category" class="text-xs sm:text-sm font-medium text-indigo-300"></p>
-              <div id="edit-view-reminder" class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold reminder-badge"></div>
-            </div>
-          </div>
-          <div id="edit-view-content" class="flex-1 rounded-2xl border border-white/[0.08] bg-[#151B2B]/70 px-5 py-4 sm:px-6 sm:py-5 text-sm sm:text-[15px] text-slate-200 whitespace-pre-wrap break-words leading-relaxed min-h-[42dvh]"></div>
-          <div class="flex items-center justify-end gap-2 pt-4 border-t border-white/[0.08]">
-            <button type="button" id="edit-view-close-btn" class="rounded-xl border border-white/[0.1] bg-white/[0.04] px-5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.1] hover:text-white transition-colors min-h-[40px]">Back to Notes</button>
-          </div>
+      <!-- Optional Inline Formatting Strip (toggled by clicking 'A' on bottom bar) -->
+      <div id="edit-format-toolbar" role="toolbar" aria-label="Text formatting" class="hidden fixed left-0 right-0 bottom-[70px] z-30 justify-center px-3">
+        <div class="keep-format-strip inline-flex items-center gap-1 rounded-full px-2 py-1.5 shadow-lg backdrop-blur-xl">
+          <button type="button" id="edit-fmt-bold-btn" data-format="bold" aria-label="Bold" title="Bold" class="edit-fmt-btn h-10 w-10 rounded-full flex items-center justify-center text-[15px] font-extrabold active:scale-95 transition-colors">
+            <span aria-hidden="true">B</span>
+          </button>
+          <button type="button" id="edit-fmt-italic-btn" data-format="italic" aria-label="Italic" title="Italic" class="edit-fmt-btn h-10 w-10 rounded-full flex items-center justify-center text-[15px] italic font-serif font-bold active:scale-95 transition-colors">
+            <span aria-hidden="true">I</span>
+          </button>
+          <button type="button" id="edit-fmt-bullet-btn" data-format="bullet" aria-label="Bullet list" title="Bullet list" class="edit-fmt-btn h-10 w-10 rounded-full flex items-center justify-center active:scale-95 transition-colors">
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="9" x2="20" y1="6" y2="6" /><line x1="9" x2="20" y1="12" y2="12" /><line x1="9" x2="20" y1="18" y2="18" />
+              <circle cx="4" cy="6" r="1" fill="currentColor" /><circle cx="4" cy="12" r="1" fill="currentColor" /><circle cx="4" cy="18" r="1" fill="currentColor" />
+            </svg>
+          </button>
+          <button type="button" id="edit-fmt-check-btn" aria-label="Toggle checkboxes" title="Checkboxes" class="edit-fmt-btn h-10 w-10 rounded-full flex items-center justify-center active:scale-95 transition-colors">
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="3"/><path d="m9 12 2 2 4-4"/>
+            </svg>
+          </button>
         </div>
-        <div id="edit-fields-panel" class="flex-1 flex flex-col gap-5">
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
-            <div class="sm:col-span-8">
-              <label for="edit-title" class="block text-xs font-semibold text-slate-300 mb-1.5">Title</label>
-              <input id="edit-title" type="text" placeholder="Note title" class="w-full rounded-xl border border-white/[0.1] bg-[#151B2B] px-4 py-2.5 text-base sm:text-lg font-bold text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[46px]" />
-            </div>
-            <div class="sm:col-span-4">
-              <label for="edit-category" class="block text-xs font-semibold text-slate-300 mb-1.5">Category / Tags</label>
-              <input id="edit-category" type="text" placeholder="Work, Urgent" class="w-full rounded-xl border border-white/[0.1] bg-[#151B2B] px-4 py-2.5 text-sm text-slate-200 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[46px]" />
-            </div>
+      </div>
+
+      <!-- Exact Translucent Bottom Bar matching Screenshot 3 (+, Palette, A on left; ⋮ on right) -->
+      <footer id="edit-bottom-bar" class="fixed bottom-0 left-0 right-0 z-20 px-4 sm:px-6 py-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] backdrop-blur-md transition-colors">
+        <div class="mx-auto w-full max-w-3xl flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 sm:gap-3">
+            <button type="button" id="edit-add-menu-btn" aria-label="Add attachment" title="Add" aria-expanded="false" class="keep-bar-circle h-11 w-11 rounded-full flex items-center justify-center active:scale-95 transition-all">
+              <svg class="h-[20px] w-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
+            </button>
+            <button type="button" id="edit-palette-btn" aria-label="Color and background" title="Background options" aria-expanded="false" class="keep-bar-circle h-11 w-11 rounded-full flex items-center justify-center active:scale-95 transition-all">
+              <svg class="h-[20px] w-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".7" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".7" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".7" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".7" fill="currentColor"/></svg>
+            </button>
+            <button type="button" id="edit-format-toggle-btn" aria-label="Formatting" title="Formatting" aria-pressed="false" class="keep-bar-circle h-11 w-11 rounded-full flex items-center justify-center active:scale-95 transition-all">
+              <svg class="h-[20px] w-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 17 5-12 5 12"/><path d="M9 13h6"/><path d="M6 20h12"/></svg>
+            </button>
           </div>
-          <div class="flex-1 flex flex-col">
-            <label id="edit-content-label" for="edit-content" class="block text-xs font-semibold text-slate-300 mb-1.5">Content</label>
-            <div id="edit-content-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="edit-content-label" data-placeholder="Write your note..." data-empty="true" class="flex-1 w-full min-h-[42dvh] rounded-2xl border border-white/[0.1] bg-[#151B2B] px-4 py-3.5 sm:px-5 sm:py-4 text-sm sm:text-[15px] text-slate-200 focus:border-[#6366F1] focus:outline-none leading-relaxed break-words"></div>
-            <textarea id="edit-content" rows="6" class="hidden" aria-hidden="true" tabindex="-1"></textarea>
+          <button type="button" id="edit-more-menu-btn" aria-label="More options" title="More options" aria-expanded="false" class="keep-bar-circle h-11 w-11 rounded-full flex items-center justify-center active:scale-95 transition-all">
+            <svg class="h-[20px] w-[20px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="18.5" r="1.8"/></svg>
+          </button>
+        </div>
+      </footer>
+
+      <!-- Dimmed Backdrop Scrim for Bottom Sheets -->
+      <div id="edit-sheet-backdrop" class="hidden fixed inset-0 z-30 bg-black/30 backdrop-blur-[1px] transition-opacity"></div>
+
+      <!-- Bottom Sheet 1: '+' Add Sheet matching Screenshot 2 -->
+      <div id="edit-add-sheet" role="dialog" aria-label="Add to note" class="hidden keep-bottom-sheet fixed bottom-0 left-0 right-0 z-40 rounded-t-[28px] px-2 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl">
+        <div class="mx-auto w-full max-w-3xl">
+          <div class="mx-auto mb-2 h-1 w-9 rounded-full bg-current opacity-15" aria-hidden="true"></div>
+          <button type="button" id="sheet-action-camera" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3.5 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            <span class="text-[16px] font-medium">Take photo</span>
+          </button>
+          <button type="button" id="sheet-action-image" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3.5 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+            <span class="text-[16px] font-medium flex-1">Add image</span>
+            <span id="sheet-drive-badge" class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-black/10 opacity-75">Drive</span>
+          </button>
+          <button type="button" id="sheet-action-recording" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3.5 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+            <span class="text-[16px] font-medium">Recording</span>
+          </button>
+          <button type="button" id="sheet-action-drawing" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3.5 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg>
+            <span class="text-[16px] font-medium">Drawing</span>
+          </button>
+          <button type="button" id="sheet-action-checkboxes" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3.5 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m9 12 2 2 4-4"/></svg>
+            <span id="sheet-checkboxes-label" class="text-[16px] font-medium">Checkboxes</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Sheet 2: Color & Background Sheet matching Screenshot 4 -->
+      <div id="edit-palette-sheet" role="dialog" aria-label="Color and background" class="hidden keep-bottom-sheet fixed bottom-0 left-0 right-0 z-40 rounded-t-[28px] pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl">
+        <div class="mx-auto w-full max-w-3xl space-y-5">
+          <div class="space-y-3">
+            <h3 class="px-5 text-[15px] font-semibold">Color</h3>
+            <div id="keep-color-row" class="flex items-center gap-3 overflow-x-auto px-5 pb-1 no-scrollbar" role="group" aria-label="Note color"></div>
           </div>
-          <div id="edit-reminder-panel" class="hidden rounded-2xl border border-indigo-400/25 bg-[#151B2B] p-4 space-y-2.5 transition-colors duration-200">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-2 min-w-0">
-                <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-300">
-                  <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-                  <span>Reminder</span>
-                </span>
-                <span id="edit-reminder-status" role="status" aria-live="polite" class="hidden edit-rem-status-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none whitespace-nowrap">
-                  <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>
-                  <span id="edit-reminder-status-text"></span>
-                </span>
-              </div>
-              <button type="button" id="edit-reminder-clear-btn" class="hidden rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 transition-colors">Clear</button>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" data-reminder-preset="1h" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">In 1 hr</button>
-              <button type="button" data-reminder-preset="tonight" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tonight 8 PM</button>
-              <button type="button" data-reminder-preset="tomorrow" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tomorrow 9 AM</button>
-            </div>
-            <div class="relative">
-              <input id="edit-reminder-input" type="datetime-local" aria-label="Edit reminder date and time" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3 py-2 text-xs font-medium text-slate-200 focus:border-[#6366F1] focus:outline-none transition-colors duration-200 min-h-[40px]" />
-            </div>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/[0.08]">
-            <div id="edit-meta-controls" class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-              <div id="edit-colors" class="flex items-center gap-2" role="group" aria-label="Edit note background color"></div>
-              <button type="button" id="edit-pin-btn" aria-pressed="false" aria-label="Pin note to top" title="Pin note to top" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#151B2B] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-colors min-h-[36px]">
-                <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
-                </svg>
-                <span id="edit-pin-label">Pin</span>
-              </button>
-              <button type="button" id="edit-reminder-btn" aria-pressed="false" aria-expanded="false" aria-label="Set reminder" title="Set reminder" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#151B2B] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-colors min-h-[36px]">
-                <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
-                </svg>
-                <span id="edit-reminder-label">Remind</span>
-              </button>
-            </div>
-            <div class="flex items-center gap-2 ml-auto">
-              <button type="button" id="edit-cancel-btn" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white transition-colors min-h-[42px]">Cancel</button>
-              <button type="submit" id="edit-save-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-6 py-2 text-xs font-semibold text-white hover:brightness-110 transition-all min-h-[42px]">Save Changes</button>
-            </div>
+          <div class="space-y-3">
+            <h3 class="px-5 text-[15px] font-semibold">Background</h3>
+            <div id="keep-bg-row" class="flex items-center gap-3 overflow-x-auto px-5 pb-1 no-scrollbar" role="group" aria-label="Note background"></div>
           </div>
         </div>
       </div>
+
+      <!-- Bottom Sheet 3: '⋮' More Actions Sheet matching Screenshot 1 -->
+      <div id="edit-more-sheet" role="dialog" aria-label="More note actions" class="hidden keep-bottom-sheet fixed bottom-0 left-0 right-0 z-40 rounded-t-[28px] px-2 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl">
+        <div class="mx-auto w-full max-w-3xl">
+          <p id="edit-more-edited-text" class="px-5 pb-2.5 text-[15px] font-semibold">Edited just now</p>
+          <button type="button" id="sheet-action-reminder" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M12 8v4"/><path d="M10 10h4"/></svg>
+            <span class="text-[16px] font-medium">Reminder</span>
+          </button>
+          <button type="button" id="sheet-action-find" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.8-3.8"/></svg>
+            <span class="text-[16px] font-medium">Find in note</span>
+          </button>
+          <button type="button" id="sheet-action-copy" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="13" height="13" x="8" y="3" rx="2"/><path d="M4 17V9a2 2 0 0 1 2-2h2"/><path d="M4 17a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-1"/></svg>
+            <span class="text-[16px] font-medium">Make a copy</span>
+          </button>
+          <button type="button" id="sheet-action-send" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
+            <span class="text-[16px] font-medium">Send</span>
+          </button>
+          <button type="button" id="sheet-action-labels" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor"/></svg>
+            <span class="text-[16px] font-medium">Labels</span>
+          </button>
+          <button type="button" id="sheet-action-delete" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+            <span class="text-[16px] font-medium">Delete</span>
+          </button>
+          <button type="button" id="sheet-action-help" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3 text-left rounded-2xl transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r="0.8" fill="currentColor"/></svg>
+            <span class="text-[16px] font-medium">Help &amp; feedback</span>
+          </button>
+        </div>
+      </div>
     </form>
+  </div>
+
+  <!-- Reminder Picker Modal (opened from ⋮ → Reminder or reminder chip) -->
+  <div id="edit-reminder-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-label="Set reminder">
+    <div class="w-full max-w-sm rounded-3xl bg-[#151B2B] border border-white/[0.12] p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-display text-base font-bold text-white">Set Reminder</h3>
+        <button type="button" id="edit-reminder-modal-close" aria-label="Close reminder picker" class="h-9 w-9 rounded-full flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-white">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="edit-reminder-panel" class="rounded-2xl border border-indigo-400/25 bg-[#0D121D] p-3.5 space-y-3 transition-colors duration-200">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-300">
+              <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span>Schedule</span>
+            </span>
+            <span id="edit-reminder-status" role="status" aria-live="polite" class="hidden edit-rem-status-badge items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none whitespace-nowrap">
+              <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>
+              <span id="edit-reminder-status-text"></span>
+            </span>
+          </div>
+          <button type="button" id="edit-reminder-clear-btn" class="hidden rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 transition-colors">Clear</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" data-reminder-preset="1h" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">In 1 hr</button>
+          <button type="button" data-reminder-preset="tonight" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tonight 8 PM</button>
+          <button type="button" data-reminder-preset="tomorrow" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tomorrow 9 AM</button>
+        </div>
+        <input id="edit-reminder-input" type="datetime-local" aria-label="Edit reminder date and time" class="w-full rounded-xl border border-white/[0.1] bg-[#151B2B] px-3 py-2 text-xs font-medium text-slate-200 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+      </div>
+      <div class="flex justify-end">
+        <button type="button" id="edit-reminder-done-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 min-h-[40px]">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Labels Modal (opened from ⋮ → Labels) -->
+  <div id="edit-labels-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-label="Edit labels">
+    <div class="w-full max-w-sm rounded-3xl bg-[#151B2B] border border-white/[0.12] p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-display text-base font-bold text-white">Labels</h3>
+        <button type="button" id="edit-labels-close-btn" aria-label="Close labels" class="h-9 w-9 rounded-full flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-white">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="space-y-1.5">
+        <label for="edit-labels-input" class="block text-xs font-medium text-slate-300">Comma-separated labels</label>
+        <input id="edit-labels-input" type="text" placeholder="Work, Personal, Ideas" class="w-full rounded-xl border border-white/[0.12] bg-[#0D121D] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" id="edit-labels-save-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 min-h-[40px]">Save Labels</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drawing Canvas Modal (opened from + → Drawing) -->
+  <div id="drawing-modal" class="hidden fixed inset-0 z-50 flex flex-col bg-[#F8FAFC]" role="dialog" aria-modal="true" aria-label="Drawing pad">
+    <div class="shrink-0 flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-white">
+      <button type="button" id="drawing-cancel-btn" class="rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Cancel</button>
+      <div class="flex items-center gap-2">
+        <button type="button" id="drawing-clear-btn" class="rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">Clear</button>
+        <button type="button" id="drawing-save-btn" class="rounded-xl bg-[#5E5CE6] px-4 py-2 text-sm font-semibold text-white hover:brightness-110">Add Drawing</button>
+      </div>
+    </div>
+    <div class="flex-1 relative overflow-hidden touch-none bg-white">
+      <canvas id="drawing-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+    </div>
+    <div class="shrink-0 flex items-center justify-center gap-3 px-4 py-3 border-t border-slate-200 bg-white">
+      <button type="button" data-draw-color="#1E293B" aria-label="Black ink" class="draw-color-btn h-8 w-8 rounded-full bg-slate-800 ring-2 ring-indigo-500 ring-offset-2"></button>
+      <button type="button" data-draw-color="#EF4444" aria-label="Red ink" class="draw-color-btn h-8 w-8 rounded-full bg-red-500"></button>
+      <button type="button" data-draw-color="#3B82F6" aria-label="Blue ink" class="draw-color-btn h-8 w-8 rounded-full bg-blue-500"></button>
+      <button type="button" data-draw-color="#10B981" aria-label="Green ink" class="draw-color-btn h-8 w-8 rounded-full bg-emerald-500"></button>
+      <button type="button" data-draw-color="#F59E0B" aria-label="Amber ink" class="draw-color-btn h-8 w-8 rounded-full bg-amber-500"></button>
+      <button type="button" data-draw-color="#FFFFFF" aria-label="Eraser" title="Eraser" class="draw-color-btn h-8 px-2.5 rounded-full border border-slate-300 bg-white text-xs font-semibold text-slate-700">Erase</button>
+    </div>
+  </div>
+
+  <!-- Voice Recording Modal (opened from + → Recording) -->
+  <div id="recording-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-label="Voice recording">
+    <div class="w-full max-w-xs rounded-3xl bg-[#151B2B] border border-white/[0.12] p-6 text-center shadow-2xl space-y-4">
+      <div id="recording-pulse-dot" class="mx-auto h-16 w-16 rounded-full bg-rose-500/20 border-2 border-rose-400 flex items-center justify-center text-rose-400">
+        <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+      </div>
+      <div>
+        <h3 id="recording-status-title" class="font-display text-base font-bold text-white">Ready to record</h3>
+        <p id="recording-timer" class="text-2xl font-mono font-bold text-indigo-300 mt-1">00:00</p>
+      </div>
+      <div class="flex items-center justify-center gap-2 pt-1">
+        <button type="button" id="recording-cancel-btn" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 min-h-[40px]">Cancel</button>
+        <button type="button" id="recording-toggle-btn" class="rounded-xl bg-rose-600 px-5 py-2 text-xs font-semibold text-white hover:bg-rose-500 min-h-[40px]">Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Drive Connect Prompt Modal (with Official Sign in with Google button) -->
+  <div id="drive-connect-modal" class="hidden fixed inset-0 z-[55] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="drive-connect-title">
+    <div class="w-full max-w-sm rounded-3xl bg-[#151B2B] border border-white/[0.12] p-6 shadow-2xl space-y-4 text-center">
+      <div class="mx-auto h-12 w-12 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400">
+        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 19h7l3-5 3 5h7L12 2z"/></svg>
+      </div>
+      <div class="space-y-1">
+        <h3 id="drive-connect-title" class="font-display text-lg font-bold text-white">Connect Google Drive</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">Sign in with Google to save note photos and drawings directly into your Google Drive folder.</p>
+      </div>
+      <p id="drive-connect-error" class="hidden text-xs text-rose-400"></p>
+      <div class="flex flex-col items-center gap-2.5 pt-1">
+        <button type="button" id="drive-connect-signin-btn" class="gsi-material-button w-full justify-center">
+          <div class="gsi-material-button-state"></div>
+          <div class="gsi-material-button-content-wrapper">
+            <div class="gsi-material-button-icon">
+              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style="display: block;">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                <path fill="none" d="M0 0h48v48H0z"></path>
+              </svg>
+            </div>
+            <span class="gsi-material-button-contents">Sign in with Google</span>
+          </div>
+        </button>
+        <button type="button" id="drive-connect-local-btn" class="text-xs font-medium text-slate-400 hover:text-slate-200 py-1">Attach locally only</button>
+        <button type="button" id="drive-connect-cancel-btn" class="text-xs font-medium text-slate-500 hover:text-slate-300 py-0.5">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div id="image-lightbox-modal" class="hidden fixed inset-0 z-[60] flex flex-col bg-black/92 p-4" role="dialog" aria-modal="true" aria-label="Image preview">
+    <div class="shrink-0 flex items-center justify-between gap-3 pb-3">
+      <p id="lightbox-caption" class="text-sm font-medium text-white truncate"></p>
+      <div class="flex items-center gap-2 shrink-0">
+        <a id="lightbox-drive-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25">Open in Drive</a>
+        <button type="button" id="lightbox-delete-btn" class="rounded-xl bg-rose-600/80 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500">Remove</button>
+        <button type="button" id="lightbox-close-btn" aria-label="Close image preview" class="h-9 w-9 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="flex-1 flex items-center justify-center overflow-hidden">
+      <img id="lightbox-img" alt="Note attachment preview" class="max-h-full max-w-full rounded-xl object-contain" />
+    </div>
+  </div>
+
+  <!-- Confirm Delete Google Drive File Modal -->
+  <div id="delete-drive-file-modal" class="hidden fixed inset-0 z-[65] flex items-center justify-center bg-black/75 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="delete-drive-file-title">
+    <div class="w-full max-w-sm rounded-3xl bg-[#151B2B] border border-rose-500/35 p-6 shadow-2xl space-y-4">
+      <h3 id="delete-drive-file-title" class="font-display text-base font-bold text-white">Remove attachment?</h3>
+      <p id="delete-drive-file-desc" class="text-xs text-slate-300 leading-relaxed">Choose whether to remove this image only from the note, or also delete it permanently from Google Drive.</p>
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <button type="button" id="delete-drive-cancel-btn" class="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 min-h-[38px]">Cancel</button>
+        <button type="button" id="delete-drive-note-only-btn" class="rounded-xl border border-white/[0.14] bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/[0.12] min-h-[38px]">Remove from note</button>
+        <button type="button" id="delete-drive-forever-btn" class="hidden rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500 min-h-[38px]">Delete from Drive</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help & Feedback Modal (opened from ⋮ → Help & feedback) -->
+  <div id="help-feedback-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-label="Help and feedback">
+    <div class="w-full max-w-sm rounded-3xl bg-[#151B2B] border border-white/[0.12] p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-display text-base font-bold text-white">Help &amp; Tips</h3>
+        <button type="button" id="help-feedback-close-btn" aria-label="Close help" class="h-8 w-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-white">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <ul class="space-y-2 text-xs text-slate-300 leading-relaxed list-disc list-inside">
+        <li>Changes auto-save when you tap the back arrow or the save box icon.</li>
+        <li>Tap <strong class="text-white">+</strong> to take photos, upload images to Google Drive, record voice notes, draw sketches, or add checkboxes.</li>
+        <li>Tap the <strong class="text-white">Palette</strong> icon to change note colors and illustrated backgrounds.</li>
+        <li>Tap <strong class="text-white">A</strong> for Bold, Italic, Bullet Lists, and Checkboxes.</li>
+        <li>Tap <strong class="text-white">⋮</strong> for Reminder, Find in note, Copy, Send, Labels, and Delete.</li>
+      </ul>
+      <div class="pt-2 border-t border-white/[0.08] flex items-center justify-between text-xs">
+        <a href="https://drive.google.com/drive/folders/1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H?usp=drive_link" target="_blank" rel="noopener noreferrer" class="text-indigo-400 hover:text-indigo-300 font-semibold">Open Drive folder</a>
+        <button type="button" id="help-feedback-ok-btn" class="rounded-xl bg-white/10 px-4 py-1.5 font-semibold text-white hover:bg-white/20">Got it</button>
+      </div>
+    </div>
   </div>
 
   <!-- Sleek Share & Collaborate Modal -->
@@ -1386,10 +1704,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=65"></script>
-  <script src="./js/pwa.js?v=65"></script>
-  <script src="./js/workspace-utils.js?v=65"></script>
-  <script src="./js/script.js?v=65"></script>
+  <script src="./js/auth-session.js?v=67"></script>
+  <script src="./js/pwa.js?v=67"></script>
+  <script src="./js/workspace-utils.js?v=67"></script>
+  <script src="./js/note-backgrounds.js?v=67"></script>
+  <script type="module" src="./js/drive-upload.js?v=67"></script>
+  <script src="./js/script.js?v=67"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
