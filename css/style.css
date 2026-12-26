@@ -1843,12 +1843,10 @@ html.light-mode #profile-view .text-rose-500 {
   color: #dc2626 !important;
 }
 
-html.light-mode #profile-back-btn,
 html.light-mode #profile-subpage-back-btn {
   color: #0f172a !important;
 }
 
-html.light-mode #profile-back-btn:hover,
 html.light-mode #profile-subpage-back-btn:hover {
   background-color: #f1f5f9 !important;
   color: #0f172a !important;
@@ -1942,7 +1940,8 @@ html.light-mode #profile-view .profile-menu-row .profile-menu-chevron {
 #profile-change-pass-btn,
 #profile-change-username-btn,
 #profile-change-pin-btn,
-#profile-delete-account-btn {
+#profile-delete-account-btn,
+#profile-archive-btn {
   position: relative;
   z-index: 1;
   cursor: pointer;
@@ -1955,8 +1954,35 @@ html.light-mode #profile-view .profile-menu-row .profile-menu-chevron {
 #profile-change-pass-btn > *,
 #profile-change-username-btn > *,
 #profile-change-pin-btn > *,
-#profile-delete-account-btn > * {
+#profile-delete-account-btn > *,
+#profile-archive-btn > * {
   pointer-events: none;
+}
+
+html.light-mode .profile-archive-empty-icon {
+  background-color: #eef2ff !important;
+  border-color: #c7d2fe !important;
+  color: #4f46e5 !important;
+}
+
+html.light-mode .archive-unarchive-btn {
+  background-color: #eef2ff !important;
+  border-color: #c7d2fe !important;
+  color: #4338ca !important;
+}
+
+html.light-mode .archive-unarchive-btn:hover {
+  background-color: #e0e7ff !important;
+}
+
+html.light-mode .archive-trash-btn {
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+  color: #be123c !important;
+}
+
+html.light-mode .archive-trash-btn:hover {
+  background-color: #ffe4e6 !important;
 }
 
 /* Profile Picture Bottom Sheet */

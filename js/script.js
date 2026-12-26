@@ -1559,19 +1559,26 @@ const PROFILE_SUBPAGE_TITLES = {
   "change-username-modal": "Change Username",
   "change-pin-modal": "Change PIN",
   "delete-account-modal": "Delete Account",
-  "delete-account-confirm-modal": "Confirm Delete Account"
+  "delete-account-confirm-modal": "Confirm Delete Account",
+  "profile-archive-panel": "Archive"
 };
 let activeProfileSubpage = "";
 
 function showProfileSubpage(panelId, customTitle) {
   const overview = document.getElementById("profile-overview-panel");
   const subpage = document.getElementById("profile-subpage-panel");
+  const subpageBody = document.getElementById("profile-subpage-body");
   const titleEl = document.getElementById("profile-subpage-title");
   Object.keys(PROFILE_SUBPAGE_TITLES).forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle("hidden", id !== panelId);
   });
   activeProfileSubpage = panelId || "";
+  if (subpageBody) {
+    const isWide = panelId === "profile-archive-panel";
+    subpageBody.classList.toggle("max-w-4xl", isWide);
+    subpageBody.classList.toggle("max-w-xl", !isWide);
+  }
   if (overview) overview.classList.toggle("hidden", Boolean(panelId));
   if (subpage) {
     const wasHidden = subpage.classList.contains("hidden");
@@ -1586,6 +1593,9 @@ function showProfileSubpage(panelId, customTitle) {
   }
   if (titleEl && panelId) {
     titleEl.textContent = customTitle || PROFILE_SUBPAGE_TITLES[panelId] || "Account & Security";
+  }
+  if (panelId === "profile-archive-panel" && typeof renderProfileArchive === "function") {
+    renderProfileArchive();
   }
   if (panelId) {
     const mainEl = document.querySelector("#app-screen main");
@@ -2626,6 +2636,7 @@ function renderWorkspace() {
           if (ap !== bp) return bp - ap;
           return Number(a.Sort_Order) - Number(b.Sort_Order);
         });
+  const archivedList = notes.filter((n) => n.Status === "Archived");
   const trashedList = notes.filter((n) => n.Status === "Trashed");
   const tagEntries =
     utils && typeof utils.collectTagsWithCounts === "function"
@@ -2647,6 +2658,7 @@ function renderWorkspace() {
   const profSharedEl = document.getElementById("profile-shared-count");
   const profTrashEl = document.getElementById("profile-trash-count");
   const profCatEl = document.getElementById("profile-cat-count");
+  const profArchiveEl = document.getElementById("profile-archive-count");
 
   const pinnedCount = activeList.filter((n) => isNotePinned(n)).length;
 
@@ -2661,6 +2673,7 @@ function renderWorkspace() {
   if (profSharedEl) profSharedEl.textContent = String(sharedWithMe.length);
   if (profTrashEl) profTrashEl.textContent = String(trashedList.length);
   if (profCatEl) profCatEl.textContent = String(tagEntries.length);
+  if (profArchiveEl) profArchiveEl.textContent = String(archivedList.length);
 
   // Real computed local workspace storage metrics for Profile KPI card
   const noteBytes = utils ? utils.computeNotesByteSize(notes) : JSON.stringify(notes).length;
@@ -2688,7 +2701,12 @@ function renderWorkspace() {
   const isNotes = activeTab === "notes";
   renderSidebarCategories(tagEntries, activeList.length, !isNotes);
 
-  if (activeTab === "profile") return;
+  if (activeTab === "profile") {
+    if (activeProfileSubpage === "profile-archive-panel" && typeof renderProfileArchive === "function") {
+      renderProfileArchive();
+    }
+    return;
+  }
 
   const binBanner = document.getElementById("recycle-bin-banner");
   if (binBanner) binBanner.classList.toggle("hidden", !isTrash);
@@ -4476,7 +4494,7 @@ if (toggleForgotNewpassBtn) {
   });
 }
 
-["signup-pin", "forgot-pin", "change-pass-pin"].forEach((id) => {
+["signup-pin", "forgot-pin"].forEach((id) => {
   const el = document.getElementById(id);
   if (!el) return;
   el.addEventListener("input", (e) => {
@@ -6738,18 +6756,16 @@ function openChangePassModal() {
   if (!ensureSessionForProfileModal()) return;
   const panel = document.getElementById("change-pass-modal");
   if (!panel) return;
-  const pinEl = document.getElementById("change-pass-pin");
   const newEl = document.getElementById("change-pass-new");
   const confirmEl = document.getElementById("change-pass-confirm");
-  if (pinEl) pinEl.value = "";
   if (newEl) newEl.value = "";
   if (confirmEl) confirmEl.value = "";
   setPasswordFieldVisibility("change-pass-new", "toggle-change-pass-new-btn", "change-pass-new-eye-icon", false, "new password");
   setPasswordFieldVisibility("change-pass-confirm", "toggle-change-pass-confirm-btn", "change-pass-confirm-eye-icon", false, "confirm password");
   updateChangePassStrengthUI("");
   showProfileSubpage("change-pass-modal");
-  if (pinEl) {
-    try { pinEl.focus(); } catch (_) {}
+  if (newEl) {
+    try { newEl.focus(); } catch (_) {}
   }
 }
 function closeChangePassModal() {
@@ -6801,14 +6817,9 @@ if (toggleChangePassConfirmBtn) {
 document.getElementById("change-pass-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!session) return;
-  const pin = document.getElementById("change-pass-pin").value.trim();
   const newPassword = document.getElementById("change-pass-new").value;
   const confirmEl = document.getElementById("change-pass-confirm");
   const confirmPassword = confirmEl ? confirmEl.value : newPassword;
-  if (!/^\d{4}$/.test(pin)) {
-    notify("error", "Invalid PIN", "Enter your 4-digit numeric Security PIN.");
-    return;
-  }
   if (newPassword.length < 6) {
     notify("error", "Weak Password", "New password must be at least 6 characters.");
     return;
@@ -6822,9 +6833,9 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
   btn.textContent = "Updating...";
   try {
     const res = await apiPost({
-      action: "reset_password",
-      email: session.email,
-      pin,
+      action: "update_password",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
       newPassword
     });
     if (res.success) {
@@ -6832,7 +6843,7 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
       notify("success", "Password Updated", "Password updated. Please sign in with your new password.", 5000);
       logoutUser(true);
     } else {
-      notify("error", "Verification Failed", res.message || "Incorrect Security PIN.");
+      notify("error", "Update Failed", res.message || "Could not update password right now.");
     }
   } catch (err) {
     notify("error", "Connection Error", "Unable to connect right now. Please try again.");
@@ -7157,11 +7168,7 @@ if (profileCopyEmailBtn) {
   });
 }
 
-// Profile Navigation, Inline Sub-Page Back Button, Avatar Upload & Account Forms
-const profileBackBtn = document.getElementById("profile-back-btn");
-if (profileBackBtn) {
-  profileBackBtn.addEventListener("click", () => setWorkspaceTab("notes"));
-}
+// Inline Sub-Page Back Button, Avatar Upload & Account Forms
 
 const profileSubpageBackBtn = document.getElementById("profile-subpage-back-btn");
 if (profileSubpageBackBtn) {
@@ -7359,6 +7366,129 @@ function closeChangeUsernameModal() {
 }
 const profileChangeUsernameBtn = document.getElementById("profile-change-username-btn");
 if (profileChangeUsernameBtn) profileChangeUsernameBtn.addEventListener("click", openChangeUsernameModal);
+
+function renderProfileArchive() {
+  const listEl = document.getElementById("profile-archive-list");
+  const emptyEl = document.getElementById("profile-archive-empty");
+  if (!listEl || !emptyEl) return;
+
+  const query = typeof getSearchQuery === "function" ? getSearchQuery() : "";
+  const archived = notes
+    .filter((n) => n.Status === "Archived")
+    .filter((n) => {
+      if (!query) return true;
+      return (
+        String(n.Title || "").toLowerCase().includes(query) ||
+        String(n.Content || "").toLowerCase().includes(query) ||
+        String(n.Category || "").toLowerCase().includes(query)
+      );
+    })
+    .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
+
+  listEl.innerHTML = "";
+  if (archived.length === 0) {
+    emptyEl.classList.remove("hidden");
+    listEl.classList.add("hidden");
+    return;
+  }
+
+  emptyEl.classList.add("hidden");
+  listEl.classList.remove("hidden");
+
+  archived.forEach((note) => {
+    const col = getColorTheme(getColorObj(note.Color));
+    const card = document.createElement("article");
+    card.dataset.noteId = note.Note_ID;
+    card.style.backgroundColor = col.bg;
+    card.style.backgroundImage = col.surface;
+    card.style.backgroundRepeat = "no-repeat";
+    card.style.borderColor = col.border;
+    card.className = "note-card rounded-2xl border flex flex-col justify-between overflow-hidden " +
+      (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
+
+    const topBar = document.createElement("div");
+    topBar.setAttribute("aria-hidden", "true");
+    topBar.className = "h-[3px] w-full shrink-0";
+    topBar.style.backgroundColor = col.accent;
+    card.appendChild(topBar);
+
+    const inner = document.createElement("div");
+    inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3 cursor-pointer";
+    inner.addEventListener("click", (e) => {
+      if (e.target && e.target.closest("button, a, input, textarea, select")) return;
+      if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
+      openEditModal(note, { mode: "edit" });
+    });
+
+    const top = document.createElement("div");
+    const titleEl = document.createElement("h3");
+    titleEl.className = "font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
+    titleEl.textContent = note.Title || "Untitled Note";
+    top.appendChild(titleEl);
+
+    const cardMeta = getNoteMeta(note.Note_ID);
+    const cardImgAtts = Array.isArray(cardMeta.attachments)
+      ? cardMeta.attachments.filter((a) => a && String(a.mimeType || "").startsWith("image/") && (a.thumbnailDataUrl || a.driveFileId))
+      : [];
+    const cardThumbSrc = cardImgAtts.length > 0 ? getSafeImageSrc(cardImgAtts[0].url || cardImgAtts[0].thumbnailDataUrl || "") : "";
+    if (cardThumbSrc) {
+      const thumbWrap = document.createElement("div");
+      thumbWrap.className = "mt-2 rounded-xl overflow-hidden border border-white/10 max-h-36 bg-black/20";
+      const thumbImg = document.createElement("img");
+      thumbImg.referrerPolicy = "no-referrer";
+      thumbImg.src = cardThumbSrc;
+      thumbImg.alt = cardImgAtts[0].name || "Attached image";
+      thumbImg.className = "w-full h-28 object-cover block";
+      thumbImg.onerror = () => { thumbWrap.remove(); };
+      thumbWrap.appendChild(thumbImg);
+      top.appendChild(thumbWrap);
+    }
+
+    if (note.Content) {
+      const bodyEl = document.createElement("div");
+      bodyEl.className = "note-body-formatted mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed";
+      renderFormattedContent(bodyEl, note.Content);
+      top.appendChild(bodyEl);
+    }
+
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "grid grid-cols-2 gap-1.5 sm:gap-2 pt-2.5 border-t border-white/[0.07]";
+
+    const unarchiveBtn = document.createElement("button");
+    unarchiveBtn.type = "button";
+    unarchiveBtn.setAttribute("aria-label", "Unarchive " + (note.Title || "note"));
+    unarchiveBtn.className = "archive-unarchive-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-400/25 bg-indigo-500/15 px-2.5 py-2 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/25 transition-colors whitespace-nowrap min-h-[34px]";
+    unarchiveBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M12 17v-6"/><path d="m9 14 3-3 3 3"/></svg><span>Unarchive</span>';
+    unarchiveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      unarchiveNoteSnapshot([{ id: note.Note_ID, pinned: false }]);
+    });
+
+    const trashBtn = document.createElement("button");
+    trashBtn.type = "button";
+    trashBtn.setAttribute("aria-label", "Delete " + (note.Title || "note"));
+    trashBtn.className = "archive-trash-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-400/25 bg-red-500/15 px-2.5 py-2 text-[11px] font-semibold text-red-300 hover:bg-red-500/25 transition-colors whitespace-nowrap min-h-[34px]";
+    trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>Delete</span>';
+    trashBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      trashNote(note.Note_ID);
+    });
+
+    actionsRow.appendChild(unarchiveBtn);
+    actionsRow.appendChild(trashBtn);
+    inner.appendChild(top);
+    inner.appendChild(actionsRow);
+    card.appendChild(inner);
+    listEl.appendChild(card);
+  });
+}
+
+function openProfileArchivePanel() {
+  if (!ensureSessionForProfileModal()) return;
+  showProfileSubpage("profile-archive-panel", "Archive");
+}
+const profileArchiveBtn = document.getElementById("profile-archive-btn");
+if (profileArchiveBtn) profileArchiveBtn.addEventListener("click", openProfileArchivePanel);
 const changeUsernameCancelBtn = document.getElementById("change-username-cancel-btn");
 if (changeUsernameCancelBtn) changeUsernameCancelBtn.addEventListener("click", closeChangeUsernameModal);
 if (changeUsernameForm) {

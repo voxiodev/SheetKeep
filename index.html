@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=88" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=91" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=88" />
+  <link rel="stylesheet" href="./css/style.css?v=91" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -835,14 +835,6 @@
       <!-- MY PROFILE VIEW -->
       <div id="profile-view" class="hidden w-full max-w-5xl space-y-4 sm:space-y-5">
         <div id="profile-overview-panel" class="space-y-4 sm:space-y-5">
-        <!-- Page Title Row (Mobile back chevron + centered title, Desktop left-aligned) -->
-        <div class="relative flex items-center justify-center sm:justify-start min-h-[36px]">
-          <button type="button" id="profile-back-btn" aria-label="Back to notes" class="sm:hidden absolute left-0 inline-flex items-center justify-center h-9 w-9 rounded-lg text-slate-300 hover:bg-white/[0.08] transition-colors">
-            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-          </button>
-          <h1 class="font-display text-base sm:text-xl font-bold text-white tracking-tight">Profile &amp; Settings</h1>
-        </div>
-
         <!-- Identity Hero Banner Card -->
         <section id="profile-hero-banner" class="profile-card rounded-2xl border border-white/[0.08] bg-[#151B2B] overflow-hidden">
           <!-- Soft Layered Wave Banner -->
@@ -1082,6 +1074,21 @@
                 </span>
               </button>
 
+              <button type="button" id="profile-archive-btn" data-profile-panel="profile-archive-panel" class="profile-menu-row w-full flex items-center justify-between gap-3 py-3.5 text-left transition-colors min-h-[48px]">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="h-[18px] w-[18px] shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect width="20" height="5" x="2" y="3" rx="1"/>
+                    <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>
+                    <path d="M10 12h4"/>
+                  </svg>
+                  <span class="text-sm font-medium text-slate-100 truncate">Archive</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span id="profile-archive-count" class="text-xs font-medium text-slate-400 tabular-nums">0</span>
+                  <svg class="profile-menu-chevron h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                </span>
+              </button>
+
               <div class="w-full flex items-center justify-between gap-2.5 py-3 min-h-[52px]">
                 <span class="flex items-center gap-3 min-w-0">
                   <svg class="h-[18px] w-[18px] shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1173,7 +1180,7 @@
             <div aria-hidden="true"></div>
           </div>
 
-          <div class="mx-auto w-full max-w-xl">
+          <div id="profile-subpage-body" class="mx-auto w-full max-w-xl">
             <!-- 1. Change Personal Details (Inline) -->
             <div id="profile-details-modal" class="hidden profile-subpage-card rounded-2xl bg-[#151B2B] border border-white/[0.08] p-5 sm:p-6 space-y-4">
               <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Update your display name, email address, and optional contact note.</p>
@@ -1217,11 +1224,7 @@
             <!-- 2. Change Password (Inline) -->
             <div id="change-pass-modal" class="hidden profile-subpage-card rounded-2xl bg-[#151B2B] border border-white/[0.08] p-5 sm:p-6">
               <form id="change-pass-form" novalidate class="space-y-4">
-                <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Verify your 4-digit Security PIN to update your password.</p>
-                <div>
-                  <label for="change-pass-pin" class="block text-xs font-semibold text-slate-300 mb-1.5">4-Digit Security PIN <span class="text-rose-400" aria-hidden="true">*</span></label>
-                  <input id="change-pass-pin" type="password" inputmode="numeric" maxlength="4" required placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[44px]" />
-                </div>
+                <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Enter and confirm a new password for your account.</p>
                 <div>
                   <label for="change-pass-new" class="block text-xs font-semibold text-slate-300 mb-1.5">New Password (min 6 characters) <span class="text-rose-400" aria-hidden="true">*</span></label>
                   <div class="relative">
@@ -1365,6 +1368,21 @@
                   <span id="del-acct-confirm-label">Yes, Delete</span>
                 </button>
               </div>
+            </div>
+            <!-- 6. Archive Notes (Inline Sub-Page) -->
+            <div id="profile-archive-panel" class="hidden space-y-4">
+              <div id="profile-archive-empty" class="hidden profile-subpage-card rounded-2xl bg-[#151B2B] border border-white/[0.08] px-6 py-10 text-center space-y-2.5">
+                <div class="profile-archive-empty-icon mx-auto h-11 w-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-300" aria-hidden="true">
+                  <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="20" height="5" x="2" y="3" rx="1"/>
+                    <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>
+                    <path d="M10 12h4"/>
+                  </svg>
+                </div>
+                <h2 class="font-display text-sm sm:text-base font-bold text-white">No archived notes</h2>
+                <p class="text-xs sm:text-sm text-slate-400 max-w-sm mx-auto">Notes you archive from your workspace appear here so you can restore or delete them anytime.</p>
+              </div>
+              <div id="profile-archive-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"></div>
             </div>
           </div>
         </section>
@@ -2070,12 +2088,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=88"></script>
-  <script src="./js/pwa.js?v=88"></script>
-  <script src="./js/workspace-utils.js?v=88"></script>
-  <script src="./js/note-backgrounds.js?v=88"></script>
-  <script type="module" src="./js/drive-upload.js?v=88"></script>
-  <script src="./js/script.js?v=88"></script>
+  <script src="./js/auth-session.js?v=91"></script>
+  <script src="./js/pwa.js?v=91"></script>
+  <script src="./js/workspace-utils.js?v=91"></script>
+  <script src="./js/note-backgrounds.js?v=91"></script>
+  <script type="module" src="./js/drive-upload.js?v=91"></script>
+  <script src="./js/script.js?v=91"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

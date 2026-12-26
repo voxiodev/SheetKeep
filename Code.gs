@@ -257,6 +257,8 @@ function doPost(e) {
         return handleUpdateProfile_(params);
       case "update_pin":
         return handleUpdatePin_(params);
+      case "update_password":
+        return handleUpdatePassword_(params);
       case "upload_image":
         return handleUploadImage_(params);
       case "remove_avatar":
@@ -1123,6 +1125,37 @@ function handleUpdatePin_(params) {
   return jsonResponse_({
     success: true,
     message: "Recovery PIN updated successfully."
+  });
+}
+
+function handleUpdatePassword_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var newPassword = String(params.newPassword || "");
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (newPassword.length < 6) {
+    return jsonResponse_({ success: false, message: "New password must be at least 6 characters." });
+  }
+
+  var h = auth.headerMap;
+  auth.sheet
+    .getRange(auth.rowIndex, h.Password_Hash + 1)
+    .setNumberFormat("@")
+    .setValue(hashSecretV2_(newPassword));
+  auth.sheet
+    .getRange(auth.rowIndex, h.Session_Token + 1)
+    .setNumberFormat("@")
+    .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+  revokeDeviceSession_(ss, userId, "", true);
+
+  return jsonResponse_({
+    success: true,
+    message: "Password updated successfully. Please sign in with your new password."
   });
 }
 

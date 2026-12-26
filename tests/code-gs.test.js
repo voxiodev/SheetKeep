@@ -1600,3 +1600,47 @@ test("archive action marks notes Archived, clears Pinned, preserves Archived on 
   const matchB = fetchedActive.data.find((n) => n.Note_ID === noteId);
   assert.equal(matchB.Status, "Active");
 });
+
+test("update_password updates password for signed-in session without requiring PIN and revokes session", () => {
+  const gas = createGasSandbox();
+  const signup = gas.callPost({
+    action: "signup",
+    fullName: "Pass Tester",
+    username: "passtest",
+    email: "passtest@example.com",
+    password: "oldpass123",
+    pin: "4321"
+  });
+  assert.equal(signup.success, true);
+
+  const unauth = gas.callPost({
+    action: "update_password",
+    userId: signup.data.userId,
+    sessionToken: "bad-token",
+    newPassword: "newpass123"
+  });
+  assert.equal(unauth.success, false);
+
+  const res = gas.callPost({
+    action: "update_password",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken,
+    newPassword: "newpass123"
+  });
+  assert.equal(res.success, true);
+
+  const oldLogin = gas.callPost({
+    action: "login",
+    email: "passtest",
+    password: "oldpass123"
+  });
+  assert.equal(oldLogin.success, false);
+
+  const newLogin = gas.callPost({
+    action: "login",
+    email: "passtest",
+    password: "newpass123"
+  });
+  assert.equal(newLogin.success, true);
+});
+
