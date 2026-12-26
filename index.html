@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=95" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=97" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=95" />
+  <link rel="stylesheet" href="./css/style.css?v=97" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -209,6 +209,15 @@
             <path d="M5 12h14"/><path d="M12 5v14"/>
           </svg>
           <span>New Note</span>
+        </button>
+
+        <!-- Contextual Empty Bin Button (Shown in Header only on Recycle Bin tab) -->
+        <button id="header-empty-bin-btn" type="button" class="hidden items-center gap-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-2.5 sm:px-3.5 py-1.5 text-[11.5px] font-semibold text-white hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed shadow-md shadow-red-600/25 transition-all whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-[34px]">
+          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+          </svg>
+          <span class="hidden sm:inline">Empty Bin</span>
+          <span class="sm:hidden">Empty</span>
         </button>
 
         <!-- Desktop Sign Out Icon Button -->
@@ -1249,6 +1258,7 @@
                     </button>
                   </div>
                 </div>
+                <div id="change-pass-error" role="alert" class="hidden rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs sm:text-sm text-rose-200 leading-relaxed"></div>
                 <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.07]">
                   <button type="button" id="change-pass-cancel-btn" class="rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white transition-colors min-h-[42px]">Cancel</button>
                   <button type="submit" id="change-pass-submit-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 transition-all min-h-[42px]">Update Password</button>
@@ -1866,6 +1876,16 @@
           <button type="button" id="edit-reminder-done-btn" class="edit-rem-save-btn px-6 py-2.5 text-[14.5px] font-medium rounded-full transition-all">Save</button>
         </div>
       </div>
+
+      <!-- Step 3: Delete reminder confirmation dialog -->
+      <div id="edit-reminder-delete-confirm-view" class="hidden px-6 pt-6 pb-5">
+        <h3 id="edit-reminder-confirm-title" class="edit-rem-dialog-title text-[22px] sm:text-[23px] font-normal tracking-[-0.01em] leading-snug">Delete reminder?</h3>
+        <p id="edit-reminder-confirm-body" class="edit-rem-confirm-body mt-4 text-[14.5px] leading-[1.45]">This reminder and any repeat schedule will be permanently deleted.</p>
+        <div class="mt-7 flex items-center justify-end gap-3">
+          <button type="button" id="edit-rem-confirm-cancel-btn" class="edit-rem-cancel-btn px-3.5 py-2 text-[14.5px] font-medium rounded-full transition-colors">Cancel</button>
+          <button type="button" id="edit-rem-confirm-delete-btn" class="edit-rem-cancel-btn px-3.5 py-2 text-[14.5px] font-medium rounded-full transition-colors">Delete</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -2253,12 +2273,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=95"></script>
-  <script src="./js/pwa.js?v=95"></script>
-  <script src="./js/workspace-utils.js?v=95"></script>
-  <script src="./js/note-backgrounds.js?v=95"></script>
-  <script type="module" src="./js/drive-upload.js?v=95"></script>
-  <script src="./js/script.js?v=95"></script>
+  <script src="./js/auth-session.js?v=97"></script>
+  <script src="./js/pwa.js?v=97"></script>
+  <script src="./js/workspace-utils.js?v=97"></script>
+  <script src="./js/note-backgrounds.js?v=97"></script>
+  <script type="module" src="./js/drive-upload.js?v=97"></script>
+  <script src="./js/script.js?v=97"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

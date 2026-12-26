@@ -58,6 +58,46 @@ body,
     box-shadow 160ms ease;
 }
 
+#notes-grid .note-card,
+#profile-archive-list .note-card {
+  max-height: 296px;
+}
+
+@media (min-width: 640px) {
+  #notes-grid .note-card,
+  #profile-archive-list .note-card {
+    max-height: 324px;
+  }
+}
+
+.note-card-title-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.note-card-body-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+
+.note-card-body-clamp.has-thumb {
+  -webkit-line-clamp: 2;
+}
+
+@media (min-width: 640px) {
+  .note-card-body-clamp {
+    -webkit-line-clamp: 7;
+  }
+
+  .note-card-body-clamp.has-thumb {
+    -webkit-line-clamp: 3;
+  }
+}
+
 .note-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.65);
@@ -1855,6 +1895,12 @@ html.light-mode #change-pass-strength-track {
   background-color: #e2e8f0 !important;
 }
 
+html.light-mode #change-pass-error {
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+  color: #be123c !important;
+}
+
 #profile-view .profile-menu-row svg {
   flex-shrink: 0;
 }
@@ -2195,6 +2241,14 @@ html.light-mode .edit-rem-dialog-title {
 
 html.light-mode .edit-rem-subtitle {
   color: #2f3137;
+}
+
+.edit-rem-confirm-body {
+  color: #cbd5e1;
+}
+
+html.light-mode .edit-rem-confirm-body {
+  color: #44474e;
 }
 
 .edit-rem-divider {

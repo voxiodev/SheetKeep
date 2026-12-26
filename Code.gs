@@ -1152,6 +1152,13 @@ function handleUpdatePassword_(params) {
     .setNumberFormat("@")
     .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
   revokeDeviceSession_(ss, userId, "", true);
+  var userEmail = h.Email !== undefined ? String(auth.rowData[h.Email] || "").trim().toLowerCase() : "";
+  if (userEmail) {
+    clearAuthFailures_("login", userEmail);
+  }
+  if (typeof SpreadsheetApp.flush === "function") {
+    SpreadsheetApp.flush();
+  }
 
   return jsonResponse_({
     success: true,
