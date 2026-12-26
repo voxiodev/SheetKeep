@@ -183,6 +183,7 @@ test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?shar
     action: "signup",
     fullName: "Alice Owner",
     email: "alice@example.com",
+    username: "alice_owner",
     password: "password123",
     pin: "1234"
   });
@@ -193,6 +194,7 @@ test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?shar
     action: "signup",
     fullName: "Bob Collaborator",
     email: "bob@example.com",
+    username: "bob_collab",
     password: "password123",
     pin: "5678"
   });
@@ -372,6 +374,7 @@ test("Code.gs update_profile updates name and email/username, blocks duplicates,
     action: "signup",
     fullName: "Alice Old",
     email: "alice@example.com",
+    username: "alice_old",
     password: "password123",
     pin: "1234"
   }).data;
@@ -380,6 +383,7 @@ test("Code.gs update_profile updates name and email/username, blocks duplicates,
     action: "signup",
     fullName: "Bob Existing",
     email: "bob@example.com",
+    username: "bob_existing",
     password: "password123",
     pin: "5678"
   });
@@ -459,6 +463,7 @@ test("Code.gs update_pin verifies current password, enforces 4 digits, and updat
     action: "signup",
     fullName: "PIN User",
     email: "pinuser@example.com",
+    username: "pin_user",
     password: "password123",
     pin: "1234"
   }).data;
@@ -520,6 +525,7 @@ test("Code.gs enforces single-device login: new login immediately invalidates ol
     action: "signup",
     fullName: "Single Device User",
     email: "single@example.com",
+    username: "single_device",
     password: "password123",
     pin: "4321"
   });
@@ -615,6 +621,7 @@ test("notes support Reminder_At on add, fetch, edit, reminder action, and clear 
     action: "signup",
     fullName: "Rem User",
     email: "rem@example.com",
+    username: "rem_user",
     password: "password123",
     pin: "1234"
   });
@@ -676,6 +683,7 @@ test("delete_account enforces session, email, password, and PIN checks and casca
     action: "signup",
     fullName: "Alice Delete",
     email: "alice.del@example.com",
+    username: "alice_del",
     password: "StrongPassword1!",
     pin: "2468"
   });
@@ -686,6 +694,7 @@ test("delete_account enforces session, email, password, and PIN checks and casca
     action: "signup",
     fullName: "Bob Keep",
     email: "bob.keep@example.com",
+    username: "bob_keep",
     password: "OtherPassword2!",
     pin: "1357"
   });
@@ -852,6 +861,7 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
     action: "signup",
     fullName: "Sec User",
     email: "sec@example.com",
+    username: "sec_user",
     password: "MyPassword1!",
     pin: "4321",
     theme: "light"
@@ -861,8 +871,8 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
 
   const usersSheet = gas.ss.getSheetByName("Users_Data");
   const uRows = usersSheet.getDataRange().getValues();
-  assert.ok(String(uRows[1][3]).startsWith("v2$"));
   assert.ok(String(uRows[1][4]).startsWith("v2$"));
+  assert.ok(String(uRows[1][5]).startsWith("v2$"));
 
   // check_session returns verified user profile fields
   const cs = gas.callPost({ action: "check_session", userId, sessionToken });
@@ -895,19 +905,20 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
 
   // Legacy unsalted SHA-256 hash transparently upgrades to v2$ on successful login
   const legacyHash = crypto.createHash("sha256").update("LegacyPass1!").digest("hex");
-  usersSheet.getRange(2, 4).setValue(legacyHash);
+  usersSheet.getRange(2, 5).setValue(legacyHash);
   const su2 = gas.callPost({
     action: "signup",
     fullName: "Legacy User",
     email: "legacy@example.com",
+    username: "legacy_user",
     password: "LegacyPass1!",
     pin: "5555"
   });
   assert.equal(su2.success, true);
-  usersSheet.getRange(3, 4).setValue(legacyHash);
+  usersSheet.getRange(3, 5).setValue(legacyHash);
   const legacyLogin = gas.callPost({ action: "login", email: "legacy@example.com", password: "LegacyPass1!" });
   assert.equal(legacyLogin.success, true);
-  assert.ok(String(usersSheet.getDataRange().getValues()[2][3]).startsWith("v2$"));
+  assert.ok(String(usersSheet.getDataRange().getValues()[2][4]).startsWith("v2$"));
 
   // Trashing a shared note disables its public link
   const noteRes = gas.callPost({
@@ -948,6 +959,7 @@ test("Code.gs parses reminder times strictly in IST and preserves Subscription_I
     action: "signup",
     fullName: "IST User",
     email: "ist@example.com",
+    username: "ist_user",
     password: "password123",
     pin: "1234"
   });
@@ -1038,6 +1050,7 @@ test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Scrip
     action: "signup",
     fullName: "Push User",
     email: "push@example.com",
+    username: "push_user",
     password: "password123",
     pin: "1234"
   });
@@ -1143,6 +1156,179 @@ test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Scrip
   );
   assert.equal(throwResult.ok, false);
   assert.match(throwResult.error, /DNS failure/);
+});
+
+test("Code.gs enforces required unique Username + Email as one unified account in Users_Data", () => {
+  const gas = createGasSandbox();
+
+  // 1. Missing username is rejected
+  const missingUser = gas.callPost({
+    action: "signup",
+    fullName: "Priya Nair",
+    email: "priya@example.com",
+    password: "password123",
+    pin: "1234"
+  });
+  assert.equal(missingUser.success, false);
+  assert.match(missingUser.message, /username is required/i);
+
+  // 2. Invalid username formats are rejected
+  const shortUser = gas.callPost({
+    action: "signup",
+    fullName: "Priya Nair",
+    email: "priya@example.com",
+    username: "pn",
+    password: "password123",
+    pin: "1234"
+  });
+  assert.equal(shortUser.success, false);
+
+  const badCharUser = gas.callPost({
+    action: "signup",
+    fullName: "Priya Nair",
+    email: "priya@example.com",
+    username: "priya nair!",
+    password: "password123",
+    pin: "1234"
+  });
+  assert.equal(badCharUser.success, false);
+
+  // 3. Valid signup saves normalized Username & Email in Users_Data
+  const ok = gas.callPost({
+    action: "signup",
+    fullName: "Priya Nair",
+    email: "Priya@Example.com",
+    username: "@Priya_Nair",
+    password: "password123",
+    pin: "2468"
+  });
+  assert.equal(ok.success, true);
+  assert.equal(ok.data.email, "priya@example.com");
+  assert.equal(ok.data.username, "priya_nair");
+
+  const usersRows = gas.ss.getSheetByName("Users_Data").getDataRange().getValues();
+  const headers = usersRows[0];
+  const emailCol = headers.indexOf("Email");
+  const usernameCol = headers.indexOf("Username");
+  assert.equal(usernameCol, emailCol + 1);
+  assert.equal(usersRows[1][emailCol], "priya@example.com");
+  assert.equal(usersRows[1][usernameCol], "priya_nair");
+
+  // 4. Duplicate email or duplicate username (case-insensitive / leading @) are blocked
+  const dupEmail = gas.callPost({
+    action: "signup",
+    fullName: "Other Person",
+    email: "PRIYA@example.com",
+    username: "other_person",
+    password: "password123",
+    pin: "1111"
+  });
+  assert.equal(dupEmail.success, false);
+  assert.match(dupEmail.message, /already exists/i);
+
+  const dupUsername = gas.callPost({
+    action: "signup",
+    fullName: "Other Person",
+    email: "other@example.com",
+    username: "@PRIYA_NAIR",
+    password: "password123",
+    pin: "1111"
+  });
+  assert.equal(dupUsername.success, false);
+  assert.match(dupUsername.message, /username/i);
+
+  // Second account created cleanly
+  const second = gas.callPost({
+    action: "signup",
+    fullName: "Ravi Kumar",
+    email: "ravi@example.com",
+    username: "ravi_k",
+    password: "password123",
+    pin: "3579"
+  });
+  assert.equal(second.success, true);
+
+  // 5. Login works with either Email OR Username (with or without @) as ONE account
+  const loginByEmail = gas.callPost({
+    action: "login",
+    email: "priya@example.com",
+    password: "password123"
+  });
+  assert.equal(loginByEmail.success, true);
+  assert.equal(loginByEmail.data.userId, ok.data.userId);
+  assert.equal(loginByEmail.data.email, "priya@example.com");
+  assert.equal(loginByEmail.data.username, "priya_nair");
+
+  const loginByUsername = gas.callPost({
+    action: "login",
+    email: "@PRIYA_NAIR",
+    password: "password123"
+  });
+  assert.equal(loginByUsername.success, true);
+  assert.equal(loginByUsername.data.userId, ok.data.userId);
+  assert.equal(loginByUsername.data.email, "priya@example.com");
+  assert.equal(loginByUsername.data.username, "priya_nair");
+
+  // 6. check_session includes username
+  const sessCheck = gas.callGet({
+    action: "check_session",
+    userId: ok.data.userId,
+    sessionToken: loginByUsername.data.sessionToken
+  });
+  assert.equal(sessCheck.success, true);
+  assert.equal(sessCheck.data.email, "priya@example.com");
+  assert.equal(sessCheck.data.username, "priya_nair");
+
+  // 7. update_profile blocks taking another user's username and saves a unique username
+  const takeRavi = gas.callPost({
+    action: "update_profile",
+    userId: ok.data.userId,
+    sessionToken: loginByUsername.data.sessionToken,
+    fullName: "Priya Nair",
+    email: "priya@example.com",
+    username: "ravi_k"
+  });
+  assert.equal(takeRavi.success, false);
+  assert.match(takeRavi.message, /username/i);
+
+  const renameUser = gas.callPost({
+    action: "update_profile",
+    userId: ok.data.userId,
+    sessionToken: loginByUsername.data.sessionToken,
+    fullName: "Priya Nair",
+    email: "priya@example.com",
+    username: "@priya.codes"
+  });
+  assert.equal(renameUser.success, true);
+  assert.equal(renameUser.data.username, "priya.codes");
+
+  // 8. reset_password works via username
+  const resetByUsername = gas.callPost({
+    action: "reset_password",
+    email: "PRIYA.CODES",
+    pin: "2468",
+    newPassword: "newPassword99!"
+  });
+  assert.equal(resetByUsername.success, true);
+
+  // Re-login with email + new password and delete_account using @username
+  const reLogin = gas.callPost({
+    action: "login",
+    email: "priya@example.com",
+    password: "newPassword99!"
+  });
+  assert.equal(reLogin.success, true);
+
+  const delByUsername = gas.callPost({
+    action: "delete_account",
+    userId: ok.data.userId,
+    sessionToken: reLogin.data.sessionToken,
+    email: "@priya.codes",
+    password: "newPassword99!",
+    pin: "2468"
+  });
+  assert.equal(delByUsername.success, true);
+  assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues().length, 2); // header + Ravi
 });
 
 

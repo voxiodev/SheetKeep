@@ -4438,18 +4438,24 @@ function setSignupButtonState(state) {
 document.getElementById("signup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fullName = document.getElementById("signup-name").value.trim();
-  const email = document.getElementById("signup-email").value.trim();
+  const email = document.getElementById("signup-email").value.trim().toLowerCase();
+  const usernameEl = document.getElementById("signup-username");
+  const username = usernameEl ? usernameEl.value.trim().replace(/^@+/, "").toLowerCase() : "";
   const password = document.getElementById("signup-password").value;
   const pin = document.getElementById("signup-pin").value.trim();
   if (fullName.length < 2) return notify("error", "Sign Up Error", "Full name must be at least 2 characters.");
-  if (email.length < 3) return notify("error", "Sign Up Error", "Enter a valid email address or username.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return notify("error", "Sign Up Error", "Enter a valid email address.");
+  if (!username) return notify("error", "Sign Up Error", "Username is required.");
+  if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+    return notify("error", "Sign Up Error", "Username must be 3-30 characters (letters, numbers, ., _, or - only).");
+  }
   if (password.length < 6) return notify("error", "Sign Up Error", "Password must be at least 6 characters.");
   if (!/^\d{4}$/.test(pin)) return notify("error", "Sign Up Error", "Security PIN must be exactly 4 numeric digits.");
 
   let succeeded = false;
   setSignupButtonState("loading");
   try {
-    const res = await apiPost({ action: "signup", fullName, email, password, pin, theme: currentTheme });
+    const res = await apiPost({ action: "signup", fullName, email, username, password, pin, theme: currentTheme });
     if (res.success && res.data) {
       succeeded = true;
       setSignupButtonState("success");

@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=75" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=76" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=75" />
+  <link rel="stylesheet" href="./css/style.css?v=76" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -445,8 +445,13 @@
             </div>
 
             <div>
-              <label for="signup-email" class="block text-xs font-medium text-slate-300 mb-2">Email or Username <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-              <input id="signup-email" type="text" required aria-required="true" autocomplete="username" placeholder="priya@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+              <label for="signup-email" class="block text-xs font-medium text-slate-300 mb-2">Email <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+              <input id="signup-email" type="email" required aria-required="true" autocomplete="email" placeholder="priya@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
+            </div>
+
+            <div>
+              <label for="signup-username" class="block text-xs font-medium text-slate-300 mb-2">Username <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+              <input id="signup-username" type="text" required aria-required="true" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="30" placeholder="priya_nair" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1795,12 +1800,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=75"></script>
-  <script src="./js/pwa.js?v=75"></script>
-  <script src="./js/workspace-utils.js?v=75"></script>
-  <script src="./js/note-backgrounds.js?v=75"></script>
-  <script type="module" src="./js/drive-upload.js?v=75"></script>
-  <script src="./js/script.js?v=75"></script>
+  <script src="./js/auth-session.js?v=76"></script>
+  <script src="./js/pwa.js?v=76"></script>
+  <script src="./js/workspace-utils.js?v=76"></script>
+  <script src="./js/note-backgrounds.js?v=76"></script>
+  <script type="module" src="./js/drive-upload.js?v=76"></script>
+  <script src="./js/script.js?v=76"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

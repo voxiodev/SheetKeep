@@ -40,6 +40,7 @@ var SCHEMA_CONFIG = {
       "User_ID",
       "Full_Name",
       "Email",
+      "Username",
       "Password_Hash",
       "PIN_Hash",
       "Session_Token",
@@ -768,10 +769,30 @@ function purgeExpiredTrash_(ss, userId) {
  * 5. AUTHENTICATION & USER PREFERENCES HANDLERS
  * ========================================================================== */
 
+function normalizeUsername_(raw) {
+  return String(raw || "").trim().replace(/^@+/, "").toLowerCase();
+}
+
+function isValidUsername_(username) {
+  return /^[a-z0-9._-]{3,30}$/.test(String(username || ""));
+}
+
+function matchesUserIdentifier_(row, h, identifier) {
+  var clean = String(identifier || "").trim().toLowerCase();
+  if (!clean) return false;
+  var cleanHandle = normalizeUsername_(clean);
+  var rowEmail = String(row[h.Email] || "").trim().toLowerCase();
+  var rowUsername = h.Username !== undefined ? cleanSheetString_(row[h.Username]).toLowerCase() : "";
+  if (rowEmail && rowEmail === clean) return true;
+  if (rowUsername && (rowUsername === clean || rowUsername === cleanHandle)) return true;
+  return false;
+}
+
 function handleSignup_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var fullName = String(params.fullName || "").trim();
   var email = String(params.email || "").trim().toLowerCase();
+  var username = normalizeUsername_(params.username);
   var password = String(params.password || "");
   var pin = String(params.pin || "").trim();
   var theme = normalizeTheme_(params.theme);
@@ -779,8 +800,17 @@ function handleSignup_(params) {
   if (fullName.length < 2) {
     return jsonResponse_({ success: false, message: "Full name must be at least 2 characters." });
   }
-  if (email.length < 3) {
-    return jsonResponse_({ success: false, message: "Please enter a valid email or username." });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return jsonResponse_({ success: false, message: "Please enter a valid email address." });
+  }
+  if (!username) {
+    return jsonResponse_({ success: false, message: "Username is required." });
+  }
+  if (!isValidUsername_(username)) {
+    return jsonResponse_({
+      success: false,
+      message: "Username must be 3-30 characters and contain only letters, numbers, dots, underscores, or hyphens."
+    });
   }
   if (password.length < 6) {
     return jsonResponse_({ success: false, message: "Password must be at least 6 characters." });
@@ -794,8 +824,13 @@ function handleSignup_(params) {
   var data = usersSheet.getDataRange().getValues();
 
   for (var r = 1; r < data.length; r++) {
-    if (String(data[r][h.Email] || "").trim().toLowerCase() === email) {
-      return jsonResponse_({ success: false, message: "An account with this email or username already exists." });
+    var existingEmail = String(data[r][h.Email] || "").trim().toLowerCase();
+    var existingUsername = h.Username !== undefined ? cleanSheetString_(data[r][h.Username]).toLowerCase() : "";
+    if (existingEmail === email || existingUsername === email) {
+      return jsonResponse_({ success: false, message: "An account with this email already exists." });
+    }
+    if (existingUsername === username || existingEmail === username) {
+      return jsonResponse_({ success: false, message: "This username is already taken. Please choose another." });
     }
   }
 
@@ -807,6 +842,7 @@ function handleSignup_(params) {
     User_ID: userId,
     Full_Name: fullName,
     Email: email,
+    Username: username,
     Password_Hash: hashSecretV2_(password),
     PIN_Hash: hashSecretV2_(pin),
     Session_Token: sessionToken,
@@ -824,6 +860,7 @@ function handleSignup_(params) {
       userId: userId,
       fullName: fullName,
       email: email,
+      username: username,
       sessionToken: sessionToken,
       theme: theme
     }
@@ -853,7 +890,7 @@ function handleLogin_(params) {
   var data = usersSheet.getDataRange().getValues();
 
   for (var r = 1; r < data.length; r++) {
-    if (String(data[r][h.Email] || "").trim().toLowerCase() === email) {
+    if (matchesUserIdentifier_(data[r], h, email)) {
       var storedHash = String(data[r][h.Password_Hash] || "").trim();
       var pwCheck = verifySecret_(storedHash, password);
       if (!pwCheck.ok) {
@@ -868,6 +905,8 @@ function handleLogin_(params) {
 
       var userId = String(data[r][h.User_ID]).trim();
       var fullName = String(data[r][h.Full_Name]).trim();
+      var accountEmail = String(data[r][h.Email] || "").trim().toLowerCase();
+      var accountUsername = h.Username !== undefined ? cleanSheetString_(data[r][h.Username]).toLowerCase() : "";
       var theme = h.Theme !== undefined ? normalizeTheme_(data[r][h.Theme]) : "dark";
       var sessionToken = Utilities.getUuid();
 
@@ -884,7 +923,8 @@ function handleLogin_(params) {
         data: {
           userId: userId,
           fullName: fullName,
-          email: email,
+          email: accountEmail,
+          username: accountUsername,
           sessionToken: sessionToken,
           theme: theme
         }
@@ -944,17 +984,33 @@ function handleUpdateProfile_(params) {
   var usersSheet = auth.sheet;
   var h = auth.headerMap;
   var oldEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  var currentUsername = h.Username !== undefined ? cleanSheetString_(auth.rowData[h.Username]).toLowerCase() : "";
+  var nextUsername = params.username !== undefined ? normalizeUsername_(params.username) : currentUsername;
+  if (params.username !== undefined && (!nextUsername || !isValidUsername_(nextUsername))) {
+    return jsonResponse_({
+      success: false,
+      message: "Username must be 3-30 characters and contain only letters, numbers, dots, underscores, or hyphens."
+    });
+  }
   var data = usersSheet.getDataRange().getValues();
 
   for (var r = 1; r < data.length; r++) {
     if (r + 1 === auth.rowIndex) continue;
-    if (String(data[r][h.Email] || "").trim().toLowerCase() === email) {
-      return jsonResponse_({ success: false, message: "An account with this email or username already exists." });
+    var rowEmail = String(data[r][h.Email] || "").trim().toLowerCase();
+    var rowUsername = h.Username !== undefined ? cleanSheetString_(data[r][h.Username]).toLowerCase() : "";
+    if (rowEmail === email || rowUsername === email) {
+      return jsonResponse_({ success: false, message: "An account with this email already exists." });
+    }
+    if (nextUsername && (rowUsername === nextUsername || rowEmail === nextUsername)) {
+      return jsonResponse_({ success: false, message: "This username is already taken. Please choose another." });
     }
   }
 
   usersSheet.getRange(auth.rowIndex, h.Full_Name + 1).setNumberFormat("@").setValue(fullName);
   usersSheet.getRange(auth.rowIndex, h.Email + 1).setNumberFormat("@").setValue(email);
+  if (params.username !== undefined && h.Username !== undefined) {
+    usersSheet.getRange(auth.rowIndex, h.Username + 1).setNumberFormat("@").setValue(nextUsername);
+  }
 
   // Keep share ownership metadata synced when display name or email/username changes
   var sharesSheet = ss.getSheetByName("Shared_Notes");
@@ -993,7 +1049,8 @@ function handleUpdateProfile_(params) {
     data: {
       userId: userId,
       fullName: fullName,
-      email: email
+      email: email,
+      username: nextUsername
     }
   });
 }
@@ -1082,7 +1139,7 @@ function handleResetPassword_(params) {
   var data = usersSheet.getDataRange().getValues();
 
   for (var r = 1; r < data.length; r++) {
-    if (String(data[r][h.Email] || "").trim().toLowerCase() === email) {
+    if (matchesUserIdentifier_(data[r], h, email)) {
       var storedPinHash = String(data[r][h.PIN_Hash] || "").trim();
       var pinCheck = verifySecret_(storedPinHash, pin);
       if (!pinCheck.ok) {
@@ -1132,6 +1189,7 @@ function handleCheckSession_(params) {
       userId: String(auth.rowData[h.User_ID] || "").trim(),
       fullName: String(auth.rowData[h.Full_Name] || "").trim(),
       email: String(auth.rowData[h.Email] || "").trim().toLowerCase(),
+      username: h.Username !== undefined ? cleanSheetString_(auth.rowData[h.Username]).toLowerCase() : "",
       theme: h.Theme !== undefined ? normalizeTheme_(auth.rowData[h.Theme]) : "dark"
     }
   });
@@ -1218,10 +1276,11 @@ function handleDeleteAccount_(params) {
 
   var h = auth.headerMap;
   var storedEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  var storedUsername = h.Username !== undefined ? cleanSheetString_(auth.rowData[h.Username]).toLowerCase() : "";
   var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
   var storedPinHash = String(auth.rowData[h.PIN_Hash] || "").trim();
 
-  if (email !== storedEmail) {
+  if (!matchesUserIdentifier_(auth.rowData, h, email)) {
     recordAuthFailure_("delete_account", userId);
     return jsonResponse_({
       success: false,
@@ -1268,7 +1327,8 @@ function handleDeleteAccount_(params) {
     var ch = getHeaderMap_(collabSheet);
     deleteRowsByPredicate_(collabSheet, function (row) {
       var ownerMatch = String(row[ch.Owner_ID] || "").trim() === userId;
-      var collabEmailMatch = String(row[ch.Collaborator_Email] || "").trim().toLowerCase() === storedEmail;
+      var collabVal = String(row[ch.Collaborator_Email] || "").trim().toLowerCase();
+      var collabEmailMatch = Boolean(storedEmail && collabVal === storedEmail) || Boolean(storedUsername && collabVal === storedUsername);
       return ownerMatch || collabEmailMatch;
     });
   }
@@ -2966,7 +3026,8 @@ function sendOneSignalPush_(appId, restApiKey, subscriptionId, heading, content)
     target_channel: "push",
     include_subscription_ids: [cleanSubId],
     headings: { en: heading },
-    contents: { en: content }
+    contents: { en: content },
+    url: "https://voxiodev.github.io/SheetKeep/"
   };
 
   var options = {
