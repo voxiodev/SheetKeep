@@ -2402,3 +2402,128 @@ html.light-mode .edit-rem-save-btn:hover {
   background-color: #344777;
   filter: none;
 }
+
+/* ===== Mobile Speed-Dial Create Menu Overlay ===== */
+.mob-create-overlay {
+  padding-right: 20px;
+  padding-left: 20px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  background-color: rgba(4, 7, 15, 0.58);
+  animation: mobCreateFadeIn 0.16s ease-out both;
+}
+
+html.light-mode .mob-create-overlay {
+  background-color: rgba(15, 23, 42, 0.44);
+}
+
+.mob-create-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 60px;
+  padding: 0 28px;
+  border-radius: 9999px;
+  background-color: #24304d;
+  color: #e2e8ff;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s ease, background-color 0.14s ease, filter 0.14s ease;
+  animation: mobCreatePillIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 24ms);
+}
+
+.mob-create-pill:hover {
+  background-color: #2d3b5f;
+}
+
+.mob-create-pill:active {
+  transform: scale(0.96);
+}
+
+html.light-mode .mob-create-pill {
+  background-color: #e1e7fb;
+  color: #2d426e;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+}
+
+html.light-mode .mob-create-pill:hover {
+  background-color: #d6dff9;
+}
+
+.mob-create-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  color: inherit;
+}
+
+.mob-create-close-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 9999px;
+  background-color: #546699;
+  color: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.38);
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+  animation: mobCreateFabIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mob-create-close-fab:hover {
+  background-color: #495a8a;
+}
+
+.mob-create-close-fab:active {
+  transform: scale(0.93);
+}
+
+html.light-mode .mob-create-close-fab {
+  background-color: #566898;
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.28);
+}
+
+html.light-mode .mob-create-close-fab:hover {
+  background-color: #4a5b88;
+}
+
+@keyframes mobCreateFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes mobCreatePillIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mobCreateFabIn {
+  from {
+    opacity: 0;
+    transform: scale(0.85) rotate(-45deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}

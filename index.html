@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=93" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=94" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=93" />
+  <link rel="stylesheet" href="./css/style.css?v=94" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -1420,6 +1420,57 @@
     </button>
   </nav>
 
+  <!-- Mobile Speed-Dial Create Menu Overlay -->
+  <div id="mob-create-menu-modal" class="hidden lg:hidden fixed inset-0 z-50 mob-create-overlay flex flex-col items-end justify-end" role="dialog" aria-modal="true" aria-label="Create new note">
+    <div id="mob-create-menu-stack" class="flex flex-col items-end gap-3 mb-[18px]" role="menu">
+      <button type="button" id="mob-create-image-btn" data-create-mode="image" role="menuitem" class="mob-create-pill" style="--stagger:4">
+        <svg class="mob-create-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zm-5.04-6.71-2.75 3.54-1.96-2.36L6.5 17h11l-3.54-4.71z"/>
+        </svg>
+        <span>Image</span>
+      </button>
+
+      <button type="button" id="mob-create-drawing-btn" data-create-mode="drawing" role="menuitem" class="mob-create-pill" style="--stagger:3">
+        <svg class="mob-create-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4.2 15.6c0-1.9 1.6-3.1 3.3-3.1 1.1 0 1.9.5 1.9 1.3 0 1.1-1.9 1.5-2.1 2.7-.1.7.4 1.3 1.2 1.3.8 0 1.4-.3 1.9-.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path d="M18.6 4.8l1.6 1.6c.4.4.4 1 0 1.4L12.7 15.3l-2.9.6.6-2.9 7.5-7.5c.4-.4 1-.4 1.4 0z" fill="currentColor" transform="translate(-0.7 0.2)"/>
+        </svg>
+        <span>Drawing</span>
+      </button>
+
+      <button type="button" id="mob-create-audio-btn" data-create-mode="audio" role="menuitem" class="mob-create-pill" style="--stagger:2">
+        <svg class="mob-create-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="10" rx="3"/>
+          <path d="M5 10a7 7 0 0 0 14 0"/>
+          <path d="M12 17v4"/>
+          <path d="M8.5 21h7"/>
+        </svg>
+        <span>Audio</span>
+      </button>
+
+      <button type="button" id="mob-create-list-btn" data-create-mode="list" role="menuitem" class="mob-create-pill" style="--stagger:1">
+        <svg class="mob-create-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8.6 13.3L6 11.9l1.4-1.4 3 3 6.2-6.2L18 8.7l-7.6 7.6z"/>
+        </svg>
+        <span>List</span>
+      </button>
+
+      <button type="button" id="mob-create-text-btn" data-create-mode="text" role="menuitem" class="mob-create-pill" style="--stagger:0">
+        <svg class="mob-create-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M2.5 5v2.8h4.1V19h3.1V7.8h4.1V5H2.5zm19 4.7h-8.2v2.4h2.8V19h2.7v-6.9h2.7V9.7z"/>
+        </svg>
+        <span>Text</span>
+      </button>
+    </div>
+
+    <button type="button" id="mob-create-menu-close-btn" aria-label="Close create menu" title="Close" class="mob-create-close-fab">
+      <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 6 6 18"/>
+        <path d="m6 6 12 12"/>
+      </svg>
+    </button>
+  </div>
+
   <!-- Full-Page Keep-Style Note View & Editor -->
   <div id="edit-modal" class="hidden fixed inset-0 z-40 w-full h-[100dvh] overflow-hidden bg-[#111827] transition-colors" role="region" aria-labelledby="edit-modal-title">
     <!-- Background artwork layer (Sunset arch, Beach, Groceries, Notes, Forest) -->
@@ -2211,12 +2262,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=93"></script>
-  <script src="./js/pwa.js?v=93"></script>
-  <script src="./js/workspace-utils.js?v=93"></script>
-  <script src="./js/note-backgrounds.js?v=93"></script>
-  <script type="module" src="./js/drive-upload.js?v=93"></script>
-  <script src="./js/script.js?v=93"></script>
+  <script src="./js/auth-session.js?v=94"></script>
+  <script src="./js/pwa.js?v=94"></script>
+  <script src="./js/workspace-utils.js?v=94"></script>
+  <script src="./js/note-backgrounds.js?v=94"></script>
+  <script type="module" src="./js/drive-upload.js?v=94"></script>
+  <script src="./js/script.js?v=94"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

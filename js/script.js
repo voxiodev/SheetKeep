@@ -4708,13 +4708,95 @@ if (deskNavShared) deskNavShared.addEventListener("click", () => setWorkspaceTab
 document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("desk-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("sidebar-profile-card").addEventListener("click", () => setWorkspaceTab("profile"));
+let pendingNewFabNoteId = "";
 function openNewNoteComposer() {
   if (activeTab !== "notes") setWorkspaceTab("notes");
   setComposerExpanded(true);
   const formEl = document.getElementById("composer-form");
   if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-document.getElementById("mob-nav-notes").addEventListener("click", openNewNoteComposer);
+function openMobCreateMenu() {
+  const modal = document.getElementById("mob-create-menu-modal");
+  if (!modal) {
+    openNewNoteComposer();
+    return;
+  }
+  modal.classList.remove("hidden");
+  document.body.classList.add("overflow-hidden");
+}
+function closeMobCreateMenu(options) {
+  const opts = options && typeof options === "object" ? options : {};
+  const modal = document.getElementById("mob-create-menu-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  const editModal = document.getElementById("edit-modal");
+  if (!opts.keepBodyLock && (!editModal || editModal.classList.contains("hidden"))) {
+    document.body.classList.remove("overflow-hidden");
+  }
+}
+function startNewNoteFromFab(mode) {
+  closeMobCreateMenu({ keepBodyLock: true });
+  if (activeTab !== "notes") setWorkspaceTab("notes");
+  const istNow = formatIST(new Date());
+  const tempId = "TEMP_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+  pendingNewFabNoteId = tempId;
+  const draftNote = {
+    Note_ID: tempId,
+    User_ID: (session && session.userId) || "",
+    Date_Time: istNow,
+    Updated_At: istNow,
+    Title: "",
+    Category: "General",
+    Content: "",
+    Color: "white",
+    Status: "Active",
+    Trashed_At: "N/A",
+    Sort_Order: 0,
+    Pinned: false,
+    Reminder_At: ""
+  };
+  openEditModal(draftNote);
+
+  if (mode === "list") {
+    editChecklistMode = true;
+    editChecklistItems = [{ checked: false, text: "" }];
+    setChecklistModeUI(true);
+    renderChecklistItems();
+    syncChecklistToHiddenInput();
+    editInitialSnapshot = getEditNoteSnapshotKey();
+    window.setTimeout(() => {
+      const firstInput = document.querySelector('#edit-checklist-items input[type="text"]');
+      if (firstInput) firstInput.focus();
+    }, 60);
+  } else if (mode === "audio") {
+    openRecordingModal();
+  } else if (mode === "drawing") {
+    openDrawingModal();
+  } else if (mode === "image") {
+    const imgInput = document.getElementById("edit-image-input");
+    if (imgInput) imgInput.click();
+  } else {
+    window.setTimeout(() => {
+      const editorEl = document.getElementById("edit-content-editor");
+      if (editorEl) editorEl.focus();
+    }, 60);
+  }
+}
+document.getElementById("mob-nav-notes").addEventListener("click", openMobCreateMenu);
+(function wireMobCreateMenu() {
+  const modal = document.getElementById("mob-create-menu-modal");
+  const closeBtn = document.getElementById("mob-create-menu-close-btn");
+  if (!modal) return;
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeMobCreateMenu();
+  });
+  if (closeBtn) closeBtn.addEventListener("click", () => closeMobCreateMenu());
+  modal.querySelectorAll("[data-create-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      startNewNoteFromFab(btn.getAttribute("data-create-mode") || "text");
+    });
+  });
+})();
 const mobNavShared = document.getElementById("mob-nav-shared");
 if (mobNavShared) mobNavShared.addEventListener("click", () => setWorkspaceTab("shared"));
 const mobNavHome = document.getElementById("mob-nav-home");
@@ -5027,6 +5109,10 @@ function closeEditModal(options) {
     if (editInitialSnapshot && currentSnap !== editInitialSnapshot) {
       persistCurrentEditNote({ silentClose: true });
     }
+  }
+  const closingId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
+  if (pendingNewFabNoteId && closingId === pendingNewFabNoteId) {
+    pendingNewFabNoteId = "";
   }
   notePage.classList.add("hidden");
   document.body.classList.remove("overflow-hidden");
@@ -8371,6 +8457,11 @@ window.addEventListener("popstate", () => {
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    const mobCreateEl = document.getElementById("mob-create-menu-modal");
+    if (mobCreateEl && !mobCreateEl.classList.contains("hidden")) {
+      closeMobCreateMenu();
+      return;
+    }
     if (editActiveSheet) {
       closeAllEditSheets();
       return;
@@ -8480,6 +8571,53 @@ async function persistCurrentEditNote(options) {
   });
   setPinOverride(noteId, nextPinned);
   setReminderOverride(noteId, nextReminderAt);
+  const existingNote = notes.find((n) => n.Note_ID === noteId);
+  if (!existingNote && noteId.startsWith("TEMP_")) {
+    const newNoteObj = Object.assign(
+      {
+        Note_ID: noteId,
+        User_ID: session.userId,
+        Date_Time: istNow,
+        Status: "Active",
+        Trashed_At: "N/A",
+        Sort_Order: 0
+      },
+      editSnapshot,
+      {
+        _localEdited: true,
+        _localPinDirty: true,
+        _localReminderDirty: true
+      }
+    );
+    notes.forEach((n) => {
+      if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order || 0) + 1;
+    });
+    notes.unshift(newNoteObj);
+    if (pendingNewFabNoteId === noteId) pendingNewFabNoteId = "";
+    saveCache();
+    renderWorkspace();
+    if (!opts.silentClose) {
+      closeEditModal({ skipAutoSave: true });
+      notify(
+        "success",
+        "Note Saved",
+        nextReminderAt
+          ? "Saved with reminder for " + formatReminderLabelText(nextReminderAt).replace(/^Due · /, "") + "."
+          : "Saved successfully."
+      );
+    }
+    if (navigator.onLine !== false) {
+      syncCreateNoteToServer(noteId, {
+        title: editSnapshot.Title,
+        category: editSnapshot.Category,
+        content: editSnapshot.Content,
+        color: editSnapshot.Color,
+        pinned: nextPinned,
+        reminderAt: nextReminderAt
+      });
+    }
+    return;
+  }
   notes = notes.map((n) =>
     n.Note_ID === noteId
       ? Object.assign({}, n, editSnapshot, {
