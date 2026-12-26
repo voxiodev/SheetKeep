@@ -418,7 +418,7 @@
 
       const registerSW = () => {
         navigator.serviceWorker
-          .register("./sw.js", { scope: "./", updateViaCache: "none" })
+          .register("./OneSignalSDKWorker.js", { scope: "./", updateViaCache: "none" })
           .then((reg) => {
             swRegistration = reg;
             if (reg.waiting) {

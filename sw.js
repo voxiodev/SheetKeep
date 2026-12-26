@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v67";
+const CACHE_VERSION = "v68";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -8,14 +8,14 @@ const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./css/tailwind.css?v=67",
-  "./css/style.css?v=67",
-  "./js/auth-session.js?v=67",
-  "./js/pwa.js?v=67",
-  "./js/workspace-utils.js?v=67",
-  "./js/note-backgrounds.js?v=67",
-  "./js/drive-upload.js?v=67",
-  "./js/script.js?v=67",
+  "./css/tailwind.css?v=68",
+  "./css/style.css?v=68",
+  "./js/auth-session.js?v=68",
+  "./js/pwa.js?v=68",
+  "./js/workspace-utils.js?v=68",
+  "./js/note-backgrounds.js?v=68",
+  "./js/drive-upload.js?v=68",
+  "./js/script.js?v=68",
   "./apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -32,7 +32,7 @@ const EXTERNAL_STATIC_HOSTS = new Set([
   "cdn.jsdelivr.net"
 ]);
 
-// Let the browser handle Google Apps Script, Firebase Auth, and Google Drive APIs natively without SW interference
+// Let the browser handle Google Apps Script, Firebase Auth, Google Drive, and OneSignal natively without SW interference
 const BYPASS_HOSTS = new Set([
   "script.google.com",
   "script.googleusercontent.com",
@@ -40,7 +40,10 @@ const BYPASS_HOSTS = new Set([
   "www.gstatic.com",
   "identitytoolkit.googleapis.com",
   "securetoken.googleapis.com",
-  "apis.google.com"
+  "apis.google.com",
+  "cdn.onesignal.com",
+  "onesignal.com",
+  "api.onesignal.com"
 ]);
 
 function getScopeUrl() {
@@ -86,7 +89,12 @@ function isLocalApiRequest(url) {
 
 function isStaticAssetRequest(request, url) {
   if (url.origin === self.location.origin) {
-    if (url.pathname.endsWith("/sw.js") || url.pathname.endsWith("/service-worker.js")) {
+    if (
+      url.pathname.endsWith("/sw.js") ||
+      url.pathname.endsWith("/service-worker.js") ||
+      url.pathname.endsWith("/OneSignalSDKWorker.js") ||
+      url.pathname.endsWith("/OneSignalSDKUpdaterWorker.js")
+    ) {
       return false;
     }
     return STATIC_ASSET_RE.test(url.pathname);

@@ -1161,7 +1161,8 @@ async function snoozeNoteReminder(noteId, minutes) {
       userId: session.userId,
       sessionToken: session.sessionToken,
       noteId: targetId,
-      reminderAt: nextIso
+      reminderAt: nextIso,
+      subscriptionId: getOneSignalSubscriptionId()
     });
     if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
       clearReminderOverride(targetId);
@@ -1261,7 +1262,8 @@ async function dismissNoteReminder(noteId) {
       userId: session.userId,
       sessionToken: session.sessionToken,
       noteId: targetId,
-      reminderAt: ""
+      reminderAt: "",
+      subscriptionId: getOneSignalSubscriptionId()
     });
     if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
       clearReminderOverride(targetId);
@@ -1916,7 +1918,8 @@ function syncCreateNoteToServer(tempId, notePayload) {
         content: notePayload.content,
         color: notePayload.color,
         pinned: String(Boolean(notePayload.pinned)),
-        reminderAt: getNoteReminderAt({ Reminder_At: notePayload.reminderAt })
+        reminderAt: getNoteReminderAt({ Reminder_At: notePayload.reminderAt }),
+        subscriptionId: getOneSignalSubscriptionId()
       });
 
       if (res && res.success && res.data && res.data.Note_ID) {
@@ -1982,7 +1985,8 @@ function syncCreateNoteToServer(tempId, notePayload) {
             content: followUpEdit.Content,
             color: followUpEdit.Color,
             pinned: String(Boolean(followUpEdit.Pinned)),
-            reminderAt: getNoteReminderAt(followUpEdit)
+            reminderAt: getNoteReminderAt(followUpEdit),
+            subscriptionId: getOneSignalSubscriptionId()
           }).catch(() => {});
         } else if (followUpPin !== null && session) {
           apiPost({
@@ -7077,7 +7081,8 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
       content: editSnapshot.Content,
       color: editSnapshot.Color,
       pinned: String(nextPinned),
-      reminderAt: nextReminderAt
+      reminderAt: nextReminderAt,
+      subscriptionId: getOneSignalSubscriptionId()
     });
     if (res.success && res.data) {
       if (typeof res.data.Pinned === "boolean") {
@@ -7122,6 +7127,202 @@ const pwaController = window.SheetKeepPWA
       }
     })
   : null;
+
+// OneSignal Web Push Notifications (v16 SDK) Helpers & UI Wiring
+function getOneSignalSubscriptionId() {
+  const os = typeof window !== "undefined" ? window.OneSignal : null;
+  if (
+    window.SheetKeepUtils &&
+    typeof window.SheetKeepUtils.getSafeOneSignalSubscriptionId === "function"
+  ) {
+    return window.SheetKeepUtils.getSafeOneSignalSubscriptionId(os);
+  }
+  try {
+    const id = os && os.User && os.User.PushSubscription && os.User.PushSubscription.id;
+    return typeof id === "string" ? id.trim() : "";
+  } catch (_err) {
+    return "";
+  }
+}
+
+function isOneSignalSubscribed() {
+  try {
+    const os = typeof window !== "undefined" ? window.OneSignal : null;
+    if (os && os.User && os.User.PushSubscription) {
+      const optedIn = Boolean(os.User.PushSubscription.optedIn);
+      const hasId = Boolean(getOneSignalSubscriptionId());
+      if (optedIn && hasId) return true;
+      if (os.Notifications && os.Notifications.permission === true && hasId) return true;
+    }
+  } catch (_err) {}
+  return false;
+}
+
+function syncNotificationButtonsUI() {
+  const subscribed = isOneSignalSubscribed();
+  const browserPerm =
+    typeof Notification !== "undefined" ? Notification.permission : "unsupported";
+  const denied = !subscribed && browserPerm === "denied";
+
+  const headerBtn = document.getElementById("header-notifications-btn");
+  const headerLbl = document.getElementById("header-notifications-label");
+  const headerOff = document.getElementById("header-notifications-icon-off");
+  const headerOn = document.getElementById("header-notifications-icon-on");
+
+  if (headerBtn) {
+    const label = subscribed
+      ? "Notifications Enabled"
+      : denied
+        ? "Notifications Blocked"
+        : "Enable Notifications";
+    headerBtn.setAttribute("aria-pressed", String(subscribed));
+    headerBtn.setAttribute("aria-label", label);
+    headerBtn.title = label;
+    headerBtn.classList.toggle("notif-btn-enabled", subscribed);
+    headerBtn.classList.toggle("notif-btn-blocked", denied);
+    headerBtn.disabled = subscribed;
+    if (headerLbl) headerLbl.textContent = label;
+    if (headerOff) headerOff.classList.toggle("hidden", subscribed);
+    if (headerOn) headerOn.classList.toggle("hidden", !subscribed);
+  }
+
+  const profBtn = document.getElementById("profile-notifications-btn");
+  const profLbl = document.getElementById("profile-notifications-label");
+  const profOff = document.getElementById("profile-notifications-icon-off");
+  const profOn = document.getElementById("profile-notifications-icon-on");
+  const profStatus = document.getElementById("profile-notifications-status");
+
+  if (profBtn) {
+    const label = subscribed
+      ? "Notifications Enabled"
+      : denied
+        ? "Notifications Blocked"
+        : "Enable Notifications";
+    profBtn.setAttribute("aria-pressed", String(subscribed));
+    profBtn.classList.toggle("notif-btn-enabled", subscribed);
+    profBtn.classList.toggle("notif-btn-blocked", denied);
+    profBtn.disabled = subscribed;
+    if (profLbl) profLbl.textContent = label;
+    if (profOff) profOff.classList.toggle("hidden", subscribed);
+    if (profOn) profOn.classList.toggle("hidden", !subscribed);
+  }
+
+  if (profStatus) {
+    const subId = getOneSignalSubscriptionId();
+    if (subscribed) {
+      profStatus.textContent = subId
+        ? "Notifications are enabled on this device. Scheduled reminders will automatically attach your push subscription."
+        : "Notifications are enabled on this device.";
+    } else if (denied) {
+      profStatus.textContent =
+        "Notifications are blocked in your browser settings. Allow notifications for this site to receive reminder alerts.";
+    } else if (browserPerm === "unsupported") {
+      profStatus.textContent =
+        "Push notifications are not supported in this browser. On iPhone/iPad, install SheetKeep to your Home Screen first.";
+    } else {
+      profStatus.textContent =
+        "Receive real-time push alerts on your mobile and desktop browsers for scheduled note reminders.";
+    }
+  }
+}
+
+async function handleEnableNotificationsClick() {
+  if (isOneSignalSubscribed()) {
+    syncNotificationButtonsUI();
+    return;
+  }
+
+  if (typeof Notification === "undefined") {
+    notify(
+      "info",
+      "Not Supported",
+      "This browser does not support push notifications. On iOS, add SheetKeep to your Home Screen first."
+    );
+    return;
+  }
+
+  if (Notification.permission === "denied") {
+    notify(
+      "warning",
+      "Notifications Blocked",
+      "Please allow notifications for this site in your browser settings and try again."
+    );
+    syncNotificationButtonsUI();
+    return;
+  }
+
+  const headerBtn = document.getElementById("header-notifications-btn");
+  const profBtn = document.getElementById("profile-notifications-btn");
+  if (headerBtn) headerBtn.disabled = true;
+  if (profBtn) profBtn.disabled = true;
+
+  try {
+    if (window.__sheetKeepOneSignalReady && window.OneSignal && window.OneSignal.Notifications) {
+      if (typeof window.OneSignal.Notifications.requestPermission === "function") {
+        await window.OneSignal.Notifications.requestPermission();
+      }
+      if (
+        window.OneSignal.User &&
+        window.OneSignal.User.PushSubscription &&
+        Notification.permission === "granted" &&
+        !window.OneSignal.User.PushSubscription.optedIn &&
+        typeof window.OneSignal.User.PushSubscription.optIn === "function"
+      ) {
+        await window.OneSignal.User.PushSubscription.optIn();
+      }
+      syncNotificationButtonsUI();
+      if (isOneSignalSubscribed()) {
+        notify("success", "Notifications Enabled", "You will now receive push alerts for your note reminders.");
+      } else if (Notification.permission === "denied") {
+        notify("warning", "Permission Denied", "Notifications were blocked in your browser.");
+      } else {
+        notify("info", "Almost Ready", "Complete the browser prompt to enable push notifications.");
+      }
+    } else {
+      const host = (window.location.hostname || "").toLowerCase();
+      if (host !== "voxiodev.github.io") {
+        notify(
+          "info",
+          "Push Ready on Live Site",
+          "OneSignal Web Push is configured for https://voxiodev.github.io/SheetKeep/ and activates automatically there."
+        );
+      } else {
+        notify("info", "Loading Push Service", "Notifications are still initializing. Please try again in a moment.");
+      }
+    }
+  } catch (_err) {
+    notify("error", "Subscription Failed", "Could not enable notifications right now. Please try again.");
+  } finally {
+    if (headerBtn && !isOneSignalSubscribed()) headerBtn.disabled = false;
+    if (profBtn && !isOneSignalSubscribed()) profBtn.disabled = false;
+    syncNotificationButtonsUI();
+  }
+}
+
+function attachOneSignalListeners(OneSignal) {
+  try {
+    if (OneSignal && OneSignal.User && OneSignal.User.PushSubscription && typeof OneSignal.User.PushSubscription.addEventListener === "function") {
+      OneSignal.User.PushSubscription.addEventListener("change", syncNotificationButtonsUI);
+    }
+    if (OneSignal && OneSignal.Notifications && typeof OneSignal.Notifications.addEventListener === "function") {
+      OneSignal.Notifications.addEventListener("permissionChange", syncNotificationButtonsUI);
+    }
+  } catch (_err) {}
+  syncNotificationButtonsUI();
+}
+
+(function initOneSignalNotificationsUI() {
+  const headerBtn = document.getElementById("header-notifications-btn");
+  const profBtn = document.getElementById("profile-notifications-btn");
+  if (headerBtn) headerBtn.addEventListener("click", handleEnableNotificationsClick);
+  if (profBtn) profBtn.addEventListener("click", handleEnableNotificationsClick);
+
+  window.__onSheetKeepOneSignalReady = attachOneSignalListeners;
+  if (window.__sheetKeepOneSignalReady && window.OneSignal) {
+    attachOneSignalListeners(window.OneSignal);
+  }
+  syncNotificationButtonsUI();
+})();
 
 // Horizontal scrolling on #category-filters via mouse wheel up/down or mouse drag
 (function initCategoryFiltersHorizontalScroll() {

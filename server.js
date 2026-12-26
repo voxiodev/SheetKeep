@@ -340,6 +340,13 @@ app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'sw.js'));
 });
 
+app.get(['/OneSignalSDKWorker.js', '/SheetKeep/OneSignalSDKWorker.js'], (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.sendFile(path.join(__dirname, 'OneSignalSDKWorker.js'));
+});
+
 app.get('/apple-touch-icon.png', (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.sendFile(path.join(__dirname, 'apple-touch-icon.png'));

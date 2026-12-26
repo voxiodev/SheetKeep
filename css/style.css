@@ -858,9 +858,57 @@ html.light-mode .note-card:hover {
   min-width: 18px;
 }
 
-html.light-mode #profile-drive-section {
+html.light-mode #profile-drive-section,
+html.light-mode #profile-notifications-section {
   background-color: #ffffff !important;
   border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+.notif-btn-enabled {
+  background: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  color: #6ee7b7 !important;
+  box-shadow: none !important;
+}
+
+html.light-mode .notif-btn-enabled,
+html.light-mode .notif-btn-enabled *,
+html.light-mode #profile-notifications-btn.notif-btn-enabled * {
+  color: #047857 !important;
+}
+
+html.light-mode .notif-btn-enabled {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border: 1px solid rgba(5, 150, 105, 0.35) !important;
+  box-shadow: none !important;
+}
+
+.notif-btn-blocked {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border: 1px solid rgba(245, 158, 11, 0.38) !important;
+  color: #fcd34d !important;
+  box-shadow: none !important;
+}
+
+html.light-mode .notif-btn-blocked,
+html.light-mode .notif-btn-blocked *,
+html.light-mode #profile-notifications-btn.notif-btn-blocked * {
+  color: #92400e !important;
+}
+
+html.light-mode .notif-btn-blocked {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border: 1px solid rgba(217, 119, 6, 0.38) !important;
+}
+
+html.light-mode #header-notifications-btn:not(.notif-btn-enabled):not(.notif-btn-blocked) {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #header-notifications-btn:not(.notif-btn-enabled):not(.notif-btn-blocked):hover {
+  background-color: #f1f5f9 !important;
 }
 
 html.light-mode #edit-reminder-modal > div,

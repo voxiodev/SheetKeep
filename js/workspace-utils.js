@@ -924,6 +924,38 @@
     return "";
   }
 
+  function getOneSignalConfig(pathname, hostname) {
+    const pathStr = String(pathname || "");
+    const hostStr = String(hostname || "").toLowerCase();
+    const isSheetKeepSubpath = pathStr === "/SheetKeep" || pathStr.indexOf("/SheetKeep/") === 0;
+    const isLocalhost = hostStr === "localhost" || hostStr === "127.0.0.1";
+    return {
+      appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
+      serviceWorkerPath: isSheetKeepSubpath ? "SheetKeep/OneSignalSDKWorker.js" : "OneSignalSDKWorker.js",
+      serviceWorkerParam: { scope: isSheetKeepSubpath ? "/SheetKeep/" : "/" },
+      allowLocalhostAsSecureOrigin: isLocalhost
+    };
+  }
+
+  function getSafeOneSignalSubscriptionId(oneSignalInstance) {
+    try {
+      const subId =
+        oneSignalInstance &&
+        oneSignalInstance.User &&
+        oneSignalInstance.User.PushSubscription &&
+        oneSignalInstance.User.PushSubscription.id;
+      return typeof subId === "string" ? subId.trim() : "";
+    } catch (_err) {
+      return "";
+    }
+  }
+
+  function attachSubscriptionId(payload, subscriptionId) {
+    const base = payload && typeof payload === "object" ? payload : {};
+    const cleanId = typeof subscriptionId === "string" ? subscriptionId.trim() : "";
+    return Object.assign({}, base, { subscriptionId: cleanId });
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -967,6 +999,9 @@
     extractChecklistItems: extractChecklistItems,
     serializeChecklistItems: serializeChecklistItems,
     formatEditedShortDate: formatEditedShortDate,
-    parseDriveFolderId: parseDriveFolderId
+    parseDriveFolderId: parseDriveFolderId,
+    getOneSignalConfig: getOneSignalConfig,
+    getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
+    attachSubscriptionId: attachSubscriptionId
   };
 });

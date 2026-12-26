@@ -618,4 +618,35 @@ test("checklist helpers, edited short date, and Drive folder ID parser work accu
   assert.equal(parseDriveFolderId("invalid"), "");
 });
 
+test("OneSignal config, subscriptionId extraction, and reminder payload attachment work safely", () => {
+  const {
+    getOneSignalConfig,
+    getSafeOneSignalSubscriptionId,
+    attachSubscriptionId
+  } = require("../js/workspace-utils.js");
 
+  const ghCfg = getOneSignalConfig("/SheetKeep/", "voxiodev.github.io");
+  assert.equal(ghCfg.appId, "a3352f2b-4b7c-4881-9e04-8408185d504c");
+  assert.equal(ghCfg.serviceWorkerPath, "SheetKeep/OneSignalSDKWorker.js");
+  assert.deepEqual(ghCfg.serviceWorkerParam, { scope: "/SheetKeep/" });
+  assert.equal(ghCfg.allowLocalhostAsSecureOrigin, false);
+
+  const localCfg = getOneSignalConfig("/", "localhost");
+  assert.equal(localCfg.serviceWorkerPath, "OneSignalSDKWorker.js");
+  assert.deepEqual(localCfg.serviceWorkerParam, { scope: "/" });
+  assert.equal(localCfg.allowLocalhostAsSecureOrigin, true);
+
+  assert.equal(
+    getSafeOneSignalSubscriptionId({ User: { PushSubscription: { id: "  sub-12345  " } } }),
+    "sub-12345"
+  );
+  assert.equal(getSafeOneSignalSubscriptionId({ User: { PushSubscription: { id: null } } }), "");
+  assert.equal(getSafeOneSignalSubscriptionId(undefined), "");
+
+  const original = { action: "reminder", noteId: "N1", reminderAt: "2026-12-26T09:00:00+05:30" };
+  const enriched = attachSubscriptionId(original, " sub-abc ");
+  assert.equal(enriched.subscriptionId, "sub-abc");
+  assert.equal(enriched.noteId, "N1");
+  assert.equal(Object.prototype.hasOwnProperty.call(original, "subscriptionId"), false);
+  assert.equal(attachSubscriptionId(original, null).subscriptionId, "");
+});
