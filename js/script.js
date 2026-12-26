@@ -3310,18 +3310,7 @@ function renderWorkspace() {
             e.stopPropagation();
             openEditModal(note, { mode: "edit", openReminder: true });
           });
-          const remDismiss = document.createElement("button");
-          remDismiss.type = "button";
-          remDismiss.setAttribute("aria-label", "Clear reminder");
-          remDismiss.title = "Clear reminder";
-          remDismiss.className = "rounded p-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300 transition-colors shrink-0";
-          remDismiss.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
-          remDismiss.addEventListener("click", (e) => {
-            e.stopPropagation();
-            dismissNoteReminder(note.Note_ID);
-          });
           remRow.appendChild(remChip);
-          remRow.appendChild(remDismiss);
           foot.appendChild(remRow);
 
           if (remError) {
