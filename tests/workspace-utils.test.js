@@ -798,3 +798,57 @@ test("Indian +91 mobile helpers keep immutable prefix, format digits, and valida
   assert.deepEqual(normalizeIndianMobileForSave("+91 98765"), { valid: false, value: "+91 98765", digits: "98765" });
   assert.deepEqual(normalizeIndianMobileForSave("+91 9876543210"), { valid: true, value: "+91 9876543210", digits: "9876543210" });
 });
+
+test("permanent media helpers extract Drive IDs, build permanent URLs, serialize without JSON, and detect changes in list signature", () => {
+  const {
+    extractDriveFileId,
+    buildPermanentMediaUrl,
+    normalizeAttachment,
+    serializeNoteAttachments,
+    parseNoteAttachments,
+    computeNotesListSignature
+  } = require("../js/workspace-utils.js");
+
+  assert.equal(extractDriveFileId("1abcDEF_234-567"), "1abcDEF_234-567");
+  assert.equal(extractDriveFileId("https://lh3.googleusercontent.com/d/1abcDEF_234-567"), "1abcDEF_234-567");
+  assert.equal(extractDriveFileId("https://drive.google.com/uc?export=download&id=1audXYZ_999"), "1audXYZ_999");
+  assert.equal(extractDriveFileId("https://drive.google.com/thumbnail?id=1oldThumb_111&sz=w1000"), "1oldThumb_111");
+  assert.equal(extractDriveFileId("blob:https://example.com/12345"), "");
+  assert.equal(extractDriveFileId("https://evil.example.com/d/1abcDEF_234"), "");
+
+  assert.equal(buildPermanentMediaUrl("1imgId_123", "image"), "https://lh3.googleusercontent.com/d/1imgId_123");
+  assert.equal(buildPermanentMediaUrl("1drwId_456", "drawing"), "https://lh3.googleusercontent.com/d/1drwId_456");
+  assert.equal(buildPermanentMediaUrl("1audId_789", "audio"), "https://drive.google.com/uc?export=download&id=1audId_789");
+
+  const items = [
+    { fileId: "1imgId_123", kind: "image", mimeType: "image/jpeg", name: "photo::one||bad.jpg" },
+    { fileId: "1drwId_456", kind: "drawing", mimeType: "image/png", name: "sketch.png" },
+    { fileId: "1audId_789", kind: "audio", mimeType: "audio/webm", name: "Voice Note.webm" },
+    { url: "blob:https://example.com/temp-should-drop", mimeType: "image/jpeg", name: "temp.jpg" }
+  ];
+  const serialized = serializeNoteAttachments(items);
+  assert.equal(serialized.includes("{"), false);
+  assert.equal(serialized.includes("blob:"), false);
+
+  const parsed = parseNoteAttachments(serialized);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].url, "https://lh3.googleusercontent.com/d/1imgId_123");
+  assert.equal(parsed[1].kind, "drawing");
+  assert.equal(parsed[1].url, "https://lh3.googleusercontent.com/d/1drwId_456");
+  assert.equal(parsed[2].kind, "audio");
+  assert.equal(parsed[2].url, "https://drive.google.com/uc?export=download&id=1audId_789");
+
+  const legacyNorm = normalizeAttachment({
+    driveFileId: "1legacy_999",
+    url: "https://drive.google.com/thumbnail?id=1legacy_999&sz=w1000",
+    mimeType: "image/jpeg",
+    name: "legacy.jpg"
+  });
+  assert.equal(legacyNorm.fileId, "1legacy_999");
+  assert.equal(legacyNorm.url, "https://lh3.googleusercontent.com/d/1legacy_999");
+
+  const sigWithout = computeNotesListSignature([{ Note_ID: "N1", Title: "A", Attachments: [] }]);
+  const sigWith = computeNotesListSignature([{ Note_ID: "N1", Title: "A", Attachments: parsed }]);
+  assert.notEqual(sigWithout, sigWith);
+});
+

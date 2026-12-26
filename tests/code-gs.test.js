@@ -151,6 +151,7 @@ function createGasSandbox() {
           blob,
           access: null,
           permission: null,
+          description: "",
           trashed: false
         };
         driveFiles.push(record);
@@ -160,6 +161,10 @@ function createGasSandbox() {
             record.access = access;
             record.permission = permission;
           },
+          setDescription: (desc) => {
+            record.description = String(desc || "");
+          },
+          getDescription: () => record.description,
           setTrashed: (flag) => {
             record.trashed = Boolean(flag);
           }
@@ -171,6 +176,7 @@ function createGasSandbox() {
       if (!record) throw new Error("File not found: " + fileId);
       return {
         getId: () => record.id,
+        getDescription: () => record.description || "",
         setTrashed: (flag) => {
           record.trashed = Boolean(flag);
         }
@@ -1435,7 +1441,7 @@ test("upload_image authenticates, saves real .jpg to target Drive folder with pu
   assert.match(f1.blob.name, /\.jpg$/i);
   assert.equal(f1.access, "ANYONE_WITH_LINK");
   assert.equal(f1.permission, "VIEW");
-  const expectedAvatarUrl = "https://drive.google.com/thumbnail?id=" + f1.id + "&sz=w1000";
+  const expectedAvatarUrl = "https://lh3.googleusercontent.com/d/" + f1.id;
   assert.equal(avatarUpload.data.url, expectedAvatarUrl);
   assert.equal(avatarUpload.data.avatarUrl, expectedAvatarUrl);
 
@@ -1643,4 +1649,201 @@ test("update_password updates password for signed-in session without requiring P
   });
   assert.equal(newLogin.success, true);
 });
+
+test("upload_media persists permanent Drive IDs/URLs for image, drawing, and audio in Sheets, and delete_media removes from Drive and Sheet with ownership enforcement", () => {
+  const gas = createGasSandbox();
+  const sampleJpeg = "data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]).toString("base64");
+  const samplePng = "data:image/png;base64," + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]).toString("base64");
+  const sampleAudio = "data:audio/webm;codecs=opus;base64," + Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x02]).toString("base64");
+
+  const owner = gas.callPost({
+    action: "signup",
+    fullName: "Media Owner",
+    username: "mediaowner",
+    email: "owner@example.com",
+    password: "password123",
+    pin: "1234"
+  });
+  const other = gas.callPost({
+    action: "signup",
+    fullName: "Other User",
+    username: "otheruser",
+    email: "other@example.com",
+    password: "password123",
+    pin: "5678"
+  });
+  assert.equal(owner.success, true);
+  assert.equal(other.success, true);
+
+  const created = gas.callPost({
+    action: "add",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    title: "Media Note",
+    category: "Personal",
+    content: "Has photo, drawing, audio",
+    color: "white"
+  });
+  assert.equal(created.success, true);
+  const noteId = created.data.Note_ID;
+
+  // Upload image, drawing, and audio linked to the note
+  const imgUp = gas.callPost({
+    action: "upload_media",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId,
+    kind: "image",
+    fileName: "photo.jpg",
+    mediaData: sampleJpeg
+  });
+  assert.equal(imgUp.success, true);
+  assert.equal(imgUp.data.url, "https://lh3.googleusercontent.com/d/" + imgUp.data.fileId);
+
+  const drwUp = gas.callPost({
+    action: "upload_media",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId,
+    kind: "drawing",
+    fileName: "sketch.png",
+    mediaData: samplePng
+  });
+  assert.equal(drwUp.success, true);
+  assert.equal(drwUp.data.url, "https://lh3.googleusercontent.com/d/" + drwUp.data.fileId);
+  assert.equal(drwUp.data.mimeType, "image/png");
+
+  const audUp = gas.callPost({
+    action: "upload_media",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId,
+    kind: "audio",
+    fileName: "voice.webm",
+    mediaData: sampleAudio
+  });
+  assert.equal(audUp.success, true);
+  assert.equal(audUp.data.url, "https://drive.google.com/uc?export=download&id=" + audUp.data.fileId);
+  assert.equal(audUp.data.mimeType, "audio/webm");
+
+  // All uploaded files set ANYONE_WITH_LINK + VIEW
+  gas.driveFiles.forEach((f) => {
+    assert.equal(f.access, "ANYONE_WITH_LINK");
+    assert.equal(f.permission, "VIEW");
+  });
+
+  // Google Sheet row stores Drive File IDs with zero JSON and zero base64
+  const notesSheet = gas.ss.getSheetByName("Notes_Data").getDataRange().getValues();
+  const attCol = notesSheet[0].indexOf("Attachments");
+  assert.ok(attCol >= 0);
+  const rawCell = String(notesSheet[1][attCol] || "");
+  assert.ok(rawCell.includes(imgUp.data.fileId));
+  assert.ok(rawCell.includes(drwUp.data.fileId));
+  assert.ok(rawCell.includes(audUp.data.fileId));
+  assert.equal(rawCell.includes("base64"), false);
+  assert.equal(rawCell.includes("blob:"), false);
+  assert.equal(rawCell.includes("{"), false);
+
+  // Fetch returns all 3 permanent media entries after simulated reload/device switch
+  const fetched = gas.callGet({
+    action: "fetch",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken
+  });
+  assert.equal(fetched.success, true);
+  assert.equal(fetched.data[0].Attachments.length, 3);
+  assert.equal(fetched.data[0].Attachments[0].url, imgUp.data.url);
+  assert.equal(fetched.data[0].Attachments[1].url, drwUp.data.url);
+  assert.equal(fetched.data[0].Attachments[2].url, audUp.data.url);
+
+  // Another user CANNOT delete owner's media
+  const forbidden = gas.callPost({
+    action: "delete_media",
+    userId: other.data.userId,
+    sessionToken: other.data.sessionToken,
+    noteId,
+    fileId: audUp.data.fileId
+  });
+  assert.equal(forbidden.success, false);
+  assert.equal(forbidden.code, "FORBIDDEN");
+
+  // Deleting an arbitrary fileId not belonging to this note is rejected
+  const arbitrary = gas.callPost({
+    action: "delete_media",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId,
+    fileId: "arbitrary_other_file_123"
+  });
+  assert.equal(arbitrary.success, false);
+  assert.equal(arbitrary.code, "FORBIDDEN");
+
+  // Track Drive.Files.remove calls
+  const removedIds = [];
+  gas.sandbox.Drive = {
+    Files: {
+      remove: (id) => removedIds.push(id)
+    }
+  };
+
+  // Owner deletes audio -> permanently removed from Drive AND cleared from Sheet cell
+  const delAud = gas.callPost({
+    action: "delete_media",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId,
+    fileId: audUp.data.fileId
+  });
+  assert.equal(delAud.success, true);
+  assert.equal(delAud.data.fileDeleted, true);
+  assert.deepEqual(removedIds, [audUp.data.fileId]);
+  assert.equal(delAud.data.attachments.length, 2);
+
+  const cellAfterAudDelete = String(gas.ss.getSheetByName("Notes_Data").getDataRange().getValues()[1][attCol] || "");
+  assert.equal(cellAfterAudDelete.includes(audUp.data.fileId), false);
+  assert.ok(cellAfterAudDelete.includes(imgUp.data.fileId));
+  assert.ok(cellAfterAudDelete.includes(drwUp.data.fileId));
+
+  // Unsaved TEMP_ upload can be deleted by its owner and blocked for other users
+  const tempUp = gas.callPost({
+    action: "upload_media",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId: "TEMP_12345",
+    kind: "image",
+    fileName: "draft.jpg",
+    mediaData: sampleJpeg
+  });
+  assert.equal(tempUp.success, true);
+  const tempDenied = gas.callPost({
+    action: "delete_media",
+    userId: other.data.userId,
+    sessionToken: other.data.sessionToken,
+    noteId: "TEMP_12345",
+    fileId: tempUp.data.fileId
+  });
+  assert.equal(tempDenied.success, false);
+  const tempDeleted = gas.callPost({
+    action: "delete_media",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId: "TEMP_12345",
+    fileId: tempUp.data.fileId
+  });
+  assert.equal(tempDeleted.success, true);
+  assert.ok(removedIds.includes(tempUp.data.fileId));
+
+  // Permanently deleting the note cleans up remaining image & drawing files from Drive
+  const delNote = gas.callPost({
+    action: "delete",
+    userId: owner.data.userId,
+    sessionToken: owner.data.sessionToken,
+    noteId
+  });
+  assert.equal(delNote.success, true);
+  assert.equal(delNote.deletedMediaCount, 2);
+  assert.ok(removedIds.includes(imgUp.data.fileId));
+  assert.ok(removedIds.includes(drwUp.data.fileId));
+});
+
 

@@ -186,6 +186,78 @@ function getSafeImageSrc(raw) {
   return "";
 }
 
+function getSafeAudioSrc(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^https:\/\/[^\s]+$/i.test(s) && s.length <= 1024) return s;
+  if (/^data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(s)) return s;
+  return "";
+}
+
+function getAttachmentFileId(att) {
+  if (!att || typeof att !== "object") return "";
+  const raw = att.fileId || att.driveFileId || att.url || att.webViewLink || "";
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.extractDriveFileId === "function") {
+    return window.SheetKeepUtils.extractDriveFileId(raw);
+  }
+  const s = String(raw || "").trim();
+  if (/^[A-Za-z0-9_-]{5,128}$/.test(s)) return s;
+  const qm = s.match(/[?&]id=([A-Za-z0-9_-]{5,128})/);
+  if (qm && qm[1]) return qm[1];
+  const pm = s.match(/\/(?:file\/)?d\/([A-Za-z0-9_-]{5,128})/);
+  if (pm && pm[1]) return pm[1];
+  return "";
+}
+
+function getAttachmentMediaKind(att) {
+  if (!att || typeof att !== "object") return "image";
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeMediaKind === "function") {
+    return window.SheetKeepUtils.normalizeMediaKind(att.kind || att.mimeType || "image");
+  }
+  const mime = String(att.mimeType || "").toLowerCase();
+  const kind = String(att.kind || "").toLowerCase();
+  if (kind === "audio" || mime.startsWith("audio/")) return "audio";
+  if (kind === "drawing") return "drawing";
+  return "image";
+}
+
+function getAttachmentPermanentSrc(att) {
+  if (!att || typeof att !== "object") return "";
+  const kind = getAttachmentMediaKind(att);
+  const fileId = getAttachmentFileId(att);
+  if (fileId) {
+    if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function") {
+      return window.SheetKeepUtils.buildPermanentMediaUrl(fileId, kind);
+    }
+    return kind === "audio"
+      ? "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(fileId)
+      : "https://lh3.googleusercontent.com/d/" + encodeURIComponent(fileId);
+  }
+  if (kind === "audio") {
+    return getSafeAudioSrc(att.url || att.audioDataUrl || "");
+  }
+  return getSafeImageSrc(att.url || att.thumbnailDataUrl || "");
+}
+
+function serializeAttachmentsForServer(list) {
+  if (!Array.isArray(list) || list.length === 0) return "";
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.serializeNoteAttachments === "function") {
+    return window.SheetKeepUtils.serializeNoteAttachments(list);
+  }
+  return "";
+}
+
+function getMergedCardAttachments(note, cardMeta) {
+  if (note && Array.isArray(note.Attachments)) {
+    return note.Attachments
+      .map((a) => (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeAttachment === "function"
+        ? window.SheetKeepUtils.normalizeAttachment(a) || a
+        : a))
+      .filter(Boolean);
+  }
+  return cardMeta && Array.isArray(cardMeta.attachments) ? cardMeta.attachments : [];
+}
+
 function notify(type, title, message, durationMs, options) {
   const container = document.getElementById("notification-center");
   const id = "notif_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
@@ -2203,7 +2275,8 @@ function syncCreateNoteToServer(tempId, notePayload) {
         color: notePayload.color,
         pinned: String(Boolean(notePayload.pinned)),
         reminderAt: cleanRemAt,
-        subscriptionId: subId
+        subscriptionId: subId,
+        attachments: serializeAttachmentsForServer(notePayload.attachments)
       });
 
       if (res && res.success && res.data && res.data.Note_ID) {
@@ -3089,13 +3162,17 @@ function renderWorkspace() {
         shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
       );
       const cardMeta = getNoteMeta(note.Note_ID);
-      const cardImgAtts = Array.isArray(cardMeta.attachments)
-        ? cardMeta.attachments.filter((a) => a && String(a.mimeType || "").startsWith("image/") && (a.thumbnailDataUrl || a.driveFileId))
-        : [];
+      const cardAllAtts = getMergedCardAttachments(note, cardMeta);
+      const cardImgAtts = cardAllAtts.filter((a) => {
+        if (!a) return false;
+        const kind = getAttachmentMediaKind(a);
+        return kind !== "audio" && Boolean(getAttachmentPermanentSrc(a));
+      });
       const firstThumb = cardImgAtts.length > 0 ? cardImgAtts[0] : null;
       const thumbSig = firstThumb
         ? [
-            firstThumb.driveFileId || "",
+            getAttachmentFileId(firstThumb),
+            firstThumb.kind || "",
             firstThumb.name || "",
             firstThumb.thumbnailDataUrl ? firstThumb.thumbnailDataUrl.length : 0,
             firstThumb.thumbnailDataUrl ? firstThumb.thumbnailDataUrl.slice(-24) : ""
@@ -3266,7 +3343,7 @@ function renderWorkspace() {
 
       top.appendChild(titleRow);
 
-      const cardThumbSrc = cardImgAtts.length > 0 ? getSafeImageSrc(cardImgAtts[0].url || cardImgAtts[0].thumbnailDataUrl || "") : "";
+      const cardThumbSrc = cardImgAtts.length > 0 ? getAttachmentPermanentSrc(cardImgAtts[0]) : "";
       if (cardThumbSrc) {
         const thumbWrap = document.createElement("div");
         thumbWrap.className = "mt-2 rounded-xl overflow-hidden border border-white/10 max-h-36 bg-black/20";
@@ -4320,9 +4397,17 @@ function openEditModal(note, options) {
   editFontSize = normalizeEditFontSize(meta && meta.fontSize);
   applyEditFontSize(editFontSize, { skipHistory: true });
   editAttachments = Array.isArray(note.Attachments)
-    ? note.Attachments.slice()
+    ? note.Attachments
+        .map((a) => (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeAttachment === "function"
+          ? window.SheetKeepUtils.normalizeAttachment(a) || a
+          : a))
+        .filter(Boolean)
     : Array.isArray(meta.attachments)
-    ? meta.attachments.slice()
+    ? meta.attachments
+        .map((a) => (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeAttachment === "function"
+          ? window.SheetKeepUtils.normalizeAttachment(a) || a
+          : a))
+        .filter(Boolean)
     : [];
 
   editPinned = isCollab ? false : isNotePinned(note);
@@ -6044,38 +6129,115 @@ function compressImageToJpegBase64(file, maxWidth = 1000, quality = 0.75) {
   });
 }
 
-async function uploadCompressedImageToBackend(compressed, kind) {
+async function uploadCompressedImageToBackend(compressed, kind, noteId) {
   if (!session || !session.userId || !session.sessionToken) {
     throw new Error("Please sign in again to continue.");
   }
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     throw new Error("You are offline. Please reconnect and try again.");
   }
-  const res = await apiPost({
-    action: "upload_image",
+  const normalizedKind = kind === "avatar" ? "avatar" : kind === "drawing" ? "drawing" : "image";
+  const payload = {
+    action: normalizedKind === "avatar" ? "upload_image" : "upload_media",
     userId: session.userId,
     sessionToken: session.sessionToken,
     imageData: compressed.dataUrl,
     fileName: compressed.name,
-    kind: kind === "avatar" ? "avatar" : "note"
-  });
-  if (!res || !res.success || !res.data || !res.data.url) {
+    kind: normalizedKind
+  };
+  if (normalizedKind !== "avatar" && noteId && !String(noteId).startsWith("TEMP_")) {
+    payload.noteId = String(noteId);
+  }
+  const res = await apiPost(payload);
+  if (!res || !res.success || !res.data || (!res.data.url && !res.data.fileId)) {
     console.error("[ImageUpload] Upload rejected:", res);
     throw new Error("Something went wrong. Please try again.");
   }
-  const safeUrl = getSafeImageSrc(res.data.url);
+  const fileId = String(res.data.fileId || res.data.driveFileId || "");
+  const canonicalUrl =
+    fileId && window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function"
+      ? window.SheetKeepUtils.buildPermanentMediaUrl(fileId, normalizedKind === "drawing" ? "drawing" : "image")
+      : String(res.data.url || "");
+  const safeUrl = getSafeImageSrc(canonicalUrl);
   if (!safeUrl || !/^https:\/\//i.test(safeUrl)) {
-    console.error("[ImageUpload] Invalid returned URL:", res.data.url);
+    console.error("[ImageUpload] Invalid returned URL:", canonicalUrl);
     throw new Error("Something went wrong. Please try again.");
   }
   return {
-    fileId: String(res.data.fileId || ""),
+    fileId: fileId,
+    driveFileId: fileId,
+    kind: normalizedKind,
     url: safeUrl,
     viewUrl: safeUrl,
-    name: String(res.data.name || compressed.name || "photo.jpg"),
-    mimeType: "image/jpeg",
+    name: String(res.data.name || compressed.name || (normalizedKind === "drawing" ? "drawing.jpg" : "photo.jpg")),
+    mimeType: String(res.data.mimeType || "image/jpeg"),
     sizeBytes: Number(res.data.sizeBytes || compressed.sizeBytes || 0),
-    avatarUrl: res.data.avatarUrl ? getSafeImageSrc(res.data.avatarUrl) : ""
+    avatarUrl: res.data.avatarUrl ? getSafeImageSrc(res.data.avatarUrl) : (normalizedKind === "avatar" ? safeUrl : ""),
+    attachments: Array.isArray(res.data.attachments) ? res.data.attachments : null
+  };
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = (err) => reject(err || new Error("Could not read audio recording."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function uploadAudioToBackend(blob, fileName, noteId) {
+  if (!session || !session.userId || !session.sessionToken) {
+    throw new Error("Please sign in again to continue.");
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("You are offline. Please reconnect and try again.");
+  }
+  if (!blob || blob.size === 0) {
+    throw new Error("Please record a valid audio clip.");
+  }
+  if (blob.size > 10 * 1024 * 1024) {
+    throw new Error("Recording is too large. Please record a shorter clip.");
+  }
+  const dataUrl = await blobToDataUrl(blob);
+  const rawMime = String(blob.type || "audio/webm").split(";")[0].trim().toLowerCase() || "audio/webm";
+  const payload = {
+    action: "upload_media",
+    userId: session.userId,
+    sessionToken: session.sessionToken,
+    mediaData: dataUrl,
+    mimeType: rawMime,
+    fileName: fileName || ("voice-note-" + Date.now() + ".webm"),
+    kind: "audio"
+  };
+  if (noteId && !String(noteId).startsWith("TEMP_")) {
+    payload.noteId = String(noteId);
+  }
+  const res = await apiPost(payload);
+  if (!res || !res.success || !res.data || (!res.data.url && !res.data.fileId)) {
+    console.error("[AudioUpload] Upload rejected:", res);
+    throw new Error("Something went wrong. Please try again.");
+  }
+  const fileId = String(res.data.fileId || res.data.driveFileId || "");
+  const canonicalUrl =
+    fileId && window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function"
+      ? window.SheetKeepUtils.buildPermanentMediaUrl(fileId, "audio")
+      : String(res.data.url || "");
+  const safeUrl = getSafeAudioSrc(canonicalUrl);
+  if (!safeUrl || !/^https:\/\//i.test(safeUrl)) {
+    console.error("[AudioUpload] Invalid returned URL:", canonicalUrl);
+    throw new Error("Something went wrong. Please try again.");
+  }
+  return {
+    fileId: fileId,
+    driveFileId: fileId,
+    kind: "audio",
+    url: safeUrl,
+    viewUrl: safeUrl,
+    name: String(res.data.name || fileName || "voice-note.webm"),
+    mimeType: String(res.data.mimeType || rawMime),
+    sizeBytes: Number(res.data.sizeBytes || blob.size || 0),
+    attachments: Array.isArray(res.data.attachments) ? res.data.attachments : null
   };
 }
 
@@ -6088,6 +6250,23 @@ function setUploadStatus(visible, text) {
   if (label && text) label.textContent = text;
 }
 
+function syncLocalNoteAttachmentsState(noteId, nextAttachments) {
+  const cleanList = Array.isArray(nextAttachments)
+    ? nextAttachments.slice()
+    : [];
+  if (noteId) {
+    setNoteMeta(noteId, { background: editBackground, attachments: cleanList });
+    notes = notes.map((n) =>
+      n && n.Note_ID === noteId
+        ? Object.assign({}, n, { Attachments: cleanList })
+        : n
+    );
+    saveCache();
+  }
+  renderEditAttachments();
+  renderWorkspace();
+}
+
 function renderEditAttachments() {
   const wrap = document.getElementById("edit-attachments-wrap");
   const grid = document.getElementById("edit-attachments-grid");
@@ -6096,36 +6275,35 @@ function renderEditAttachments() {
   grid.textContent = "";
   audioList.textContent = "";
 
-  const images = editAttachments.filter((a) => a && String(a.mimeType || "").startsWith("image/"));
-  const audios = editAttachments.filter((a) => a && String(a.mimeType || "").startsWith("audio/"));
+  const images = editAttachments.filter((a) => a && getAttachmentMediaKind(a) !== "audio");
+  const audios = editAttachments.filter((a) => a && getAttachmentMediaKind(a) === "audio");
   wrap.classList.toggle("hidden", images.length === 0 && audios.length === 0);
 
   images.forEach((att) => {
+    const mediaKind = getAttachmentMediaKind(att);
+    const fileId = getAttachmentFileId(att);
     const card = document.createElement("div");
     card.className = "relative group rounded-2xl overflow-hidden bg-black/15 border border-black/10 min-h-[120px]";
     const img = document.createElement("img");
-    img.alt = att.name || "Note attachment";
+    img.alt = att.name || (mediaKind === "drawing" ? "Drawing attachment" : "Note attachment");
     img.referrerPolicy = "no-referrer";
     img.className = "w-full max-h-[280px] object-cover block cursor-pointer";
-    const initialSrc = getSafeImageSrc(att.url || att.thumbnailDataUrl || "");
-    if (initialSrc) {
-      img.src = initialSrc;
+    const permanentSrc = getAttachmentPermanentSrc(att);
+    if (permanentSrc) {
+      img.src = permanentSrc;
     }
-    if (att.driveFileId && !att.url && window.SheetKeepDrive && typeof window.SheetKeepDrive.fetchDriveFileObjectUrl === "function") {
-      window.SheetKeepDrive.fetchDriveFileObjectUrl(att.driveFileId).then((objUrl) => {
-        if (objUrl) img.src = objUrl;
-      });
-    }
-    img.addEventListener("click", () => openImageLightbox(att, img.src));
+    img.addEventListener("click", () => openImageLightbox(att, img.src || permanentSrc));
 
     const badge = document.createElement("span");
     badge.className =
       "pointer-events-none absolute left-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs";
-    badge.textContent = att.url || att.driveFileId ? "Saved" : "Local";
+    badge.textContent = fileId
+      ? (mediaKind === "drawing" ? "Drawing" : "Saved")
+      : (att.url ? "Saved" : "Local");
 
     const rmBtn = document.createElement("button");
     rmBtn.type = "button";
-    rmBtn.setAttribute("aria-label", "Remove " + (att.name || "image"));
+    rmBtn.setAttribute("aria-label", "Remove " + (att.name || (mediaKind === "drawing" ? "drawing" : "image")));
     rmBtn.className = "absolute right-2 top-2 h-8 w-8 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-rose-600 transition-colors";
     rmBtn.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
     rmBtn.addEventListener("click", (e) => {
@@ -6142,58 +6320,75 @@ function renderEditAttachments() {
   audios.forEach((att) => {
     const row = document.createElement("div");
     row.className = "keep-meta-chip flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5";
+    const audioWrap = document.createElement("div");
+    audioWrap.className = "flex-1 min-w-0 space-y-1";
+    const titleEl = document.createElement("div");
+    titleEl.className = "text-[11px] font-semibold truncate opacity-85";
+    titleEl.textContent = att.name || "Voice Note";
     const audio = document.createElement("audio");
     audio.controls = true;
-    audio.className = "flex-1 h-8 max-w-full";
-    if (att.audioDataUrl) audio.src = att.audioDataUrl;
+    audio.preload = "metadata";
+    audio.className = "w-full h-8 max-w-full";
+    const audioSrc = getAttachmentPermanentSrc(att);
+    if (audioSrc) audio.src = audioSrc;
+    audioWrap.appendChild(titleEl);
+    audioWrap.appendChild(audio);
     const rm = document.createElement("button");
     rm.type = "button";
-    rm.setAttribute("aria-label", "Remove recording");
-    rm.className = "h-8 w-8 rounded-full flex items-center justify-center opacity-70 hover:opacity-100";
+    rm.setAttribute("aria-label", "Remove " + (att.name || "recording"));
+    rm.className = "h-8 w-8 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 hover:text-rose-400 transition-colors shrink-0";
     rm.innerHTML = '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
     rm.addEventListener("click", () => {
       openDeleteDriveFileModal(att);
     });
-    row.appendChild(audio);
+    row.appendChild(audioWrap);
     row.appendChild(rm);
     audioList.appendChild(row);
   });
 }
 
-async function attachFilesToCurrentNote(fileList, _preferCloud) {
+async function attachFilesToCurrentNote(fileList, _preferCloud, mediaKind) {
   const files = Array.from(fileList || []).filter(Boolean);
   if (files.length === 0) return;
 
+  const targetKind = mediaKind === "drawing" ? "drawing" : "image";
+  const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
   setUploadStatus(true, "Uploading...");
   try {
     let uploadedCount = 0;
     for (const file of files) {
-      const compressed = await compressImageToJpegBase64(file, 1000, 0.75);
-      const uploaded = await uploadCompressedImageToBackend(compressed, "note");
-      editAttachments.push({
-        id: "att_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7),
+      const compressed = await compressImageToJpegBase64(file, 1000, 0.78);
+      const uploaded = await uploadCompressedImageToBackend(compressed, targetKind, noteId);
+      const nextAtt = {
+        id: "att_" + (uploaded.fileId || Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7)),
         fileId: uploaded.fileId,
+        driveFileId: uploaded.fileId,
+        kind: targetKind,
         url: uploaded.url,
         webViewLink: uploaded.viewUrl,
         name: uploaded.name,
-        mimeType: "image/jpeg",
+        mimeType: uploaded.mimeType || "image/jpeg",
         size: uploaded.sizeBytes,
         uploadedAt: new Date().toISOString()
-      });
+      };
+      if (uploaded.attachments) {
+        editAttachments = uploaded.attachments
+          .map((a) => (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeAttachment === "function"
+            ? window.SheetKeepUtils.normalizeAttachment(a) || a
+            : a))
+          .filter(Boolean);
+      } else {
+        editAttachments.push(nextAtt);
+      }
       uploadedCount++;
     }
-    const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
-    if (noteId) {
-      setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
-    }
-    renderEditAttachments();
-    notify(
-      "success",
-      "Saved successfully!",
-      uploadedCount + (uploadedCount === 1 ? " image added to this note." : " images added to this note.")
-    );
+    syncLocalNoteAttachmentsState(noteId, editAttachments);
+    const label = targetKind === "drawing"
+      ? (uploadedCount === 1 ? "Drawing saved to this note." : "Drawings saved to this note.")
+      : (uploadedCount === 1 ? "Image saved to this note." : "Images saved to this note.");
+    notify("success", "Saved successfully!", uploadedCount + " " + label.replace(/^[A-Za-z]+\s/, (m) => m.toLowerCase()));
   } catch (err) {
-    console.error("[NoteUpload] Failed to attach image:", err);
+    console.error("[NoteUpload] Failed to attach media:", err);
     notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
   } finally {
     setUploadStatus(false);
@@ -6207,11 +6402,12 @@ function openImageLightbox(att, srcUrl) {
   const driveLink = document.getElementById("lightbox-drive-link");
   const delBtn = document.getElementById("lightbox-delete-btn");
   if (!modal || !img) return;
+  const resolvedSrc = getSafeImageSrc(srcUrl || getAttachmentPermanentSrc(att) || "");
   img.referrerPolicy = "no-referrer";
-  img.src = getSafeImageSrc(srcUrl || att.url || att.thumbnailDataUrl || "");
+  img.src = resolvedSrc;
   if (cap) cap.textContent = att.name || "Attachment";
   if (driveLink) {
-    const extUrl = att.url || att.webViewLink || "";
+    const extUrl = getAttachmentPermanentSrc(att) || att.url || att.webViewLink || "";
     if (extUrl && /^https:\/\//i.test(extUrl)) {
       driveLink.href = extUrl;
       driveLink.classList.remove("hidden");
@@ -6235,13 +6431,16 @@ function openDeleteDriveFileModal(att) {
   const desc = document.getElementById("delete-drive-file-desc");
   const foreverBtn = document.getElementById("delete-drive-forever-btn");
   if (!modal) return;
-  if (title) title.textContent = 'Remove "' + (att.name || "attachment") + '"?';
+  const fileId = getAttachmentFileId(att);
+  const kind = getAttachmentMediaKind(att);
+  const noun = kind === "audio" ? "recording" : kind === "drawing" ? "drawing" : "image";
+  if (title) title.textContent = 'Remove "' + (att.name || noun) + '"?';
   if (desc) {
-    desc.textContent = att.driveFileId
-      ? "Choose whether to remove this image only from the note, or delete it permanently."
-      : "Remove this attachment from the note?";
+    desc.textContent = fileId
+      ? "Choose whether to remove this " + noun + " only from the note, or delete it permanently."
+      : "Remove this " + noun + " from the note?";
   }
-  if (foreverBtn) foreverBtn.classList.toggle("hidden", !att.driveFileId);
+  if (foreverBtn) foreverBtn.classList.toggle("hidden", !fileId);
   modal.classList.remove("hidden");
 }
 
@@ -6570,7 +6769,15 @@ function duplicateCurrentEditNote() {
   renderWorkspace();
   notify("success", "Note Copied", 'Created "' + copyNote.Title + '".');
   if (navigator.onLine !== false) {
-    syncCreateNoteToServer(copyId, { title: copyNote.Title, category, content, color: editColor, pinned: false, reminderAt: "" });
+    syncCreateNoteToServer(copyId, {
+      title: copyNote.Title,
+      category,
+      content,
+      color: editColor,
+      pinned: false,
+      reminderAt: "",
+      attachments: editAttachments.slice()
+    });
   }
 }
 
@@ -6897,32 +7104,69 @@ function duplicateCurrentEditNote() {
   const delDriveForever = document.getElementById("delete-drive-forever-btn");
   const delModal = document.getElementById("delete-drive-file-modal");
   if (delCancel) delCancel.addEventListener("click", () => { pendingDeleteAttachment = null; delModal.classList.add("hidden"); });
-  if (delNoteOnly) delNoteOnly.addEventListener("click", () => {
-    if (pendingDeleteAttachment) {
-      editAttachments = editAttachments.filter((a) => a.id !== pendingDeleteAttachment.id);
-      const noteId = document.getElementById("edit-id").value;
-      if (noteId) setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
-      renderEditAttachments();
-      notify("info", "Removed", "Attachment removed from this note.");
-    }
+  if (delNoteOnly) delNoteOnly.addEventListener("click", async () => {
+    const att = pendingDeleteAttachment;
     pendingDeleteAttachment = null;
     delModal.classList.add("hidden");
+    if (!att) return;
+    const targetFileId = getAttachmentFileId(att);
+    editAttachments = editAttachments.filter((a) => {
+      if (!a) return false;
+      if (targetFileId && getAttachmentFileId(a) === targetFileId) return false;
+      return a.id !== att.id;
+    });
+    const noteId = document.getElementById("edit-id").value;
+    syncLocalNoteAttachmentsState(noteId, editAttachments);
+    if (noteId && !noteId.startsWith("TEMP_") && session && session.userId && session.sessionToken && navigator.onLine !== false) {
+      try {
+        await apiPost({
+          action: "edit",
+          userId: session.userId,
+          sessionToken: session.sessionToken,
+          noteId: noteId,
+          attachments: serializeAttachmentsForServer(editAttachments)
+        });
+      } catch (err) {
+        console.error("[AttachmentRemove] Sync failed:", err);
+      }
+    }
+    notify("info", "Removed", "Attachment removed from this note.");
   });
   if (delDriveForever) delDriveForever.addEventListener("click", async () => {
     const att = pendingDeleteAttachment;
     pendingDeleteAttachment = null;
     delModal.classList.add("hidden");
-    if (!att || !att.driveFileId) return;
+    const targetFileId = getAttachmentFileId(att);
+    if (!att || !targetFileId) return;
+    const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
+    setUploadStatus(true, "Deleting...");
     try {
-      await window.SheetKeepDrive.deleteDriveFile(att.driveFileId);
-      editAttachments = editAttachments.filter((a) => a.id !== att.id);
-      const noteId = document.getElementById("edit-id").value;
-      if (noteId) setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
-      renderEditAttachments();
-      notify("success", "Deleted", '"' + (att.name || "Image") + '" was permanently deleted.');
+      const res = await apiPost({
+        action: "delete_media",
+        userId: session ? session.userId : "",
+        sessionToken: session ? session.sessionToken : "",
+        noteId: noteId,
+        fileId: targetFileId
+      });
+      if (!res || !res.success) {
+        throw new Error((res && res.message) || "Could not delete attachment.");
+      }
+      if (res.data && Array.isArray(res.data.attachments)) {
+        editAttachments = res.data.attachments
+          .map((a) => (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeAttachment === "function"
+            ? window.SheetKeepUtils.normalizeAttachment(a) || a
+            : a))
+          .filter(Boolean);
+      } else {
+        editAttachments = editAttachments.filter((a) => getAttachmentFileId(a) !== targetFileId && a.id !== att.id);
+      }
+      syncLocalNoteAttachmentsState(noteId, editAttachments);
+      notify("success", "Deleted", '"' + (att.name || "Attachment") + '" was permanently deleted.');
     } catch (err) {
       console.error("[AttachmentDelete] Delete failed:", err);
-      notify("error", "Delete Failed", "Something went wrong. Please try again.");
+      notify("error", "Delete Failed", (err && err.message) || "Something went wrong. Please try again.");
+    } finally {
+      setUploadStatus(false);
     }
   });
 
@@ -7034,7 +7278,7 @@ function duplicateCurrentEditNote() {
         document.getElementById("drawing-modal").classList.add("hidden");
         if (!blob) return;
         const file = new File([blob], "drawing-" + Date.now() + ".png", { type: "image/png" });
-        attachFilesToCurrentNote([file], Boolean(window.SheetKeepDrive && window.SheetKeepDrive.getState().connected));
+        attachFilesToCurrentNote([file], true, "drawing");
       }, "image/png");
     });
   }
@@ -7065,24 +7309,56 @@ function duplicateCurrentEditNote() {
         mediaRecorderRef.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) recordChunks.push(ev.data);
         };
-        mediaRecorderRef.onstop = () => {
-          const blob = new Blob(recordChunks, { type: "audio/webm" });
-          const reader = new FileReader();
-          reader.onload = () => {
-            editAttachments.push({
-              id: "aud_" + Date.now().toString(36),
-              name: "Voice Note " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-              mimeType: "audio/webm",
-              audioDataUrl: reader.result,
+        mediaRecorderRef.onstop = async () => {
+          const detectedType = (recordChunks[0] && recordChunks[0].type) || mediaRecorderRef.mimeType || "audio/webm";
+          const cleanMime = String(detectedType).split(";")[0].trim().toLowerCase() || "audio/webm";
+          const ext = cleanMime.includes("mp4") || cleanMime.includes("m4a")
+            ? ".m4a"
+            : cleanMime.includes("ogg")
+            ? ".ogg"
+            : cleanMime.includes("mpeg")
+            ? ".mp3"
+            : cleanMime.includes("wav")
+            ? ".wav"
+            : ".webm";
+          const blob = new Blob(recordChunks, { type: cleanMime });
+          const displayName = "Voice Note " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          const fileName = "voice-note-" + Date.now() + ext;
+          const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
+          document.getElementById("recording-modal").classList.add("hidden");
+          if (blob.size === 0) return;
+          setUploadStatus(true, "Uploading...");
+          try {
+            const uploaded = await uploadAudioToBackend(blob, fileName, noteId);
+            const nextAudioAtt = {
+              id: "aud_" + (uploaded.fileId || Date.now().toString(36)),
+              fileId: uploaded.fileId,
+              driveFileId: uploaded.fileId,
+              kind: "audio",
+              name: displayName,
+              mimeType: uploaded.mimeType || cleanMime,
+              url: uploaded.url,
+              webViewLink: uploaded.viewUrl,
+              size: uploaded.sizeBytes || blob.size,
               uploadedAt: new Date().toISOString()
-            });
-            const noteId = document.getElementById("edit-id").value;
-            if (noteId) setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
-            renderEditAttachments();
-            document.getElementById("recording-modal").classList.add("hidden");
-            notify("success", "Recording Saved", "Voice memo added to this note.");
-          };
-          reader.readAsDataURL(blob);
+            };
+            if (uploaded.attachments) {
+              editAttachments = uploaded.attachments
+                .map((a) => (window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeAttachment === "function"
+                  ? window.SheetKeepUtils.normalizeAttachment(a) || a
+                  : a))
+                .filter(Boolean);
+            } else {
+              editAttachments.push(nextAudioAtt);
+            }
+            syncLocalNoteAttachmentsState(noteId, editAttachments);
+            notify("success", "Recording Saved", "Voice memo saved to this note.");
+          } catch (err) {
+            console.error("[AudioUpload] Failed to save voice memo:", err);
+            notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+          } finally {
+            setUploadStatus(false);
+          }
         };
         mediaRecorderRef.start();
         recordSeconds = 0;
@@ -7829,13 +8105,6 @@ function openProfileDetailsModal() {
 }
 const profileEditBtnEl = document.getElementById("profile-edit-btn");
 if (profileEditBtnEl) profileEditBtnEl.addEventListener("click", openProfileDetailsModal);
-const profileEditCancelBtnEl = document.getElementById("profile-edit-cancel-btn");
-if (profileEditCancelBtnEl) {
-  profileEditCancelBtnEl.addEventListener("click", () => {
-    syncProfileIdentityUI();
-    setProfileEditMode(false);
-  });
-}
 
 const changeUsernameModal = document.getElementById("change-username-modal");
 const changeUsernameInput = document.getElementById("change-username-input");
@@ -7922,10 +8191,11 @@ function renderProfileArchive() {
     top.appendChild(titleEl);
 
     const cardMeta = getNoteMeta(note.Note_ID);
-    const cardImgAtts = Array.isArray(cardMeta.attachments)
-      ? cardMeta.attachments.filter((a) => a && String(a.mimeType || "").startsWith("image/") && (a.thumbnailDataUrl || a.driveFileId))
-      : [];
-    const cardThumbSrc = cardImgAtts.length > 0 ? getSafeImageSrc(cardImgAtts[0].url || cardImgAtts[0].thumbnailDataUrl || "") : "";
+    const cardImgAtts = getMergedCardAttachments(note, cardMeta).filter((a) => {
+      if (!a) return false;
+      return getAttachmentMediaKind(a) !== "audio" && Boolean(getAttachmentPermanentSrc(a));
+    });
+    const cardThumbSrc = cardImgAtts.length > 0 ? getAttachmentPermanentSrc(cardImgAtts[0]) : "";
     if (cardThumbSrc) {
       const thumbWrap = document.createElement("div");
       thumbWrap.className = "mt-2 rounded-xl overflow-hidden border border-white/10 max-h-36 bg-black/20";
@@ -8786,6 +9056,7 @@ async function persistCurrentEditNote(options) {
     Background: editBackground,
     Pinned: nextPinned,
     Reminder_At: nextReminderAt,
+    Attachments: editAttachments.slice(),
     Updated_At: istNow
   };
   setNoteMeta(noteId, {
@@ -8838,7 +9109,8 @@ async function persistCurrentEditNote(options) {
         content: editSnapshot.Content,
         color: editSnapshot.Color,
         pinned: nextPinned,
-        reminderAt: nextReminderAt
+        reminderAt: nextReminderAt,
+        attachments: editAttachments.slice()
       });
     }
     return;
@@ -8897,7 +9169,8 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
       color: editSnapshot.Color,
       pinned: String(nextPinned),
       reminderAt: nextReminderAt,
-      subscriptionId: subId
+      subscriptionId: subId,
+      attachments: serializeAttachmentsForServer(editSnapshot.Attachments)
     });
     if (res.success && res.data) {
       if (typeof res.data.Pinned === "boolean") {

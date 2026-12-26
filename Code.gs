@@ -35,6 +35,7 @@ var SCHEMA_CONFIG = {
   MAX_COLLABORATORS: 25,
   IMAGE_UPLOAD_FOLDER_ID: "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H",
   MAX_IMAGE_UPLOAD_BYTES: 4 * 1024 * 1024,
+  MAX_MEDIA_UPLOAD_BYTES: 10 * 1024 * 1024,
   ALLOWED_COLORS: ["white", "yellow", "mint", "sky", "lavender", "peach"],
   ALLOWED_THEMES: ["dark", "light"],
   SHEETS: {
@@ -66,7 +67,8 @@ var SCHEMA_CONFIG = {
       "Reminder_At",
       "Subscription_ID",
       "Reminder_Sent",
-      "Reminder_Error"
+      "Reminder_Error",
+      "Attachments"
     ],
     User_Sessions: [
       "Token",
@@ -260,7 +262,10 @@ function doPost(e) {
       case "update_password":
         return handleUpdatePassword_(params);
       case "upload_image":
+      case "upload_media":
         return handleUploadImage_(params);
+      case "delete_media":
+        return handleDeleteMedia_(params);
       case "remove_avatar":
         return handleRemoveAvatar_(params);
       case "add":
@@ -769,6 +774,8 @@ function purgeExpiredTrash_(ss, userId) {
       var trashedMillis = parseISTToMillis_(data[r][h.Trashed_At]);
       if (trashedMillis !== null && (nowMillis - trashedMillis) >= retentionMs) {
         var expiredNoteId = String(data[r][h.Note_ID] || "").trim();
+        var expiredAttachments = h.Attachments !== undefined ? data[r][h.Attachments] : "";
+        cleanupNoteMediaFiles_(expiredAttachments);
         notesSheet.deleteRow(r + 1);
         if (expiredNoteId) {
           cleanupSharesForNote_(ss, expiredNoteId, userId);
@@ -1260,15 +1267,197 @@ function getSafeAvatarUrl_(raw) {
   return "";
 }
 
-function sanitizeImageUploadName_(name, kind) {
-  var prefix = kind === "avatar" ? "avatar" : "photo";
+function normalizeMediaKind_(rawKind, mimeType) {
+  var k = String(rawKind || "").trim().toLowerCase();
+  var m = String(mimeType || "").trim().toLowerCase();
+  if (k === "avatar") return "avatar";
+  if (k === "audio" || m.indexOf("audio/") === 0) return "audio";
+  if (k === "drawing") return "drawing";
+  return "image";
+}
+
+function buildPermanentDriveUrl_(fileId, kind) {
+  var cleanId = String(fileId || "").trim();
+  if (!cleanId) return "";
+  if (String(kind || "").toLowerCase() === "audio") {
+    return "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(cleanId);
+  }
+  return "https://lh3.googleusercontent.com/d/" + encodeURIComponent(cleanId);
+}
+
+function sanitizeMediaDisplayName_(rawName, kind) {
+  var fallback = kind === "audio" ? "voice-note.webm" : kind === "drawing" ? "drawing.jpg" : "photo.jpg";
+  var cleaned = String(rawName || "")
+    .replace(/\|\|/g, " ")
+    .replace(/::/g, " ")
+    .replace(/[\r\n\t\x00-\x1f<>:"/\\|?*]+/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  return cleaned || fallback;
+}
+
+function getAllowedAudioMimeExtension_(mime) {
+  var map = {
+    "audio/webm": ".webm",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/m4a": ".m4a",
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/ogg": ".ogg",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/aac": ".aac"
+  };
+  return map[mime] || "";
+}
+
+function getAllowedImageMimeExtension_(mime) {
+  if (mime === "image/png") return ".png";
+  if (mime === "image/webp") return ".webp";
+  if (mime === "image/gif") return ".gif";
+  if (mime === "image/jpeg" || mime === "image/jpg") return ".jpg";
+  return "";
+}
+
+function sanitizeImageUploadName_(name, kind, extOverride) {
+  var prefix = kind === "avatar" ? "avatar" : kind === "audio" ? "voice" : kind === "drawing" ? "drawing" : "photo";
+  var ext = extOverride || (kind === "audio" ? ".webm" : ".jpg");
   var raw = String(name || "").trim();
   raw = raw.replace(/[\r\n\t\\/:*?"<>|]+/g, "_").replace(/\s+/g, "_");
   raw = raw.replace(/\.[A-Za-z0-9]{1,8}$/, "");
   raw = raw.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 60);
   var stamp = new Date().getTime().toString(36);
   var rand = Utilities.getUuid().replace(/-/g, "").substring(0, 6);
-  return (raw || prefix) + "_" + stamp + "_" + rand + ".jpg";
+  return (raw || prefix) + "_" + stamp + "_" + rand + ext;
+}
+
+function extractDriveFileIdFromAny_(raw) {
+  var s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^[A-Za-z0-9_-]{5,128}$/.test(s)) return s;
+  return extractDriveFileIdFromUrl_(s);
+}
+
+function parseNoteAttachments_(raw) {
+  if (Array.isArray(raw)) {
+    var seenArr = {};
+    var outArr = [];
+    for (var i = 0; i < raw.length; i++) {
+      var item = raw[i];
+      if (!item || typeof item !== "object") continue;
+      var idFromObj = extractDriveFileIdFromAny_(item.fileId || item.driveFileId || item.url || item.webViewLink || "");
+      if (!idFromObj || seenArr[idFromObj]) continue;
+      seenArr[idFromObj] = true;
+      var objMime = String(item.mimeType || "").trim().toLowerCase();
+      var objKind = normalizeMediaKind_(item.kind || "", objMime);
+      if (objKind === "avatar") objKind = "image";
+      var objUrl = buildPermanentDriveUrl_(idFromObj, objKind);
+      outArr.push({
+        id: (objKind === "audio" ? "aud_" : "att_") + idFromObj,
+        fileId: idFromObj,
+        driveFileId: idFromObj,
+        kind: objKind,
+        name: sanitizeMediaDisplayName_(item.name, objKind),
+        mimeType: objMime || (objKind === "audio" ? "audio/webm" : "image/jpeg"),
+        url: objUrl,
+        webViewLink: objUrl
+      });
+    }
+    return outArr;
+  }
+
+  var str = cleanSheetString_(raw);
+  if (!str || str.toUpperCase() === SCHEMA_CONFIG.DEFAULT_VALUE) return [];
+  var parts = str.split("||");
+  var seen = {};
+  var out = [];
+  for (var p = 0; p < parts.length; p++) {
+    var token = String(parts[p] || "").trim();
+    if (!token) continue;
+    if (token.indexOf("::") !== -1) {
+      var fields = token.split("::");
+      var kind = normalizeMediaKind_(fields[0], fields[2]);
+      if (kind === "avatar") kind = "image";
+      var fileId = extractDriveFileIdFromAny_(fields[1]);
+      if (!fileId || seen[fileId]) continue;
+      seen[fileId] = true;
+      var mimeType = String(fields[2] || "").trim().toLowerCase() || (kind === "audio" ? "audio/webm" : "image/jpeg");
+      var safeName = sanitizeMediaDisplayName_(fields.slice(3).join(" "), kind);
+      var url = buildPermanentDriveUrl_(fileId, kind);
+      out.push({
+        id: (kind === "audio" ? "aud_" : "att_") + fileId,
+        fileId: fileId,
+        driveFileId: fileId,
+        kind: kind,
+        name: safeName,
+        mimeType: mimeType,
+        url: url,
+        webViewLink: url
+      });
+    } else {
+      var legacyId = extractDriveFileIdFromAny_(token);
+      if (!legacyId || seen[legacyId]) continue;
+      seen[legacyId] = true;
+      var legacyKind = /export=download/i.test(token) ? "audio" : "image";
+      var legacyUrl = buildPermanentDriveUrl_(legacyId, legacyKind);
+      out.push({
+        id: (legacyKind === "audio" ? "aud_" : "att_") + legacyId,
+        fileId: legacyId,
+        driveFileId: legacyId,
+        kind: legacyKind,
+        name: sanitizeMediaDisplayName_("", legacyKind),
+        mimeType: legacyKind === "audio" ? "audio/webm" : "image/jpeg",
+        url: legacyUrl,
+        webViewLink: legacyUrl
+      });
+    }
+  }
+  return out;
+}
+
+function serializeNoteAttachments_(input) {
+  var list = [];
+  if (Array.isArray(input)) {
+    list = parseNoteAttachments_(input);
+  } else if (typeof input === "string") {
+    var trimmed = input.trim();
+    if (!trimmed || trimmed.toUpperCase() === SCHEMA_CONFIG.DEFAULT_VALUE) {
+      return "";
+    }
+    if (trimmed.charAt(0) === "[") {
+      try {
+        var parsedJson = JSON.parse(trimmed);
+        list = parseNoteAttachments_(parsedJson);
+      } catch (_err) {
+        list = [];
+      }
+    } else {
+      list = parseNoteAttachments_(trimmed);
+    }
+  }
+  if (!list.length) return "";
+  var records = [];
+  for (var i = 0; i < list.length; i++) {
+    var att = list[i];
+    if (!att || !att.fileId) continue;
+    var safeMime = String(att.mimeType || "").replace(/\|\||::|[\r\n\t]/g, "").trim() || (att.kind === "audio" ? "audio/webm" : "image/jpeg");
+    records.push([att.kind, att.fileId, safeMime, sanitizeMediaDisplayName_(att.name, att.kind)].join("::"));
+  }
+  return records.join("||");
+}
+
+function cleanupNoteMediaFiles_(rawAttachments) {
+  var items = parseNoteAttachments_(rawAttachments);
+  var deletedCount = 0;
+  for (var i = 0; i < items.length; i++) {
+    if (items[i] && items[i].fileId) {
+      var res = deleteDriveFilePermanently_(items[i].fileId);
+      if (res && res.deleted) deletedCount++;
+    }
+  }
+  return deletedCount;
 }
 
 function handleUploadImage_(params) {
@@ -1285,77 +1474,112 @@ function handleUploadImage_(params) {
     });
   }
 
-  var rawInput = String(params.imageData || "").trim();
+  var rawInput = String(params.mediaData || params.imageData || params.audioData || "").trim();
+  var requestedKind = String(params.kind || "note").trim().toLowerCase();
   if (!rawInput) {
     return jsonResponse_({
       success: false,
-      message: "Please select a valid image file."
+      message: requestedKind === "audio" ? "Please record or select a valid audio file." : "Please select a valid image file."
     });
   }
 
   var base64Payload = rawInput;
-  var dataUriMatch = rawInput.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+  var detectedMime = "";
+  var dataUriMatch = rawInput.match(/^data:([^;,]+)(?:;[^;,=]+=[^;,]+)*;base64,([\s\S]+)$/i);
   if (dataUriMatch) {
-    var mime = String(dataUriMatch[1] || "").trim().toLowerCase();
-    if (
-      mime !== "image/jpeg" &&
-      mime !== "image/jpg" &&
-      mime !== "image/png" &&
-      mime !== "image/webp" &&
-      mime !== "image/gif"
-    ) {
+    detectedMime = String(dataUriMatch[1] || "").trim().toLowerCase();
+    base64Payload = dataUriMatch[2];
+  } else if (/^data:/i.test(rawInput)) {
+    return jsonResponse_({
+      success: false,
+      message: requestedKind === "audio" ? "Please record or select a valid audio file." : "Please select a valid image file."
+    });
+  }
+
+  var kind = normalizeMediaKind_(requestedKind, detectedMime || params.mimeType || "");
+  var targetMime = "";
+  var targetExt = "";
+  var maxBytes = SCHEMA_CONFIG.MAX_IMAGE_UPLOAD_BYTES;
+
+  if (kind === "audio") {
+    var audioMime = detectedMime || String(params.mimeType || "audio/webm").trim().toLowerCase();
+    // Strip codec parameters like "audio/webm;codecs=opus"
+    audioMime = audioMime.split(";")[0].trim();
+    targetExt = getAllowedAudioMimeExtension_(audioMime);
+    if (!targetExt) {
+      return jsonResponse_({
+        success: false,
+        message: "Please record or select a valid audio file."
+      });
+    }
+    targetMime = audioMime;
+    maxBytes = SCHEMA_CONFIG.MAX_MEDIA_UPLOAD_BYTES;
+  } else {
+    if (detectedMime && !getAllowedImageMimeExtension_(detectedMime)) {
       return jsonResponse_({
         success: false,
         message: "Please select a valid image file."
       });
     }
-    base64Payload = dataUriMatch[2];
-  } else if (/^data:/i.test(rawInput)) {
-    return jsonResponse_({
-      success: false,
-      message: "Please select a valid image file."
-    });
+    // Preserve PNG for drawings; normalize uploaded photos/avatars to JPEG for compact storage
+    if (kind === "drawing" && detectedMime === "image/png") {
+      targetMime = "image/png";
+      targetExt = ".png";
+    } else {
+      targetMime = "image/jpeg";
+      targetExt = ".jpg";
+    }
   }
 
   base64Payload = base64Payload.replace(/\s+/g, "");
   if (!base64Payload || !/^[A-Za-z0-9+/=]+$/.test(base64Payload)) {
     return jsonResponse_({
       success: false,
-      message: "Please select a valid image file."
+      message: kind === "audio" ? "Please record or select a valid audio file." : "Please select a valid image file."
     });
   }
 
   var estimatedBytes = Math.floor((base64Payload.length * 3) / 4);
-  if (estimatedBytes <= 0 || estimatedBytes > SCHEMA_CONFIG.MAX_IMAGE_UPLOAD_BYTES) {
+  if (estimatedBytes <= 0 || estimatedBytes > maxBytes) {
     return jsonResponse_({
       success: false,
-      message: "Image is too large. Please choose a smaller photo."
+      message: kind === "audio"
+        ? "Recording is too large. Please record a shorter clip."
+        : "Image is too large. Please choose a smaller photo."
     });
   }
 
-  var kind = String(params.kind || "note").trim().toLowerCase() === "avatar" ? "avatar" : "note";
-  var safeName = sanitizeImageUploadName_(params.fileName, kind);
+  var safeName = sanitizeImageUploadName_(params.fileName, kind, targetExt);
 
   try {
     var bytes = Utilities.base64Decode(base64Payload);
-    if (!bytes || bytes.length === 0 || bytes.length > SCHEMA_CONFIG.MAX_IMAGE_UPLOAD_BYTES) {
+    if (!bytes || bytes.length === 0 || bytes.length > maxBytes) {
       return jsonResponse_({
         success: false,
-        message: "Image is too large. Please choose a smaller photo."
+        message: kind === "audio"
+          ? "Recording is too large. Please record a shorter clip."
+          : "Image is too large. Please choose a smaller photo."
       });
     }
 
-    var blob = Utilities.newBlob(bytes, "image/jpeg", safeName);
+    var blob = Utilities.newBlob(bytes, targetMime, safeName);
     var folder = DriveApp.getFolderById(SCHEMA_CONFIG.IMAGE_UPLOAD_FOLDER_ID);
     var file = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    try {
+      if (typeof file.setDescription === "function") {
+        file.setDescription("sheetkeep_owner:" + userId);
+      }
+    } catch (_descErr) {
+      // Optional ownership tag for unsaved TEMP_ uploads
+    }
 
     var fileId = String(file.getId() || "").trim();
     if (!fileId) {
       throw new Error("Missing uploaded file ID");
     }
 
-    var directUrl = "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w1000";
+    var directUrl = buildPermanentDriveUrl_(fileId, kind);
 
     if (kind === "avatar" && auth.headerMap.Avatar_URL !== undefined) {
       auth.sheet
@@ -1364,17 +1588,59 @@ function handleUploadImage_(params) {
         .setValue(directUrl);
     }
 
+    var updatedNoteAttachments;
+    var noteId = String(params.noteId || "").trim();
+    if (kind !== "avatar" && noteId && noteId.indexOf("TEMP_") !== 0) {
+      var notesSheet = ss.getSheetByName("Notes_Data");
+      if (notesSheet) {
+        var nh = getHeaderMap_(notesSheet);
+        if (nh.Note_ID !== undefined && nh.User_ID !== undefined && nh.Attachments !== undefined) {
+          var nData = notesSheet.getDataRange().getValues();
+          for (var r = 1; r < nData.length; r++) {
+            if (String(nData[r][nh.Note_ID]).trim() === noteId) {
+              if (String(nData[r][nh.User_ID]).trim() === userId) {
+                var existingAtts = parseNoteAttachments_(nData[r][nh.Attachments]);
+                existingAtts.push({
+                  id: (kind === "audio" ? "aud_" : "att_") + fileId,
+                  fileId: fileId,
+                  driveFileId: fileId,
+                  kind: kind,
+                  name: sanitizeMediaDisplayName_(safeName, kind),
+                  mimeType: targetMime,
+                  url: directUrl,
+                  webViewLink: directUrl
+                });
+                var serialized = serializeNoteAttachments_(existingAtts);
+                notesSheet.getRange(r + 1, nh.Attachments + 1).setNumberFormat("@").setValue(serialized || SCHEMA_CONFIG.DEFAULT_VALUE);
+                if (nh.Updated_At !== undefined) {
+                  notesSheet.getRange(r + 1, nh.Updated_At + 1).setNumberFormat("@").setValue(getISTNow_());
+                }
+                if (typeof SpreadsheetApp.flush === "function") {
+                  SpreadsheetApp.flush();
+                }
+                updatedNoteAttachments = parseNoteAttachments_(serialized);
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+
     return jsonResponse_({
       success: true,
       message: "Saved successfully!",
       data: {
         fileId: fileId,
+        driveFileId: fileId,
+        kind: kind,
         url: directUrl,
         viewUrl: directUrl,
         name: safeName,
-        mimeType: "image/jpeg",
+        mimeType: targetMime,
         sizeBytes: bytes.length,
-        avatarUrl: kind === "avatar" ? directUrl : undefined
+        avatarUrl: kind === "avatar" ? directUrl : undefined,
+        attachments: updatedNoteAttachments
       }
     });
   } catch (err) {
@@ -1384,6 +1650,132 @@ function handleUploadImage_(params) {
       message: "Something went wrong. Please try again."
     });
   }
+}
+
+function handleDeleteMedia_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+  var fileId = extractDriveFileIdFromAny_(params.fileId || params.driveFileId || params.fileUrl || "");
+
+  if (!validateSession_(ss, userId, sessionToken)) {
+    return jsonResponse_({
+      success: false,
+      code: "UNAUTHORIZED",
+      message: "Please sign in again to continue."
+    });
+  }
+
+  if (!fileId) {
+    return jsonResponse_({
+      success: false,
+      message: "Invalid attachment reference."
+    });
+  }
+
+  if (noteId && noteId.indexOf("TEMP_") !== 0) {
+    var notesSheet = ss.getSheetByName("Notes_Data");
+    var nh = getHeaderMap_(notesSheet);
+    var nData = notesSheet.getDataRange().getValues();
+
+    for (var r = 1; r < nData.length; r++) {
+      if (String(nData[r][nh.Note_ID]).trim() === noteId) {
+        if (String(nData[r][nh.User_ID]).trim() !== userId) {
+          return jsonResponse_({
+            success: false,
+            code: "FORBIDDEN",
+            message: "Forbidden: Access denied."
+          });
+        }
+
+        var existingAtts = nh.Attachments !== undefined ? parseNoteAttachments_(nData[r][nh.Attachments]) : [];
+        var ownsFile = false;
+        var remainingAtts = [];
+        for (var i = 0; i < existingAtts.length; i++) {
+          if (existingAtts[i].fileId === fileId) {
+            ownsFile = true;
+          } else {
+            remainingAtts.push(existingAtts[i]);
+          }
+        }
+
+        if (!ownsFile) {
+          return jsonResponse_({
+            success: false,
+            code: "FORBIDDEN",
+            message: "Attachment not found on this note."
+          });
+        }
+
+        var delRes = deleteDriveFilePermanently_(fileId);
+        var serialized = serializeNoteAttachments_(remainingAtts);
+        if (nh.Attachments !== undefined) {
+          notesSheet
+            .getRange(r + 1, nh.Attachments + 1)
+            .setNumberFormat("@")
+            .setValue(serialized || SCHEMA_CONFIG.DEFAULT_VALUE);
+        }
+        if (nh.Updated_At !== undefined) {
+          notesSheet.getRange(r + 1, nh.Updated_At + 1).setNumberFormat("@").setValue(getISTNow_());
+        }
+        if (typeof SpreadsheetApp.flush === "function") {
+          SpreadsheetApp.flush();
+        }
+
+        return jsonResponse_({
+          success: true,
+          message: "Attachment deleted permanently.",
+          data: {
+            fileId: fileId,
+            fileDeleted: Boolean(delRes && delRes.deleted),
+            deleteMethod: delRes && delRes.method ? delRes.method : "none",
+            Attachments: remainingAtts,
+            attachments: remainingAtts
+          }
+        });
+      }
+    }
+
+    return jsonResponse_({
+      success: false,
+      message: "Note not found."
+    });
+  }
+
+  // Unsaved TEMP_ note attachment: verify Drive ownership tag before deleting
+  var ownerMatched = false;
+  try {
+    if (typeof DriveApp !== "undefined" && typeof DriveApp.getFileById === "function") {
+      var tempFile = DriveApp.getFileById(fileId);
+      if (tempFile && typeof tempFile.getDescription === "function") {
+        ownerMatched = String(tempFile.getDescription() || "").trim() === "sheetkeep_owner:" + userId;
+      }
+    }
+  } catch (_tempErr) {
+    ownerMatched = false;
+  }
+
+  if (!ownerMatched) {
+    return jsonResponse_({
+      success: false,
+      code: "FORBIDDEN",
+      message: "Forbidden: Access denied."
+    });
+  }
+
+  var tempDel = deleteDriveFilePermanently_(fileId);
+  return jsonResponse_({
+    success: true,
+    message: "Attachment deleted permanently.",
+    data: {
+      fileId: fileId,
+      fileDeleted: Boolean(tempDel && tempDel.deleted),
+      deleteMethod: tempDel && tempDel.method ? tempDel.method : "none",
+      Attachments: [],
+      attachments: []
+    }
+  });
 }
 
 function extractDriveFileIdFromUrl_(rawUrl) {
@@ -1702,7 +2094,8 @@ function handleFetchNotes_(params) {
         Reminder_At: h.Reminder_At !== undefined ? normalizeReminderAt_(data[r][h.Reminder_At]) : "",
         Subscription_ID: h.Subscription_ID !== undefined ? cleanSheetString_(data[r][h.Subscription_ID]) : "",
         Reminder_Sent: h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "",
-        Reminder_Error: h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : ""
+        Reminder_Error: h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "",
+        Attachments: h.Attachments !== undefined ? parseNoteAttachments_(data[r][h.Attachments]) : []
       });
     }
 
@@ -1740,7 +2133,10 @@ function handleAddNote_(params) {
   var pinned = normalizePinned_(params.pinned);
   var reminderAt = normalizeReminderAt_(params.reminderAt);
 
-  if (!title && !content) {
+  var serializedAttachments = serializeNoteAttachments_(params.attachments);
+  var parsedAttachments = parseNoteAttachments_(serializedAttachments);
+
+  if (!title && !content && parsedAttachments.length === 0) {
     return jsonResponse_({ success: false, message: "Title or content is required." });
   }
 
@@ -1777,7 +2173,8 @@ function handleAddNote_(params) {
     Reminder_At: reminderAt || SCHEMA_CONFIG.DEFAULT_VALUE,
     Subscription_ID: cleanSubId || SCHEMA_CONFIG.DEFAULT_VALUE,
     Reminder_Sent: "No",
-    Reminder_Error: SCHEMA_CONFIG.DEFAULT_VALUE
+    Reminder_Error: SCHEMA_CONFIG.DEFAULT_VALUE,
+    Attachments: serializedAttachments || SCHEMA_CONFIG.DEFAULT_VALUE
   });
 
   appendPlainTextRow_(notesSheet, newRow);
@@ -1801,6 +2198,7 @@ function handleAddNote_(params) {
       Subscription_ID: cleanSubId,
       Reminder_Sent: "No",
       Reminder_Error: "",
+      Attachments: parsedAttachments,
       subscriptionSaved: Boolean(cleanSubId)
     }
   });
@@ -1885,6 +2283,13 @@ function handleEditNote_(params) {
         data[r][h.Reminder_Error] = SCHEMA_CONFIG.DEFAULT_VALUE;
       }
 
+      if (params.attachments !== undefined && h.Attachments !== undefined) {
+        var nextSerializedAtts = serializeNoteAttachments_(params.attachments);
+        var storedAtts = nextSerializedAtts || SCHEMA_CONFIG.DEFAULT_VALUE;
+        notesSheet.getRange(r + 1, h.Attachments + 1).setNumberFormat("@").setValue(storedAtts);
+        data[r][h.Attachments] = storedAtts;
+      }
+
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
 
       var updatedNoteObj = {
@@ -1904,6 +2309,7 @@ function handleEditNote_(params) {
         Subscription_ID: currentSubId,
         Reminder_Sent: h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "",
         Reminder_Error: h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "",
+        Attachments: h.Attachments !== undefined ? parseNoteAttachments_(data[r][h.Attachments]) : [],
         subscriptionSaved: Boolean(currentSubId)
       };
 
@@ -2211,9 +2617,10 @@ function handleDeleteNoteForever_(params) {
       if (String(data[r][h.User_ID]).trim() !== userId) {
         return jsonResponse_({ success: false, message: "Forbidden: Access denied." });
       }
+      var deletedMediaCount = cleanupNoteMediaFiles_(h.Attachments !== undefined ? data[r][h.Attachments] : "");
       notesSheet.deleteRow(r + 1);
       cleanupSharesForNote_(ss, noteId, userId);
-      return jsonResponse_({ success: true, message: "Note permanently deleted." });
+      return jsonResponse_({ success: true, deletedMediaCount: deletedMediaCount, message: "Note permanently deleted." });
     }
   }
   return jsonResponse_({ success: false, message: "Note not found." });

@@ -244,7 +244,12 @@
       Trashed_At: localTrashed ? localNote.Trashed_At : serverNote.Trashed_At,
       Updated_At: localEdited || localTrashed ? localNote.Updated_At : serverNote.Updated_At,
       Pinned: localNote._localPinDirty ? localPinned : (typeof serverNote.Pinned === "boolean" ? serverNote.Pinned : localPinned),
-      Reminder_At: localNote._localReminderDirty ? normalizeReminderAt(localNote.Reminder_At) : normalizeReminderAt(serverNote.Reminder_At)
+      Reminder_At: localNote._localReminderDirty ? normalizeReminderAt(localNote.Reminder_At) : normalizeReminderAt(serverNote.Reminder_At),
+      Attachments: Array.isArray(serverNote.Attachments) && serverNote.Attachments.length > 0
+        ? serverNote.Attachments.map(normalizeAttachment).filter(Boolean)
+        : Array.isArray(localNote.Attachments)
+        ? localNote.Attachments.map(normalizeAttachment).filter(Boolean)
+        : []
     });
 
     list[idx] = merged;
@@ -1139,6 +1144,157 @@
     return "";
   }
 
+  function extractDriveFileId(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^[A-Za-z0-9_-]{5,128}$/.test(s)) return s;
+    if (!/^https:\/\/(drive\.google\.com|docs\.google\.com|lh3\.googleusercontent\.com)\//i.test(s)) {
+      return "";
+    }
+    const queryMatch = s.match(/[?&]id=([A-Za-z0-9_-]{5,128})/);
+    if (queryMatch && queryMatch[1]) return queryMatch[1];
+    const pathMatch = s.match(/\/(?:file\/)?d\/([A-Za-z0-9_-]{5,128})/);
+    if (pathMatch && pathMatch[1]) return pathMatch[1];
+    return "";
+  }
+
+  function normalizeMediaKind(kindOrMime) {
+    const val = String(kindOrMime || "").trim().toLowerCase();
+    if (val === "audio" || val.indexOf("audio/") === 0) return "audio";
+    if (val === "drawing") return "drawing";
+    return "image";
+  }
+
+  function buildPermanentMediaUrl(fileId, kindOrMime) {
+    const cleanId = extractDriveFileId(fileId);
+    if (!cleanId) return "";
+    const kind = normalizeMediaKind(kindOrMime);
+    if (kind === "audio") {
+      return "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(cleanId);
+    }
+    return "https://lh3.googleusercontent.com/d/" + encodeURIComponent(cleanId);
+  }
+
+  function sanitizeMediaName(rawName, kind) {
+    const fallback = kind === "audio" ? "voice-note.webm" : kind === "drawing" ? "drawing.jpg" : "photo.jpg";
+    const cleaned = String(rawName || "")
+      .replace(/\|\|/g, " ")
+      .replace(/::/g, " ")
+      .replace(/[\r\n\t\x00-\x1f<>:"/\\|?*]+/g, "_")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 80);
+    return cleaned || fallback;
+  }
+
+  function normalizeAttachment(att) {
+    if (!att || typeof att !== "object") return null;
+    const rawId = att.fileId || att.driveFileId || att.url || att.webViewLink || "";
+    const fileId = extractDriveFileId(rawId);
+    const rawMime = String(att.mimeType || "").trim().toLowerCase();
+    const kind = att.kind
+      ? normalizeMediaKind(att.kind)
+      : normalizeMediaKind(rawMime || (String(att.name || "").toLowerCase().indexOf("drawing") !== -1 ? "drawing" : "image"));
+    const mimeType = rawMime || (kind === "audio" ? "audio/webm" : "image/jpeg");
+    const permanentUrl = fileId ? buildPermanentMediaUrl(fileId, kind) : "";
+    const safeName = sanitizeMediaName(att.name, kind);
+    const id = String(att.id || "").trim() || (fileId ? (kind === "audio" ? "aud_" : "att_") + fileId : "");
+    if (!fileId) {
+      return null;
+    }
+    return {
+      id: id,
+      fileId: fileId,
+      driveFileId: fileId,
+      kind: kind,
+      name: safeName,
+      mimeType: mimeType,
+      url: permanentUrl,
+      webViewLink: permanentUrl,
+      size: Number(att.size || att.sizeBytes || 0) || 0,
+      uploadedAt: String(att.uploadedAt || "").trim()
+    };
+  }
+
+  function serializeNoteAttachments(list) {
+    if (!Array.isArray(list) || list.length === 0) return "";
+    const seen = new Set();
+    const records = [];
+    for (let i = 0; i < list.length; i++) {
+      const norm = normalizeAttachment(list[i]);
+      if (!norm || !norm.fileId || seen.has(norm.fileId)) continue;
+      seen.add(norm.fileId);
+      const safeMime = String(norm.mimeType || "").replace(/\|\||::|[\r\n\t]/g, "").trim() || (norm.kind === "audio" ? "audio/webm" : "image/jpeg");
+      records.push([norm.kind, norm.fileId, safeMime, sanitizeMediaName(norm.name, norm.kind)].join("::"));
+    }
+    return records.join("||");
+  }
+
+  function parseNoteAttachments(raw) {
+    if (Array.isArray(raw)) {
+      const seenArr = new Set();
+      const outArr = [];
+      for (let i = 0; i < raw.length; i++) {
+        const norm = normalizeAttachment(raw[i]);
+        if (!norm || seenArr.has(norm.fileId)) continue;
+        seenArr.add(norm.fileId);
+        outArr.push(norm);
+      }
+      return outArr;
+    }
+    const str = String(raw || "").trim();
+    if (!str || str.toUpperCase() === "N/A") return [];
+    const parts = str.split("||");
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const token = String(parts[i] || "").trim();
+      if (!token) continue;
+      if (token.indexOf("::") !== -1) {
+        const fields = token.split("::");
+        const kind = normalizeMediaKind(fields[0]);
+        const fileId = extractDriveFileId(fields[1]);
+        if (!fileId || seen.has(fileId)) continue;
+        seen.add(fileId);
+        const mimeType = String(fields[2] || "").trim().toLowerCase() || (kind === "audio" ? "audio/webm" : "image/jpeg");
+        const name = sanitizeMediaName(fields.slice(3).join(" "), kind);
+        const url = buildPermanentMediaUrl(fileId, kind);
+        out.push({
+          id: (kind === "audio" ? "aud_" : "att_") + fileId,
+          fileId: fileId,
+          driveFileId: fileId,
+          kind: kind,
+          name: name,
+          mimeType: mimeType,
+          url: url,
+          webViewLink: url,
+          size: 0,
+          uploadedAt: ""
+        });
+      } else {
+        const fileId = extractDriveFileId(token);
+        if (!fileId || seen.has(fileId)) continue;
+        seen.add(fileId);
+        const isAudioUrl = /export=download/i.test(token);
+        const kind = isAudioUrl ? "audio" : "image";
+        const url = buildPermanentMediaUrl(fileId, kind);
+        out.push({
+          id: (kind === "audio" ? "aud_" : "att_") + fileId,
+          fileId: fileId,
+          driveFileId: fileId,
+          kind: kind,
+          name: sanitizeMediaName("", kind),
+          mimeType: kind === "audio" ? "audio/webm" : "image/jpeg",
+          url: url,
+          webViewLink: url,
+          size: 0,
+          uploadedAt: ""
+        });
+      }
+    }
+    return out;
+  }
+
   function getOneSignalConfig(pathname, hostname) {
     const pathStr = String(pathname || "");
     const hostStr = String(hostname || "").toLowerCase();
@@ -1248,7 +1404,8 @@
           normalizeReminderAt(n.Reminder_At),
           n.Reminder_Sent || "",
           n.Reminder_Error || "",
-          n.Subscription_ID && String(n.Subscription_ID).toUpperCase() !== "N/A" ? "1" : "0"
+          n.Subscription_ID && String(n.Subscription_ID).toUpperCase() !== "N/A" ? "1" : "0",
+          serializeNoteAttachments(n.Attachments)
         ].join("\x1f");
       })
       .sort()
@@ -1352,6 +1509,13 @@
     serializeChecklistItems: serializeChecklistItems,
     formatEditedShortDate: formatEditedShortDate,
     parseDriveFolderId: parseDriveFolderId,
+    extractDriveFileId: extractDriveFileId,
+    normalizeMediaKind: normalizeMediaKind,
+    buildPermanentMediaUrl: buildPermanentMediaUrl,
+    sanitizeMediaName: sanitizeMediaName,
+    normalizeAttachment: normalizeAttachment,
+    serializeNoteAttachments: serializeNoteAttachments,
+    parseNoteAttachments: parseNoteAttachments,
     getOneSignalConfig: getOneSignalConfig,
     getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
     extractSubscriptionIdFromChangeEvent: extractSubscriptionIdFromChangeEvent,

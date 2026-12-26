@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=104" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=106" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=104" />
+  <link rel="stylesheet" href="./css/style.css?v=106" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -1177,8 +1177,6 @@
           <div id="profile-subpage-body" class="mx-auto w-full max-w-xl">
             <!-- 1. Change Personal Details (Inline) -->
             <div id="profile-details-modal" class="hidden profile-subpage-card rounded-2xl bg-[#151B2B] border border-white/[0.08] p-5 sm:p-6 space-y-4">
-              <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Update your display name, email address, and mobile number.</p>
-
               <div class="space-y-4">
                 <div>
                   <label for="profile-field-name" class="block text-xs font-medium text-slate-400 mb-1.5">Full Name</label>
@@ -1205,7 +1203,6 @@
               </div>
 
               <div id="profile-edit-actions" class="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.07]">
-                <button type="button" id="profile-edit-cancel-btn" class="rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white transition-colors min-h-[42px]">Cancel</button>
                 <button type="button" id="profile-edit-save-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 transition-all min-h-[42px]">Save Profile</button>
               </div>
             </div>
@@ -2262,12 +2259,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=104"></script>
-  <script src="./js/pwa.js?v=104"></script>
-  <script src="./js/workspace-utils.js?v=104"></script>
-  <script src="./js/note-backgrounds.js?v=104"></script>
-  <script type="module" src="./js/drive-upload.js?v=104"></script>
-  <script src="./js/script.js?v=104"></script>
+  <script src="./js/auth-session.js?v=106"></script>
+  <script src="./js/pwa.js?v=106"></script>
+  <script src="./js/workspace-utils.js?v=106"></script>
+  <script src="./js/note-backgrounds.js?v=106"></script>
+  <script type="module" src="./js/drive-upload.js?v=106"></script>
+  <script src="./js/script.js?v=106"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
