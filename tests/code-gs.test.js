@@ -1481,3 +1481,67 @@ test("upload_image authenticates, saves real .jpg to target Drive folder with pu
   assert.equal(removed.data.avatarUrl, "");
   assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues()[1][avatarCol], "");
 });
+
+test("archive action marks notes Archived, clears Pinned, preserves Archived on fetch, and supports unarchive", () => {
+  const gas = createGasSandbox();
+  const signup = gas.callPost({
+    action: "signup",
+    fullName: "Neha Rao",
+    email: "neha@example.com",
+    username: "neha_rao",
+    password: "password123",
+    pin: "4321"
+  });
+  assert.equal(signup.success, true);
+
+  const created = gas.callPost({
+    action: "add",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken,
+    title: "Railone",
+    category: "Personal",
+    content: "Test body",
+    color: "yellow",
+    pinned: "true"
+  });
+  assert.equal(created.success, true);
+  const noteId = created.data.Note_ID;
+
+  const archived = gas.callPost({
+    action: "archive",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken,
+    noteId,
+    archived: "true"
+  });
+  assert.equal(archived.success, true);
+  assert.equal(archived.status, "Archived");
+
+  const fetchedArchived = gas.callGet({
+    action: "fetch",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken
+  });
+  assert.equal(fetchedArchived.success, true);
+  const matchA = fetchedArchived.data.find((n) => n.Note_ID === noteId);
+  assert.equal(matchA.Status, "Archived");
+  assert.equal(matchA.Pinned, false);
+
+  const unarchived = gas.callPost({
+    action: "archive",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken,
+    noteId,
+    archived: "false"
+  });
+  assert.equal(unarchived.success, true);
+  assert.equal(unarchived.status, "Active");
+
+  const fetchedActive = gas.callGet({
+    action: "fetch",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken
+  });
+  const matchB = fetchedActive.data.find((n) => n.Note_ID === noteId);
+  assert.equal(matchB.Status, "Active");
+});

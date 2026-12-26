@@ -267,6 +267,8 @@ function doPost(e) {
         return handleEditNote_(params);
       case "trash":
         return handleTrashNote_(params);
+      case "archive":
+        return handleArchiveNote_(params);
       case "restore":
         return handleRestoreNote_(params);
       case "delete":
@@ -1574,7 +1576,7 @@ function handleFetchNotes_(params) {
         Category: data[r][h.Category] === SCHEMA_CONFIG.DEFAULT_VALUE ? "General" : String(data[r][h.Category] || "General"),
         Content: data[r][h.Content] === SCHEMA_CONFIG.DEFAULT_VALUE ? "" : String(data[r][h.Content] || ""),
         Color: normalizeColor_(data[r][h.Color]),
-        Status: String(data[r][h.Status] || "Active") === "Trashed" ? "Trashed" : "Active",
+        Status: (function (s) { return s === "Trashed" ? "Trashed" : (s === "Archived" ? "Archived" : "Active"); })(String(data[r][h.Status] || "Active").trim()),
         Trashed_At: String(data[r][h.Trashed_At] || SCHEMA_CONFIG.DEFAULT_VALUE),
         Sort_Order: isNaN(sortNum) ? r : sortNum,
         Pinned: isPinned,
@@ -1775,7 +1777,7 @@ function handleEditNote_(params) {
         Category: String(data[r][h.Category]),
         Content: data[r][h.Content] === SCHEMA_CONFIG.DEFAULT_VALUE ? "" : String(data[r][h.Content]),
         Color: normalizeColor_(data[r][h.Color]),
-        Status: String(data[r][h.Status]) === "Trashed" ? "Trashed" : "Active",
+        Status: (function (s) { return s === "Trashed" ? "Trashed" : (s === "Archived" ? "Archived" : "Active"); })(String(data[r][h.Status] || "Active").trim()),
         Trashed_At: String(data[r][h.Trashed_At]),
         Sort_Order: parseInt(data[r][h.Sort_Order], 10) || 0,
         Pinned: h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false,
@@ -2002,6 +2004,46 @@ function handleTrashNote_(params) {
   return jsonResponse_({ success: false, message: "Note not found." });
 }
 
+function handleArchiveNote_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var noteId = String(params.noteId || "").trim();
+  var archived = params.archived === undefined ? true : String(params.archived).toLowerCase() !== "false";
+
+  if (!validateSession_(ss, userId, sessionToken)) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+
+  var notesSheet = ss.getSheetByName("Notes_Data");
+  var h = getHeaderMap_(notesSheet);
+  var data = notesSheet.getDataRange().getValues();
+
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][h.Note_ID]).trim() === noteId) {
+      if (String(data[r][h.User_ID]).trim() !== userId) {
+        return jsonResponse_({ success: false, message: "Forbidden: Access denied." });
+      }
+      var istNow = getISTNow_();
+      var nextStatus = archived ? "Archived" : "Active";
+      notesSheet.getRange(r + 1, h.Status + 1).setValue(nextStatus);
+      if (archived && h.Pinned !== undefined) {
+        notesSheet.getRange(r + 1, h.Pinned + 1).setNumberFormat("@").setValue("false");
+      }
+      if (h.Trashed_At !== undefined && !archived) {
+        notesSheet.getRange(r + 1, h.Trashed_At + 1).setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+      }
+      notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+      return jsonResponse_({
+        success: true,
+        status: nextStatus,
+        message: archived ? "Note archived." : "Note unarchived."
+      });
+    }
+  }
+  return jsonResponse_({ success: false, message: "Note not found." });
+}
+
 function handleRestoreNote_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
@@ -2131,7 +2173,8 @@ function findNoteByIdAndOwner_(ss, noteId, ownerId) {
     var rowNoteId = String(data[r][nh.Note_ID] || "").trim();
     var rowOwnerId = String(data[r][nh.User_ID] || "").trim();
     if (rowNoteId === noteId && (!ownerId || rowOwnerId === ownerId)) {
-      var status = String(data[r][nh.Status] || "Active").trim() === "Trashed" ? "Trashed" : "Active";
+      var rawStatus = String(data[r][nh.Status] || "Active").trim();
+      var status = rawStatus === "Trashed" ? "Trashed" : (rawStatus === "Archived" ? "Archived" : "Active");
       return {
         sheet: notesSheet,
         headerMap: nh,
@@ -2552,7 +2595,7 @@ function handleListShares_(params) {
       var oId = String(nData[nr][nh.User_ID] || "").trim();
       if (!nId) continue;
       notesMap[oId + "::" + nId] = {
-        status: String(nData[nr][nh.Status] || "Active").trim() === "Trashed" ? "Trashed" : "Active",
+        status: (function (s) { return s === "Trashed" ? "Trashed" : (s === "Archived" ? "Archived" : "Active"); })(String(nData[nr][nh.Status] || "Active").trim()),
         note: {
           Title: cleanSheetText_(nData[nr][nh.Title], "Untitled Note"),
           Content: cleanSheetText_(nData[nr][nh.Content], ""),

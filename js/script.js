@@ -291,6 +291,11 @@ let notes = [];
 let sharedWithMe = [];
 let ownedSharesMap = new Map();
 let activeTab = "notes"; // 'notes' | 'shared' | 'trash' | 'profile'
+let selectedNoteIds = new Set();
+let selectionLongPressTimer = null;
+let selectionLongPressStart = null;
+let selectionSuppressClickUntil = 0;
+let selectionModalTarget = false;
 let selectedTags = [];
 let tagMatchMode = "any"; // 'any' | 'all'
 let selectedColor = "white";
@@ -1844,6 +1849,9 @@ async function restoreSessionOnLoad() {
 }
 
 function setWorkspaceTab(tab) {
+  if (typeof clearNoteSelection === "function" && selectedNoteIds.size > 0) {
+    clearNoteSelection({ skipRender: true });
+  }
   activeTab = tab;
   if (session) safeStorage.set("sheetkeep_active_tab", tab);
   const isNotes = tab === "notes";
@@ -2062,6 +2070,7 @@ async function logoutUser(options) {
   closeDeleteNoteModal();
   closeAllProfileSubpages({ force: true });
   if (typeof closeProfileAvatarSheet === "function") closeProfileAvatarSheet();
+  if (typeof clearNoteSelection === "function") clearNoteSelection({ skipRender: true });
 
   const badgeOut = document.getElementById("brand-badge-loggedout");
   const pillOut = document.getElementById("header-loggedout-pill");
@@ -3099,10 +3108,29 @@ function renderWorkspace() {
               : col.accent;
       card.appendChild(topBar);
 
+      if (selectedNoteIds.has(note.Note_ID)) {
+        card.classList.add("note-card-selected");
+        card.setAttribute("aria-selected", "true");
+      } else {
+        card.setAttribute("aria-selected", "false");
+      }
+
       const inner = document.createElement("div");
       inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 gap-3" + (isTrash ? "" : " cursor-pointer");
       if (!isTrash) {
+        bindNoteCardSelectionGestures(card, note.Note_ID);
         inner.addEventListener("click", (e) => {
+          if (Date.now() < selectionSuppressClickUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          if (selectedNoteIds.size > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleNoteSelection(note.Note_ID);
+            return;
+          }
           if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
           if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
           openEditModal(note, { mode: "edit" });
@@ -3431,7 +3459,8 @@ function renderWorkspace() {
     reconcileGridCards(grid, cardEntries);
   }
 
-  setupSortable(showDragHandle);
+  syncSelectionStateWithNotes();
+  setupSortable(showDragHandle && selectedNoteIds.size === 0);
 }
 
 function setupSortable(enabled) {
@@ -5989,6 +6018,10 @@ function openReminderModal() {
 function closeReminderModal() {
   const modal = document.getElementById("edit-reminder-modal");
   if (modal) modal.classList.add("hidden");
+  if (selectionModalTarget) {
+    selectionModalTarget = false;
+    return;
+  }
   syncEditChipBar();
 }
 
@@ -6005,6 +6038,7 @@ function openLabelsModal() {
 function closeLabelsModal() {
   const modal = document.getElementById("edit-labels-modal");
   if (modal) modal.classList.add("hidden");
+  selectionModalTarget = false;
 }
 
 function closeFindBar() {
@@ -6227,7 +6261,15 @@ function duplicateCurrentEditNote() {
   const remClose = document.getElementById("edit-reminder-modal-close");
   const remDone = document.getElementById("edit-reminder-done-btn");
   if (remClose) remClose.addEventListener("click", closeReminderModal);
-  if (remDone) remDone.addEventListener("click", closeReminderModal);
+  if (remDone) remDone.addEventListener("click", () => {
+    if (selectionModalTarget) {
+      const nextRem = editReminderAt;
+      closeReminderModal();
+      applyReminderToSelectedNotes(nextRem);
+      return;
+    }
+    closeReminderModal();
+  });
 
   // Labels modal
   const labClose = document.getElementById("edit-labels-close-btn");
@@ -6235,9 +6277,15 @@ function duplicateCurrentEditNote() {
   if (labClose) labClose.addEventListener("click", closeLabelsModal);
   if (labSave) labSave.addEventListener("click", () => {
     const input = document.getElementById("edit-labels-input");
+    const nextCat = (input && input.value.trim()) || "General";
+    if (selectionModalTarget) {
+      closeLabelsModal();
+      applyLabelsToSelectedNotes(nextCat);
+      return;
+    }
     const cat = document.getElementById("edit-category");
     if (cat && input) {
-      cat.value = input.value.trim() || "General";
+      cat.value = nextCat;
     }
     closeLabelsModal();
     syncEditChipBar();
@@ -7239,6 +7287,20 @@ if (changeUsernameForm) {
 
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  const selColorSheet = document.getElementById("note-selection-color-sheet");
+  if (selColorSheet && !selColorSheet.classList.contains("hidden")) {
+    closeSelectionColorSheet();
+    return;
+  }
+  const selMenu = document.getElementById("note-selection-menu");
+  if (selMenu && !selMenu.classList.contains("hidden")) {
+    closeSelectionMenu();
+    return;
+  }
+  if (selectedNoteIds.size > 0 && !selectionModalTarget) {
+    clearNoteSelection();
+    return;
+  }
   if (profileAvatarSheet && !profileAvatarSheet.classList.contains("hidden")) {
     closeProfileAvatarSheet();
     return;
@@ -8452,6 +8514,706 @@ window.addEventListener("online", () => {
   verifyActiveSessionNow(true);
   runBackgroundDataSync();
 });
+
+// =========================================================================
+// LONG-PRESS CONTEXTUAL MULTI-SELECT BAR & BATCH ACTIONS
+// =========================================================================
+function cancelSelectionLongPress() {
+  if (selectionLongPressTimer) {
+    window.clearTimeout(selectionLongPressTimer);
+    selectionLongPressTimer = null;
+  }
+  selectionLongPressStart = null;
+}
+
+function getSelectedActiveNotes() {
+  if (selectedNoteIds.size === 0) return [];
+  return notes.filter((n) => n && n.Status === "Active" && selectedNoteIds.has(n.Note_ID));
+}
+
+function openSelectionMenu() {
+  const menu = document.getElementById("note-selection-menu");
+  const trigger = document.getElementById("sel-bar-more-btn");
+  if (!menu) return;
+  menu.classList.remove("hidden");
+  if (trigger) trigger.setAttribute("aria-expanded", "true");
+}
+
+function closeSelectionMenu() {
+  const menu = document.getElementById("note-selection-menu");
+  const trigger = document.getElementById("sel-bar-more-btn");
+  if (menu) menu.classList.add("hidden");
+  if (trigger) trigger.setAttribute("aria-expanded", "false");
+}
+
+function toggleSelectionMenu() {
+  const menu = document.getElementById("note-selection-menu");
+  if (!menu) return;
+  if (menu.classList.contains("hidden")) openSelectionMenu();
+  else closeSelectionMenu();
+}
+
+function renderSelectionUI() {
+  const bar = document.getElementById("note-selection-bar");
+  const countEl = document.getElementById("sel-bar-count");
+  const pinBtn = document.getElementById("sel-bar-pin-btn");
+  const selected = getSelectedActiveNotes();
+  const count = selected.length;
+  const active = count > 0 && activeTab !== "trash" && activeTab !== "profile" && activeTab !== "shared";
+
+  if (bar) {
+    bar.classList.toggle("hidden", !active);
+  }
+  document.body.classList.toggle("note-selection-active", active);
+  if (!active) {
+    closeSelectionMenu();
+    closeSelectionColorSheet();
+  }
+  if (countEl) {
+    countEl.textContent = String(count);
+  }
+  if (pinBtn && active) {
+    const allPinned = selected.every((n) => isNotePinned(n));
+    pinBtn.setAttribute("aria-pressed", String(allPinned));
+    pinBtn.title = allPinned ? "Unpin" : "Pin";
+    pinBtn.setAttribute("aria-label", allPinned ? "Unpin selected notes" : "Pin selected notes");
+  }
+
+  document.querySelectorAll("#notes-grid .note-card[data-note-id]").forEach((card) => {
+    const id = card.dataset.noteId;
+    const isSel = active && selectedNoteIds.has(id);
+    card.classList.toggle("note-card-selected", isSel);
+    card.setAttribute("aria-selected", String(isSel));
+  });
+}
+
+function syncSelectionStateWithNotes() {
+  if (selectedNoteIds.size > 0) {
+    const validIds = new Set(notes.filter((n) => n && n.Status === "Active").map((n) => n.Note_ID));
+    Array.from(selectedNoteIds).forEach((id) => {
+      if (!validIds.has(id)) selectedNoteIds.delete(id);
+    });
+  }
+  renderSelectionUI();
+}
+
+function clearNoteSelection(options) {
+  cancelSelectionLongPress();
+  selectedNoteIds.clear();
+  closeSelectionMenu();
+  closeSelectionColorSheet();
+  renderSelectionUI();
+  if (!(options && options.skipRender)) {
+    const query = ((document.getElementById("search-input") && document.getElementById("search-input").value) || "").trim();
+    const showDragHandle = activeTab === "notes" && !query && selectedTags.length === 0 && notes.filter((n) => n.Status === "Active").length > 1;
+    setupSortable(showDragHandle);
+  }
+}
+
+function toggleNoteSelection(noteId) {
+  if (!noteId) return;
+  if (selectedNoteIds.has(noteId)) {
+    selectedNoteIds.delete(noteId);
+  } else {
+    selectedNoteIds.add(noteId);
+  }
+  renderSelectionUI();
+  if (selectedNoteIds.size === 0) {
+    clearNoteSelection();
+  } else {
+    setupSortable(false);
+  }
+}
+
+function bindNoteCardSelectionGestures(card, noteId) {
+  if (!card || !noteId || card.dataset.selBound === "1") return;
+  card.dataset.selBound = "1";
+
+  card.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (activeTab !== "notes") return;
+    if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
+    cancelSelectionLongPress();
+    selectionLongPressStart = { x: e.clientX, y: e.clientY, noteId, pointerId: e.pointerId };
+    selectionLongPressTimer = window.setTimeout(() => {
+      selectionLongPressTimer = null;
+      if (!selectionLongPressStart) return;
+      const targetId = selectionLongPressStart.noteId;
+      selectionLongPressStart = null;
+      selectionSuppressClickUntil = Date.now() + 650;
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try { navigator.vibrate(15); } catch (err) {}
+      }
+      if (window.getSelection) {
+        try { window.getSelection().removeAllRanges(); } catch (err) {}
+      }
+      selectedNoteIds.add(targetId);
+      renderSelectionUI();
+      setupSortable(false);
+    }, 450);
+  });
+
+  card.addEventListener("pointermove", (e) => {
+    if (!selectionLongPressStart || !selectionLongPressTimer) return;
+    const dx = e.clientX - selectionLongPressStart.x;
+    const dy = e.clientY - selectionLongPressStart.y;
+    if (Math.hypot(dx, dy) > 10) {
+      cancelSelectionLongPress();
+    }
+  });
+
+  card.addEventListener("pointerup", cancelSelectionLongPress);
+  card.addEventListener("pointercancel", cancelSelectionLongPress);
+  card.addEventListener("pointerleave", (e) => {
+    if (e.pointerType === "mouse") cancelSelectionLongPress();
+  });
+
+  card.addEventListener("contextmenu", (e) => {
+    if (selectionLongPressTimer || selectedNoteIds.size > 0 || Date.now() < selectionSuppressClickUntil) {
+      e.preventDefault();
+    }
+  });
+
+  // In active selection mode, tapping anywhere on a card toggles its selection
+  // rather than triggering nested pin/edit/share/delete/tag buttons.
+  card.addEventListener("click", (e) => {
+    if (Date.now() < selectionSuppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (selectedNoteIds.size > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleNoteSelection(noteId);
+    }
+  }, true);
+}
+
+async function togglePinSelectedNotes() {
+  if (!session) return;
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const nextPinned = !selected.every((n) => isNotePinned(n));
+  const ids = new Set(selected.map((n) => n.Note_ID));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+
+  notes = notes.map((n) =>
+    ids.has(n.Note_ID)
+      ? Object.assign({}, n, {
+          Pinned: nextPinned,
+          Updated_At: istNow,
+          _localPinDirty: n.Note_ID.startsWith("TEMP_") ? true : n._localPinDirty
+        })
+      : n
+  );
+  selected.forEach((n) => setPinOverride(n.Note_ID, nextPinned));
+  saveCache();
+  renderWorkspace();
+  notify(
+    "success",
+    nextPinned ? (selected.length > 1 ? selected.length + " Notes Pinned" : "Pinned to Top") : (selected.length > 1 ? selected.length + " Notes Unpinned" : "Unpinned"),
+    nextPinned ? "Selected note(s) pinned to top." : "Selected note(s) unpinned.",
+    2600
+  );
+
+  if (navigator.onLine === false) return;
+  for (const item of selected) {
+    const targetId = await resolveServerNoteId(item.Note_ID);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "pin",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      pinned: String(nextPinned)
+    }).then((res) => {
+      if (res && res.success) clearPinOverride(targetId);
+    }).catch(() => {});
+  }
+}
+
+function openSelectionReminderModal() {
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const modal = document.getElementById("edit-reminder-modal");
+  if (!modal) return;
+  selectionModalTarget = true;
+  editReminderOpen = true;
+  editReminderAt = selected.length === 1 ? getNoteReminderAt(selected[0]) : "";
+  editReminderSource = editReminderAt ? "custom" : "none";
+  syncReminderControls("edit", editReminderAt, true);
+  modal.classList.remove("hidden");
+}
+
+async function applyReminderToSelectedNotes(nextReminderAt) {
+  if (!session) return;
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const normRem = nextReminderAt ? getNoteReminderAt({ Reminder_At: nextReminderAt }) : "";
+  const ids = new Set(selected.map((n) => n.Note_ID));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+
+  notes = notes.map((n) =>
+    ids.has(n.Note_ID)
+      ? Object.assign({}, n, {
+          Reminder_At: normRem,
+          Reminder_Sent: "No",
+          Reminder_Error: "",
+          Updated_At: istNow
+        })
+      : n
+  );
+  selected.forEach((n) => setReminderOverride(n.Note_ID, normRem));
+  clearNoteSelection({ skipRender: true });
+  saveCache();
+  renderWorkspace();
+  notify(
+    normRem ? "success" : "info",
+    normRem ? "Reminder Set" : "Reminder Cleared",
+    normRem
+      ? "Scheduled for " + formatReminderLabelText(normRem).replace(/^Due · /, "") + "."
+      : "Removed reminder from selected note(s).",
+    3000
+  );
+
+  if (navigator.onLine === false) return;
+  const subId = normRem
+    ? await waitForOneSignalSubscriptionId(2500)
+    : getOneSignalSubscriptionId();
+  for (const item of selected) {
+    const targetId = await resolveServerNoteId(item.Note_ID);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "reminder",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      reminderAt: normRem,
+      subscriptionId: subId
+    }).then((res) => {
+      if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
+        clearReminderOverride(targetId);
+      }
+    }).catch((err) => {
+      console.error("[Reminders] Batch reminder update error:", err);
+    });
+  }
+}
+
+function openSelectionColorSheet() {
+  const sheet = document.getElementById("note-selection-color-sheet");
+  if (!sheet) return;
+  closeSelectionMenu();
+  renderSelectionColorControls();
+  sheet.classList.remove("hidden");
+}
+
+function closeSelectionColorSheet() {
+  const sheet = document.getElementById("note-selection-color-sheet");
+  if (sheet) sheet.classList.add("hidden");
+}
+
+function renderSelectionColorControls() {
+  const themes = window.SheetKeepThemes;
+  const colorRow = document.getElementById("sel-color-row");
+  const bgRow = document.getElementById("sel-bg-row");
+  const selected = getSelectedActiveNotes();
+  if (!themes || selected.length === 0) return;
+
+  const firstColor = selected[0].Color || "white";
+  const sharedColor = selected.every((n) => (n.Color || "white") === firstColor) ? firstColor : "";
+  const firstMeta = getNoteMeta(selected[0].Note_ID);
+  const firstBg = (firstMeta && firstMeta.background) || "none";
+  const sharedBg = selected.every((n) => ((getNoteMeta(n.Note_ID) || {}).background || "none") === firstBg) ? firstBg : "";
+  const light = isLightMode();
+
+  if (colorRow) {
+    colorRow.textContent = "";
+    themes.SHEET_COLORS.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = sharedColor === c.key;
+      btn.className = "keep-swatch-btn shrink-0 " + (active ? "is-active" : "");
+      btn.title = c.label;
+      btn.setAttribute("aria-label", "Color " + c.label);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.style.backgroundColor = light ? c.swatchLight : c.swatchDark;
+      btn.style.border = light ? "1.5px solid rgba(15,23,42,0.18)" : "1.5px solid rgba(255,255,255,0.22)";
+      if (c.isNone) {
+        btn.innerHTML =
+          '<svg class="h-5 w-5" style="color:' + (light ? "#1f2937" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
+      }
+      if (active) {
+        const badge = document.createElement("span");
+        badge.className = "keep-check-badge";
+        badge.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>';
+        btn.appendChild(badge);
+      }
+      btn.addEventListener("click", () => {
+        applyColorToSelectedNotes(c.key);
+        renderSelectionColorControls();
+      });
+      colorRow.appendChild(btn);
+    });
+  }
+
+  if (bgRow) {
+    bgRow.textContent = "";
+    themes.BACKGROUNDS.forEach((b) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = sharedBg === b.key;
+      btn.className = "keep-bg-btn shrink-0 " + (active ? "is-active" : "");
+      btn.title = b.label;
+      btn.setAttribute("aria-label", "Background " + b.label);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.style.border = light ? "1.5px solid rgba(15,23,42,0.16)" : "1.5px solid rgba(255,255,255,0.22)";
+      if (b.isNone) {
+        btn.style.backgroundColor = light ? "#ffffff" : "#1f2937";
+        btn.innerHTML =
+          '<svg class="h-6 w-6 opacity-70" style="color:' + (light ? "#334155" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="4" y1="20" x2="20" y2="4"/></svg>';
+      } else {
+        btn.style.backgroundImage = 'url("' + b.thumbUrl + '")';
+      }
+      if (active) {
+        const badge = document.createElement("span");
+        badge.className = "keep-check-badge";
+        badge.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>';
+        btn.appendChild(badge);
+      }
+      btn.addEventListener("click", () => {
+        applyBackgroundToSelectedNotes(b.key);
+        renderSelectionColorControls();
+      });
+      bgRow.appendChild(btn);
+    });
+  }
+}
+
+async function applyColorToSelectedNotes(colorKey) {
+  if (!session) return;
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const ids = new Set(selected.map((n) => n.Note_ID));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+  notes = notes.map((n) =>
+    ids.has(n.Note_ID) ? Object.assign({}, n, { Color: colorKey, Updated_At: istNow }) : n
+  );
+  saveCache();
+  renderWorkspace();
+
+  if (navigator.onLine === false) return;
+  for (const item of selected) {
+    const targetId = await resolveServerNoteId(item.Note_ID);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "edit",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      color: colorKey
+    }).catch(() => {});
+  }
+}
+
+function applyBackgroundToSelectedNotes(bgKey) {
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  selected.forEach((item) => {
+    setNoteMeta(item.Note_ID, { background: bgKey });
+  });
+  saveCache();
+  renderWorkspace();
+}
+
+function openSelectionLabelsModal() {
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const modal = document.getElementById("edit-labels-modal");
+  const input = document.getElementById("edit-labels-input");
+  if (!modal || !input) return;
+  selectionModalTarget = true;
+  const firstCat = selected[0].Category || "General";
+  const allSame = selected.every((n) => (n.Category || "General") === firstCat);
+  input.value = allSame && firstCat !== "General" ? firstCat : "";
+  modal.classList.remove("hidden");
+  window.setTimeout(() => input.focus(), 50);
+}
+
+async function applyLabelsToSelectedNotes(nextCategory) {
+  if (!session) return;
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const cleanCat = String(nextCategory || "").trim() || "General";
+  const ids = new Set(selected.map((n) => n.Note_ID));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+
+  notes = notes.map((n) =>
+    ids.has(n.Note_ID) ? Object.assign({}, n, { Category: cleanCat, Updated_At: istNow }) : n
+  );
+  clearNoteSelection({ skipRender: true });
+  saveCache();
+  renderWorkspace();
+  notify("success", "Labels Updated", "Updated labels for " + (selected.length > 1 ? selected.length + " notes." : "selected note."), 2400);
+
+  if (navigator.onLine === false) return;
+  for (const item of selected) {
+    const targetId = await resolveServerNoteId(item.Note_ID);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "edit",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      category: cleanCat
+    }).catch(() => {});
+  }
+}
+
+async function archiveSelectedNotes() {
+  if (!session) return;
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const snapshot = selected.map((n) => ({ id: n.Note_ID, pinned: isNotePinned(n) }));
+  const ids = new Set(snapshot.map((s) => s.id));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+
+  notes = notes.map((n) =>
+    ids.has(n.Note_ID)
+      ? Object.assign({}, n, { Status: "Archived", Pinned: false, Updated_At: istNow })
+      : n
+  );
+  clearNoteSelection({ skipRender: true });
+  saveCache();
+  renderWorkspace();
+
+  notify(
+    "info",
+    snapshot.length > 1 ? snapshot.length + " Notes Archived" : "Note Archived",
+    "Moved out of your active notes.",
+    5200,
+    {
+      actions: [
+        {
+          label: "Undo",
+          onClick: () => unarchiveNoteSnapshot(snapshot)
+        }
+      ]
+    }
+  );
+
+  if (navigator.onLine === false) return;
+  for (const item of snapshot) {
+    const targetId = await resolveServerNoteId(item.id);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "archive",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      archived: "true"
+    }).catch(() => {});
+  }
+}
+
+async function unarchiveNoteSnapshot(snapshot) {
+  if (!session || !Array.isArray(snapshot) || snapshot.length === 0) return;
+  const mapById = new Map(snapshot.map((s) => [s.id, s]));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+
+  notes = notes.map((n) => {
+    const entry = mapById.get(n.Note_ID);
+    if (!entry) return n;
+    return Object.assign({}, n, { Status: "Active", Pinned: Boolean(entry.pinned), Updated_At: istNow });
+  });
+  saveCache();
+  renderWorkspace();
+  notify("success", "Restored", snapshot.length > 1 ? snapshot.length + " notes returned to Active Notes." : "Note returned to Active Notes.", 2400);
+
+  if (navigator.onLine === false) return;
+  for (const item of snapshot) {
+    const targetId = await resolveServerNoteId(item.id);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "archive",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      archived: "false"
+    }).catch(() => {});
+  }
+}
+
+async function deleteSelectedNotes() {
+  if (!session) return;
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const ids = new Set(selected.map((n) => n.Note_ID));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+  selected.forEach((n) => {
+    clearPinOverride(n.Note_ID);
+    clearReminderOverride(n.Note_ID);
+  });
+  notes = notes.map((n) =>
+    ids.has(n.Note_ID)
+      ? Object.assign({}, n, { Status: "Trashed", Pinned: false, Reminder_At: "", Trashed_At: istNow, Updated_At: istNow })
+      : n
+  );
+  clearNoteSelection({ skipRender: true });
+  saveCache();
+  renderWorkspace();
+  notify("info", "Moved to Recycle Bin", selected.length > 1 ? selected.length + " notes moved to Recycle Bin (auto-deletes in 30 days)." : "Moved to Recycle Bin (auto-deletes in 30 days).");
+
+  if (navigator.onLine === false) return;
+  for (const item of selected) {
+    const targetId = await resolveServerNoteId(item.Note_ID);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "trash",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId
+    }).catch(() => {});
+  }
+}
+
+function copySelectedNotes() {
+  if (!session) return;
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  const istNow = formatIST(new Date());
+  const createdCopies = [];
+
+  notes.forEach((n) => {
+    if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order || 0) + selected.length;
+  });
+
+  selected.forEach((orig, idx) => {
+    const copyId = "TEMP_" + Date.now() + "_" + idx + "_" + Math.random().toString(36).slice(2, 6);
+    const title = (String(orig.Title || "").trim() || "Untitled Note") + " (Copy)";
+    const category = String(orig.Category || "").trim() || "General";
+    const content = String(orig.Content || "").trim();
+    const color = orig.Color || "white";
+    const copyNote = {
+      Note_ID: copyId,
+      User_ID: session.userId,
+      Date_Time: istNow,
+      Updated_At: istNow,
+      Title: title,
+      Category: category,
+      Content: content,
+      Color: color,
+      Status: "Active",
+      Trashed_At: "N/A",
+      Sort_Order: idx,
+      Pinned: false,
+      Reminder_At: ""
+    };
+    const origMeta = getNoteMeta(orig.Note_ID);
+    if (origMeta) {
+      setNoteMeta(copyId, {
+        background: origMeta.background || "none",
+        attachments: Array.isArray(origMeta.attachments) ? origMeta.attachments.slice() : []
+      });
+    }
+    createdCopies.push(copyNote);
+  });
+
+  notes = createdCopies.concat(notes);
+  clearNoteSelection({ skipRender: true });
+  saveCache();
+  renderWorkspace();
+  notify(
+    "success",
+    createdCopies.length > 1 ? createdCopies.length + " Notes Copied" : "Note Copied",
+    createdCopies.length === 1 ? 'Created "' + createdCopies[0].Title + '".' : "Copies added to your active notes."
+  );
+
+  if (navigator.onLine !== false) {
+    createdCopies.forEach((copy) => {
+      syncCreateNoteToServer(copy.Note_ID, {
+        title: copy.Title,
+        category: copy.Category,
+        content: copy.Content,
+        color: copy.Color,
+        pinned: false,
+        reminderAt: ""
+      });
+    });
+  }
+}
+
+async function sendSelectedNotes() {
+  const selected = getSelectedActiveNotes();
+  if (selected.length === 0) return;
+  closeSelectionMenu();
+  if (selected.length === 1) {
+    const note = selected[0];
+    clearNoteSelection();
+    await shareNoteText(note);
+    return;
+  }
+  const combined = selected
+    .map((n) => {
+      const t = String(n.Title || "").trim() || "Untitled Note";
+      const c = String(n.Content || "").trim();
+      return c ? t + "\n" + c : t;
+    })
+    .join("\n\n---\n\n");
+  clearNoteSelection();
+  await shareNoteText({ Title: selected.length + " Notes", Content: combined });
+}
+
+(function wireNoteSelectionBar() {
+  const closeBtn = document.getElementById("sel-bar-close-btn");
+  const pinBtn = document.getElementById("sel-bar-pin-btn");
+  const remBtn = document.getElementById("sel-bar-reminder-btn");
+  const colBtn = document.getElementById("sel-bar-color-btn");
+  const labBtn = document.getElementById("sel-bar-labels-btn");
+  const moreBtn = document.getElementById("sel-bar-more-btn");
+
+  const menuArchive = document.getElementById("sel-menu-archive-btn");
+  const menuDelete = document.getElementById("sel-menu-delete-btn");
+  const menuCopy = document.getElementById("sel-menu-copy-btn");
+  const menuSend = document.getElementById("sel-menu-send-btn");
+
+  const colorSheet = document.getElementById("note-selection-color-sheet");
+  const colorClose = document.getElementById("sel-color-sheet-close-btn");
+
+  if (closeBtn) closeBtn.addEventListener("click", () => clearNoteSelection());
+  if (pinBtn) pinBtn.addEventListener("click", () => { closeSelectionMenu(); togglePinSelectedNotes(); });
+  if (remBtn) remBtn.addEventListener("click", () => { closeSelectionMenu(); openSelectionReminderModal(); });
+  if (colBtn) colBtn.addEventListener("click", openSelectionColorSheet);
+  if (labBtn) labBtn.addEventListener("click", () => { closeSelectionMenu(); openSelectionLabelsModal(); });
+  if (moreBtn) moreBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleSelectionMenu(); });
+
+  if (menuArchive) menuArchive.addEventListener("click", () => { closeSelectionMenu(); archiveSelectedNotes(); });
+  if (menuDelete) menuDelete.addEventListener("click", () => { closeSelectionMenu(); deleteSelectedNotes(); });
+  if (menuCopy) menuCopy.addEventListener("click", () => { closeSelectionMenu(); copySelectedNotes(); });
+  if (menuSend) menuSend.addEventListener("click", () => { sendSelectedNotes(); });
+
+  if (colorClose) colorClose.addEventListener("click", closeSelectionColorSheet);
+  if (colorSheet) {
+    colorSheet.addEventListener("click", (e) => {
+      if (e.target === colorSheet) closeSelectionColorSheet();
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const menu = document.getElementById("note-selection-menu");
+    if (!menu || menu.classList.contains("hidden")) return;
+    if (menu.contains(e.target) || (moreBtn && moreBtn.contains(e.target))) return;
+    closeSelectionMenu();
+  });
+})();
 
 startISTClock();
 restoreSessionOnLoad();

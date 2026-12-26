@@ -1980,3 +1980,175 @@ html.light-mode #profile-avatar-sheet .avatar-sheet-row:hover {
 html.light-mode #profile-avatar-sheet .avatar-sheet-row-icon {
   color: #6b7280 !important;
 }
+
+/* =========================================================================
+   Long-Press Contextual Note Selection Bar & Overflow Menu
+   ========================================================================= */
+#note-selection-bar {
+  background-color: #151b2b;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.32);
+  animation: sel-bar-enter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sel-bar-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#note-selection-bar .sel-bar-btn {
+  color: #e2e8f0;
+  background-color: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#note-selection-bar .sel-bar-btn:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+#note-selection-bar .sel-bar-btn:active {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+#note-selection-bar .sel-bar-count {
+  color: #f8fafc;
+}
+
+#note-selection-menu {
+  background-color: #1c2438;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f1f5f9;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  transform-origin: top right;
+  animation: sel-menu-enter 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sel-menu-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+#note-selection-menu .sel-menu-item {
+  color: #f1f5f9;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+#note-selection-menu .sel-menu-item:hover,
+#note-selection-menu .sel-menu-item:focus-visible {
+  background-color: rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+
+#note-selection-menu .sel-menu-item:active {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Selected Note Card Outline Ring */
+.note-card[data-note-id] {
+  -webkit-touch-callout: none;
+}
+
+body.note-selection-active .note-card[data-note-id] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.note-card.note-card-selected {
+  border-color: #818cf8 !important;
+  box-shadow: 0 0 0 1.5px #818cf8, 0 8px 20px rgba(0, 0, 0, 0.28) !important;
+}
+
+/* Selection Color / Background Sheet */
+#note-selection-color-sheet:not(.hidden) .sel-color-sheet-panel {
+  animation: avatar-sheet-slide-up 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Light Mode — matches reference screenshots */
+html.light-mode #note-selection-bar {
+  background-color: #f4f5fa;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  color: #1f2229;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+html.light-mode #note-selection-bar .sel-bar-btn {
+  color: #414650;
+}
+
+html.light-mode #note-selection-bar .sel-bar-btn:hover {
+  background-color: rgba(15, 23, 42, 0.06);
+}
+
+html.light-mode #note-selection-bar .sel-bar-btn:active {
+  background-color: rgba(15, 23, 42, 0.12);
+}
+
+html.light-mode #note-selection-bar .sel-bar-count,
+html.light-mode #note-selection-bar #sel-bar-close-btn {
+  color: #1c1f26;
+}
+
+html.light-mode #note-selection-menu {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  color: #1c1f26;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+html.light-mode #note-selection-menu .sel-menu-item {
+  color: #1c1f26;
+}
+
+html.light-mode #note-selection-menu .sel-menu-item:hover,
+html.light-mode #note-selection-menu .sel-menu-item:focus-visible {
+  background-color: #f3f4f8;
+}
+
+html.light-mode #note-selection-menu .sel-menu-item:active {
+  background-color: #e7eaf2;
+}
+
+html.light-mode .note-card.note-card-selected {
+  border-color: #3e507b !important;
+  box-shadow: 0 0 0 1px #3e507b, 0 4px 12px rgba(15, 23, 42, 0.08) !important;
+}
+
+html.light-mode #note-selection-color-sheet {
+  background-color: rgba(15, 23, 42, 0.42) !important;
+}
+
+html.light-mode #note-selection-color-panel {
+  background-color: #ffffff !important;
+  color: #111827 !important;
+  box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.14) !important;
+}
+
+html.light-mode #note-selection-color-panel .sel-sheet-handle {
+  background-color: #8b919c !important;
+}
+
+html.light-mode #note-selection-color-panel h2,
+html.light-mode #note-selection-color-panel #sel-color-sheet-close-btn,
+html.light-mode #note-selection-color-panel p {
+  color: #111827 !important;
+}
+
+html.light-mode #note-selection-color-panel #sel-color-sheet-close-btn:hover {
+  background-color: #f1f5f9 !important;
+}

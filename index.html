@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=82" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=83" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=82" />
+  <link rel="stylesheet" href="./css/style.css?v=83" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -231,6 +231,56 @@
       </div>
     </div>
   </header>
+
+  <!-- Contextual Multi-Select Action Bar (shown on long-press of a note card) -->
+  <div id="note-selection-bar" class="hidden fixed top-0 left-0 right-0 z-50 h-[60px] px-2 sm:px-4 flex items-center justify-between gap-2 select-none" role="toolbar" aria-label="Selected notes actions">
+    <div class="flex items-center gap-3 sm:gap-4 min-w-0">
+      <button type="button" id="sel-bar-close-btn" aria-label="Clear selection" class="sel-bar-btn h-10 w-10 rounded-full flex items-center justify-center transition-colors shrink-0">
+        <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </svg>
+      </button>
+      <span id="sel-bar-count" class="sel-bar-count text-[21px] font-normal leading-none tabular-nums">1</span>
+    </div>
+
+    <div class="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+      <button type="button" id="sel-bar-pin-btn" aria-label="Pin or unpin selected notes" title="Pin" class="sel-bar-btn h-10 w-10 rounded-full flex items-center justify-center transition-colors">
+        <svg id="sel-bar-pin-icon" class="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/>
+        </svg>
+      </button>
+      <button type="button" id="sel-bar-reminder-btn" aria-label="Set reminder for selected notes" title="Reminder" class="sel-bar-btn h-10 w-10 rounded-full flex items-center justify-center transition-colors">
+        <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-2 1H8v-6c0-2.48 1.51-4.5 4-4.5s4 2.02 4 4.5v6z"/>
+          <path d="M13 10h2v2h-2v2h-2v-2H9v-2h2V8h2v2z"/>
+        </svg>
+      </button>
+      <button type="button" id="sel-bar-color-btn" aria-label="Change color or background" title="Color" class="sel-bar-btn h-10 w-10 rounded-full flex items-center justify-center transition-colors">
+        <svg class="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.2-.64-1.67-.08-.1-.13-.21-.13-.33 0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9zm5.5 11c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm-3-4c-.83 0-1.5-.67-1.5-1.5S13.67 6 14.5 6s1.5.67 1.5 1.5S15.33 9 14.5 9zM5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S7.33 13 6.5 13 5 12.33 5 11.5zm6-4c0 .83-.67 1.5-1.5 1.5S8 8.33 8 7.5 8.67 6 9.5 6s1.5.67 1.5 1.5z"/>
+        </svg>
+      </button>
+      <button type="button" id="sel-bar-labels-btn" aria-label="Edit labels for selected notes" title="Labels" class="sel-bar-btn h-10 w-10 rounded-full flex items-center justify-center transition-colors">
+        <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16zM16 17H5V7h11l3.55 5L16 17z"/>
+        </svg>
+      </button>
+      <button type="button" id="sel-bar-more-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="note-selection-menu" title="More" class="sel-bar-btn h-10 w-10 rounded-full flex items-center justify-center transition-colors">
+        <svg class="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Contextual Selection Overflow Menu (opened from ⋮ button) -->
+  <div id="note-selection-menu" class="hidden fixed top-[8px] right-[8px] z-[58] w-[206px] rounded-[10px] py-2 select-none" role="menu" aria-label="More note actions">
+    <button type="button" id="sel-menu-archive-btn" role="menuitem" class="sel-menu-item w-full text-left px-5 py-3.5 text-[16px] font-normal leading-tight transition-colors">Archive</button>
+    <button type="button" id="sel-menu-delete-btn" role="menuitem" class="sel-menu-item w-full text-left px-5 py-3.5 text-[16px] font-normal leading-tight transition-colors">Delete</button>
+    <button type="button" id="sel-menu-copy-btn" role="menuitem" class="sel-menu-item w-full text-left px-5 py-3.5 text-[16px] font-normal leading-tight transition-colors">Make a copy</button>
+    <button type="button" id="sel-menu-send-btn" role="menuitem" class="sel-menu-item w-full text-left px-5 py-3.5 text-[16px] font-normal leading-tight transition-colors">Send</button>
+  </div>
 
   <!-- Offline Detection Banner (Auto-shown when offline, auto-hidden when reconnected) -->
   <div id="offline-banner" role="alert" aria-live="assertive" aria-hidden="true" class="hidden fixed top-[60px] sm:top-[70px] left-0 right-0 z-40 w-full border-b border-amber-500/40 bg-[#2A1B08]/95 backdrop-blur-md text-amber-200 shadow-lg shadow-black/30">
@@ -1978,15 +2028,33 @@
     </div>
   </div>
 
+  <!-- Selection Color / Background Bottom Sheet -->
+  <div id="note-selection-color-sheet" class="hidden fixed inset-0 z-[64] flex items-end justify-center bg-black/45 transition-opacity" role="dialog" aria-modal="true" aria-label="Note color and background">
+    <div id="note-selection-color-panel" class="sel-color-sheet-panel w-full sm:max-w-[500px] rounded-t-[26px] bg-[#151B2B] text-slate-100 shadow-2xl px-4 sm:px-5 pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div class="flex justify-center pb-2.5" aria-hidden="true">
+        <span class="sel-sheet-handle block h-1 w-9 rounded-full bg-slate-500/60"></span>
+      </div>
+      <div class="flex items-center justify-between gap-2 pb-3">
+        <h2 class="text-[16px] font-semibold">Color</h2>
+        <button type="button" id="sel-color-sheet-close-btn" aria-label="Close color picker" class="h-9 w-9 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="sel-color-row" class="flex items-center gap-2.5 overflow-x-auto pb-2 no-scrollbar"></div>
+      <p class="text-[12px] font-medium opacity-70 pt-2 pb-2">Background</p>
+      <div id="sel-bg-row" class="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar"></div>
+    </div>
+  </div>
+
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=82"></script>
-  <script src="./js/pwa.js?v=82"></script>
-  <script src="./js/workspace-utils.js?v=82"></script>
-  <script src="./js/note-backgrounds.js?v=82"></script>
-  <script type="module" src="./js/drive-upload.js?v=82"></script>
-  <script src="./js/script.js?v=82"></script>
+  <script src="./js/auth-session.js?v=83"></script>
+  <script src="./js/pwa.js?v=83"></script>
+  <script src="./js/workspace-utils.js?v=83"></script>
+  <script src="./js/note-backgrounds.js?v=83"></script>
+  <script type="module" src="./js/drive-upload.js?v=83"></script>
+  <script src="./js/script.js?v=83"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
