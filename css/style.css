@@ -709,13 +709,22 @@ html.light-mode .note-card:hover {
   color: var(--keep-text);
 }
 
-.keep-format-strip .edit-fmt-btn:hover {
+.keep-format-strip .edit-fmt-btn:hover:not(:disabled) {
   background-color: var(--keep-hover);
 }
 
 .keep-format-strip .edit-fmt-btn[aria-pressed="true"] {
   background-color: var(--keep-accent-ring) !important;
   color: #ffffff !important;
+}
+
+.keep-format-strip .edit-fmt-divider {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.keep-format-strip .edit-fmt-size-label {
+  color: var(--keep-text);
+  opacity: 0.78;
 }
 
 @keyframes keepSheetUp {
@@ -1355,17 +1364,31 @@ html.light-mode #edit-view-category {
 }
 
 html.light-mode #edit-format-toolbar {
-  background-color: #f1f5f9 !important;
-  border-color: rgba(15, 23, 42, 0.12) !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+
+html.light-mode #edit-format-toolbar .keep-format-strip {
+  background-color: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12) !important;
 }
 
 html.light-mode #edit-format-toolbar .edit-fmt-btn {
   color: #334155 !important;
 }
 
-html.light-mode #edit-format-toolbar .edit-fmt-btn:hover {
+html.light-mode #edit-format-toolbar .edit-fmt-btn:hover:not(:disabled) {
   background-color: #e2e8f0 !important;
   color: #0f172a !important;
+}
+
+html.light-mode #edit-format-toolbar .edit-fmt-divider {
+  background-color: rgba(15, 23, 42, 0.14) !important;
+}
+
+html.light-mode #edit-format-toolbar .edit-fmt-size-label {
+  color: #334155 !important;
 }
 
 #edit-format-toolbar .edit-fmt-btn[aria-pressed="true"] {

@@ -304,6 +304,11 @@ let selectedReminderAt = "";
 let composerReminderOpen = false;
 let editColor = "white";
 let editBackground = "none";
+let editFontSize = 15;
+let editHistory = [];
+let editHistoryIndex = -1;
+let editHistoryApplying = false;
+let editHistoryInputTimer = null;
 let editAttachments = [];
 let editChecklistMode = false;
 let editChecklistItems = [];
@@ -760,10 +765,14 @@ function getNoteMeta(noteId) {
   const map = loadNoteMetaOverrides(session.userId);
   const entry = map[noteId];
   if (!entry || typeof entry !== "object") return { background: "none", attachments: [] };
-  return {
+  const out = {
     background: String(entry.background || "none"),
     attachments: Array.isArray(entry.attachments) ? entry.attachments : []
   };
+  if (entry.fontSize !== undefined && entry.fontSize !== null) {
+    out.fontSize = entry.fontSize;
+  }
+  return out;
 }
 
 function setNoteMeta(noteId, partial) {
@@ -4277,6 +4286,8 @@ function openEditModal(note, options) {
   editColor = note.Color || "white";
   const meta = getNoteMeta(note.Note_ID);
   editBackground = note.Background || meta.background || "none";
+  editFontSize = normalizeEditFontSize(meta && meta.fontSize);
+  applyEditFontSize(editFontSize, { skipHistory: true });
   editAttachments = Array.isArray(note.Attachments)
     ? note.Attachments.slice()
     : Array.isArray(meta.attachments)
@@ -4323,6 +4334,7 @@ function openEditModal(note, options) {
   }
 
   setEditModalMode("edit");
+  resetEditHistory();
   editInitialSnapshot = getEditNoteSnapshotKey();
 
   if (options && options.openReminder && !isCollab) {
@@ -5277,6 +5289,164 @@ function isSelectionInsideEditEditor() {
   return Boolean(node && (node === editor || editor.contains(node)));
 }
 
+const EDIT_FONT_SIZE_STEPS = [12, 13, 14, 15, 16, 18, 20, 22, 24, 28];
+const DEFAULT_EDIT_FONT_SIZE = 15;
+
+function normalizeEditFontSize(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return DEFAULT_EDIT_FONT_SIZE;
+  const clamped = Math.max(EDIT_FONT_SIZE_STEPS[0], Math.min(EDIT_FONT_SIZE_STEPS[EDIT_FONT_SIZE_STEPS.length - 1], Math.round(num)));
+  // Snap to closest configured step
+  let closest = EDIT_FONT_SIZE_STEPS[0];
+  let bestDiff = Math.abs(clamped - closest);
+  for (let i = 1; i < EDIT_FONT_SIZE_STEPS.length; i++) {
+    const d = Math.abs(clamped - EDIT_FONT_SIZE_STEPS[i]);
+    if (d < bestDiff) {
+      bestDiff = d;
+      closest = EDIT_FONT_SIZE_STEPS[i];
+    }
+  }
+  return closest;
+}
+
+function getCurrentEditHistorySnapshot() {
+  const editor = document.getElementById("edit-content-editor");
+  return {
+    html: editor ? editor.innerHTML : "",
+    fontSize: editFontSize
+  };
+}
+
+function syncEditHistoryButtons() {
+  const undoBtn = document.getElementById("edit-fmt-undo-btn");
+  const redoBtn = document.getElementById("edit-fmt-redo-btn");
+  if (undoBtn) undoBtn.disabled = editHistoryIndex <= 0;
+  if (redoBtn) redoBtn.disabled = editHistoryIndex < 0 || editHistoryIndex >= editHistory.length - 1;
+}
+
+function resetEditHistory() {
+  if (editHistoryInputTimer) {
+    window.clearTimeout(editHistoryInputTimer);
+    editHistoryInputTimer = null;
+  }
+  editHistory = [getCurrentEditHistorySnapshot()];
+  editHistoryIndex = 0;
+  syncEditHistoryButtons();
+}
+
+function pushEditHistorySnapshot() {
+  if (editHistoryApplying) return;
+  const snap = getCurrentEditHistorySnapshot();
+  const current = editHistory[editHistoryIndex];
+  if (current && current.html === snap.html && current.fontSize === snap.fontSize) {
+    return;
+  }
+  if (editHistoryIndex < editHistory.length - 1) {
+    editHistory = editHistory.slice(0, editHistoryIndex + 1);
+  }
+  editHistory.push(snap);
+  if (editHistory.length > 60) {
+    editHistory.shift();
+  }
+  editHistoryIndex = editHistory.length - 1;
+  syncEditHistoryButtons();
+}
+
+function schedulePushEditHistorySnapshot() {
+  if (editHistoryApplying) return;
+  if (editHistoryInputTimer) window.clearTimeout(editHistoryInputTimer);
+  editHistoryInputTimer = window.setTimeout(() => {
+    editHistoryInputTimer = null;
+    pushEditHistorySnapshot();
+  }, 180);
+}
+
+function applyEditFontSize(size, options) {
+  const next = normalizeEditFontSize(size);
+  editFontSize = next;
+  const editor = document.getElementById("edit-content-editor");
+  if (editor) {
+    editor.style.fontSize = next + "px";
+  }
+  const checklistPanel = document.getElementById("edit-checklist-panel");
+  if (checklistPanel) {
+    checklistPanel.style.fontSize = next + "px";
+  }
+  const sizeLabel = document.getElementById("edit-fmt-font-size-label");
+  if (sizeLabel) {
+    sizeLabel.textContent = String(next);
+  }
+  const decBtn = document.getElementById("edit-fmt-font-dec-btn");
+  const incBtn = document.getElementById("edit-fmt-font-inc-btn");
+  if (decBtn) decBtn.disabled = next <= EDIT_FONT_SIZE_STEPS[0];
+  if (incBtn) incBtn.disabled = next >= EDIT_FONT_SIZE_STEPS[EDIT_FONT_SIZE_STEPS.length - 1];
+
+  if (!(options && options.skipHistory)) {
+    const noteId = document.getElementById("edit-id") && document.getElementById("edit-id").value;
+    if (noteId) {
+      setNoteMeta(noteId, { fontSize: next });
+    }
+    pushEditHistorySnapshot();
+  }
+}
+
+function stepEditFontSize(direction) {
+  if (editModalMode !== "edit") return;
+  const idx = EDIT_FONT_SIZE_STEPS.indexOf(normalizeEditFontSize(editFontSize));
+  const nextIdx = direction === "decrease"
+    ? Math.max(0, idx - 1)
+    : Math.min(EDIT_FONT_SIZE_STEPS.length - 1, idx + 1);
+  if (nextIdx === idx) return;
+  applyEditFontSize(EDIT_FONT_SIZE_STEPS[nextIdx]);
+}
+
+function performEditUndo() {
+  if (editModalMode !== "edit") return;
+  if (editHistoryInputTimer) {
+    window.clearTimeout(editHistoryInputTimer);
+    editHistoryInputTimer = null;
+    pushEditHistorySnapshot();
+  }
+  if (editHistoryIndex <= 0) return;
+  editHistoryApplying = true;
+  editHistoryIndex--;
+  const snap = editHistory[editHistoryIndex];
+  const editor = document.getElementById("edit-content-editor");
+  if (editor && snap) {
+    editor.innerHTML = snap.html;
+    syncEditorToHiddenInput();
+    applyEditFontSize(snap.fontSize, { skipHistory: true });
+    const noteId = document.getElementById("edit-id") && document.getElementById("edit-id").value;
+    if (noteId) setNoteMeta(noteId, { fontSize: editFontSize });
+  }
+  editHistoryApplying = false;
+  syncEditHistoryButtons();
+  syncEditFormatToolbarState();
+}
+
+function performEditRedo() {
+  if (editModalMode !== "edit") return;
+  if (editHistoryInputTimer) {
+    window.clearTimeout(editHistoryInputTimer);
+    editHistoryInputTimer = null;
+  }
+  if (editHistoryIndex < 0 || editHistoryIndex >= editHistory.length - 1) return;
+  editHistoryApplying = true;
+  editHistoryIndex++;
+  const snap = editHistory[editHistoryIndex];
+  const editor = document.getElementById("edit-content-editor");
+  if (editor && snap) {
+    editor.innerHTML = snap.html;
+    syncEditorToHiddenInput();
+    applyEditFontSize(snap.fontSize, { skipHistory: true });
+    const noteId = document.getElementById("edit-id") && document.getElementById("edit-id").value;
+    if (noteId) setNoteMeta(noteId, { fontSize: editFontSize });
+  }
+  editHistoryApplying = false;
+  syncEditHistoryButtons();
+  syncEditFormatToolbarState();
+}
+
 function syncEditFormatToolbarState() {
   const toolbar = document.getElementById("edit-format-toolbar");
   if (!toolbar) return;
@@ -5299,9 +5469,18 @@ function syncEditFormatToolbarState() {
     }
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   });
+  syncEditHistoryButtons();
 }
 
 function applyEditTextFormat(format) {
+  if (format === "undo") {
+    performEditUndo();
+    return;
+  }
+  if (format === "redo") {
+    performEditRedo();
+    return;
+  }
   const editor = document.getElementById("edit-content-editor");
   const hidden = document.getElementById("edit-content");
   if (!editor || editModalMode !== "edit") return;
@@ -5339,6 +5518,7 @@ function applyEditTextFormat(format) {
   document.execCommand(cmd, false, null);
 
   syncEditorToHiddenInput();
+  pushEditHistorySnapshot();
   syncEditFormatToolbarState();
   if (hidden) {
     hidden.dispatchEvent(new Event("input", { bubbles: true }));
@@ -5356,6 +5536,7 @@ if (editContentEditor) {
   }
   editContentEditor.addEventListener("input", () => {
     syncEditorToHiddenInput();
+    schedulePushEditHistorySnapshot();
     syncEditFormatToolbarState();
   });
   editContentEditor.addEventListener("keyup", syncEditFormatToolbarState);
@@ -5383,6 +5564,12 @@ if (editContentEditor) {
       } else if (k === "i") {
         e.preventDefault();
         applyEditTextFormat("italic");
+      } else if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        performEditUndo();
+      } else if ((k === "z" && e.shiftKey) || k === "y") {
+        e.preventDefault();
+        performEditRedo();
       }
     }
   });
@@ -5391,6 +5578,7 @@ if (editContentEditor) {
     const text = (e.clipboardData || window.clipboardData).getData("text/plain") || "";
     document.execCommand("insertText", false, text);
     syncEditorToHiddenInput();
+    pushEditHistorySnapshot();
   });
 }
 
@@ -5415,6 +5603,14 @@ if (editFormatToolbar) {
     });
     btn.addEventListener("click", () => {
       applyEditTextFormat(btn.dataset.format);
+    });
+  });
+  editFormatToolbar.querySelectorAll("[data-font-size]").forEach((btn) => {
+    btn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+    btn.addEventListener("click", () => {
+      stepEditFontSize(btn.dataset.fontSize);
     });
   });
 }
@@ -7802,7 +7998,7 @@ async function persistCurrentEditNote(options) {
     Reminder_At: nextReminderAt,
     Updated_At: istNow
   };
-  setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
+  setNoteMeta(noteId, { background: editBackground, attachments: editAttachments, fontSize: editFontSize });
   setPinOverride(noteId, nextPinned);
   setReminderOverride(noteId, nextReminderAt);
   notes = notes.map((n) =>
