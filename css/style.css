@@ -924,7 +924,6 @@ html.light-mode #header-notifications-btn:not(.notif-btn-enabled):not(.notif-btn
   background-color: #f1f5f9 !important;
 }
 
-html.light-mode #edit-reminder-modal > div,
 html.light-mode #edit-labels-modal > div,
 html.light-mode #recording-modal > div,
 html.light-mode #drive-connect-modal > div,
@@ -935,7 +934,6 @@ html.light-mode #help-feedback-modal > div {
   border-color: rgba(15, 23, 42, 0.12) !important;
 }
 
-html.light-mode #edit-reminder-modal h3,
 html.light-mode #edit-labels-modal h3,
 html.light-mode #recording-modal h3,
 html.light-mode #drive-connect-modal h3,
@@ -944,12 +942,6 @@ html.light-mode #help-feedback-modal h3 {
   color: #0f172a !important;
 }
 
-html.light-mode #edit-reminder-panel {
-  background-color: #f8fafc !important;
-  border-color: rgba(99, 102, 241, 0.25) !important;
-}
-
-html.light-mode #edit-reminder-input,
 html.light-mode #edit-labels-input {
   background-color: #ffffff !important;
   color: #0f172a !important;
@@ -1190,14 +1182,12 @@ html.light-mode .trash-countdown-expired {
   color: #9f1239 !important;
 }
 
-html.light-mode #composer-reminder-panel,
-html.light-mode #edit-reminder-panel {
+html.light-mode #composer-reminder-panel {
   background-color: #f8fafc !important;
   border-color: #c7d2fe !important;
 }
 
-html.light-mode #composer-reminder-panel input[type="datetime-local"],
-html.light-mode #edit-reminder-panel input[type="datetime-local"] {
+html.light-mode #composer-reminder-panel input[type="datetime-local"] {
   background-color: #ffffff !important;
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
@@ -1216,8 +1206,7 @@ html.light-mode .reminder-preset-btn:hover {
   color: #3730a3 !important;
 }
 
-#composer-reminder-panel input[type="datetime-local"],
-#edit-reminder-panel input[type="datetime-local"] {
+#composer-reminder-panel input[type="datetime-local"] {
   color-scheme: dark;
 }
 
@@ -1229,56 +1218,6 @@ html.light-mode .reminder-preset-btn:hover {
 html.light-mode .note-remind-btn-active {
   background-color: #e0e7ff !important;
   color: #4338ca !important;
-}
-
-/* Edit modal reminder panel picked confirmation state & badge */
-#edit-reminder-panel.edit-rem-has-value {
-  border-color: rgba(52, 211, 153, 0.5) !important;
-  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.16), 0 8px 20px -10px rgba(16, 185, 129, 0.35);
-}
-
-#edit-reminder-panel.edit-rem-has-value #edit-reminder-input {
-  border-color: rgba(52, 211, 153, 0.55) !important;
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.14);
-}
-
-#edit-reminder-panel .edit-rem-status-badge {
-  background-color: rgba(16, 185, 129, 0.16);
-  border: 1px solid rgba(52, 211, 153, 0.45);
-  color: #6ee7b7;
-  animation: edit-rem-badge-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html.light-mode #edit-reminder-panel.edit-rem-has-value {
-  background-color: #f0fdf4 !important;
-  border-color: #34d399 !important;
-  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.14);
-}
-
-html.light-mode #edit-reminder-panel.edit-rem-has-value #edit-reminder-input {
-  border-color: #10b981 !important;
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.14);
-}
-
-html.light-mode #edit-reminder-panel .edit-rem-status-badge {
-  background-color: #dcfce7 !important;
-  border-color: #34d399 !important;
-  color: #065f46 !important;
-}
-
-html.light-mode #edit-reminder-panel .text-indigo-300 {
-  color: #3730a3 !important;
-}
-
-@keyframes edit-rem-badge-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
 }
 
 .share-perm-active {
@@ -2200,4 +2139,266 @@ html.light-mode #note-selection-color-panel p {
 
 html.light-mode #note-selection-color-panel #sel-color-sheet-close-btn:hover {
   background-color: #f1f5f9 !important;
+}
+
+/* Reminder Bottom Sheet & Pick a Date & Time Dialog (Light + Dark Modes) */
+#edit-reminder-modal {
+  background-color: rgba(0, 0, 0, 0.56);
+}
+
+html.light-mode #edit-reminder-modal {
+  background-color: rgba(15, 17, 24, 0.36);
+}
+
+#edit-reminder-modal.is-custom-dialog {
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+#edit-reminder-modal.is-custom-dialog > div {
+  max-width: 344px;
+  border-radius: 28px;
+}
+
+.edit-rem-card {
+  background-color: #1d2333;
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: visible;
+}
+
+html.light-mode .edit-rem-card {
+  background-color: #f0f1f6;
+  color: #1b1d22;
+  border-color: transparent;
+  box-shadow: 0 10px 34px rgba(15, 23, 42, 0.22);
+}
+
+.edit-rem-check-badge {
+  background: linear-gradient(135deg, #6da8ff 0%, #2b6ee8 100%);
+}
+
+.edit-rem-title,
+.edit-rem-dialog-title {
+  color: #f8fafc;
+}
+
+html.light-mode .edit-rem-title,
+html.light-mode .edit-rem-dialog-title {
+  color: #1b1d22;
+}
+
+.edit-rem-subtitle {
+  color: #cbd5e1;
+}
+
+html.light-mode .edit-rem-subtitle {
+  color: #2f3137;
+}
+
+.edit-rem-divider {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+html.light-mode .edit-rem-divider {
+  background-color: rgba(0, 0, 0, 0.14);
+}
+
+.edit-rem-sheet-row {
+  color: #f1f5f9;
+}
+
+.edit-rem-sheet-row:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.edit-rem-sheet-row:active {
+  background-color: rgba(255, 255, 255, 0.11);
+}
+
+html.light-mode .edit-rem-sheet-row {
+  color: #1b1d22;
+}
+
+html.light-mode .edit-rem-sheet-row:hover {
+  background-color: rgba(0, 0, 0, 0.045);
+}
+
+html.light-mode .edit-rem-sheet-row:active {
+  background-color: rgba(0, 0, 0, 0.08);
+}
+
+.edit-rem-row-icon {
+  color: #94a3b8;
+}
+
+.edit-rem-row-time {
+  color: #cbd5e1;
+}
+
+html.light-mode .edit-rem-row-icon,
+html.light-mode .edit-rem-row-time {
+  color: #45474f;
+}
+
+.edit-rem-remove-row {
+  color: #fda4af !important;
+}
+
+html.light-mode .edit-rem-remove-row {
+  color: #be123c !important;
+}
+
+.edit-rem-select-row {
+  color: #f1f5f9;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.edit-rem-select-row:focus-visible {
+  outline: none;
+  border-bottom-color: #818cf8;
+}
+
+html.light-mode .edit-rem-select-row {
+  color: #1b1d22;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.26);
+}
+
+html.light-mode .edit-rem-select-row:focus-visible {
+  border-bottom-color: #3d5288;
+}
+
+.edit-rem-caret {
+  color: #cbd5e1;
+}
+
+html.light-mode .edit-rem-caret {
+  color: #44474e;
+}
+
+.edit-rem-dropdown-menu {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 78%;
+  min-width: 215px;
+  max-height: 300px;
+  overflow-y: auto;
+  z-index: 30;
+  border-radius: 6px;
+  background-color: #262f44;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
+}
+
+html.light-mode .edit-rem-dropdown-menu {
+  background-color: #f4f4f9;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.edit-rem-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1rem;
+  text-align: left;
+  font-size: 15.5px;
+  font-weight: 400;
+  color: #f1f5f9;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  transition: background-color 120ms ease;
+}
+
+.edit-rem-menu-item:last-child {
+  border-bottom: none;
+}
+
+.edit-rem-menu-item:hover,
+.edit-rem-menu-item:focus-visible {
+  background-color: rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+
+.edit-rem-menu-item.is-selected {
+  font-weight: 600;
+  color: #a5b4fc;
+}
+
+html.light-mode .edit-rem-menu-item {
+  color: #1b1d22;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .edit-rem-menu-item:last-child {
+  border-bottom: none;
+}
+
+html.light-mode .edit-rem-menu-item:hover,
+html.light-mode .edit-rem-menu-item:focus-visible {
+  background-color: rgba(0, 0, 0, 0.045);
+}
+
+html.light-mode .edit-rem-menu-item.is-selected {
+  color: #3d5288;
+}
+
+.edit-rem-menu-sub {
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+html.light-mode .edit-rem-menu-sub {
+  color: #5f636b;
+}
+
+.edit-rem-native-input {
+  background-color: #131826;
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color-scheme: dark;
+}
+
+html.light-mode .edit-rem-native-input {
+  background-color: #ffffff;
+  color: #1b1d22;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  color-scheme: light;
+}
+
+.edit-rem-cancel-btn {
+  color: #a5b4fc;
+}
+
+.edit-rem-cancel-btn:hover {
+  background-color: rgba(165, 180, 252, 0.12);
+}
+
+html.light-mode .edit-rem-cancel-btn {
+  color: #3d5288;
+}
+
+html.light-mode .edit-rem-cancel-btn:hover {
+  background-color: rgba(61, 82, 136, 0.08);
+}
+
+.edit-rem-save-btn {
+  background-color: #6366f1;
+  color: #ffffff;
+}
+
+.edit-rem-save-btn:hover {
+  filter: brightness(1.08);
+}
+
+html.light-mode .edit-rem-save-btn {
+  background-color: #3d5288;
+  color: #ffffff;
+}
+
+html.light-mode .edit-rem-save-btn:hover {
+  background-color: #344777;
+  filter: none;
 }

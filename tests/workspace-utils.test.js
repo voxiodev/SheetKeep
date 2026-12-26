@@ -34,6 +34,12 @@ const {
   computeSnoozedReminderAt,
   formatReminderLabel,
   mergeReminderOverrides,
+  computeKeepReminderPresets,
+  splitISTDateAndTime,
+  combineISTDateAndTime,
+  formatKeepDateDropdownLabel,
+  formatKeepTimeDropdownLabel,
+  formatRepeatRuleLabel,
   parseISTToMillis,
   getTrashRetentionInfo,
   applyTextFormat,
@@ -434,6 +440,53 @@ test("reminder helpers normalize, format, check due status, and merge overrides 
   assert.equal(merged[0].Reminder_At, iso);
   assert.equal(merged[1].Reminder_At, "");
   assert.equal(merged[2].Reminder_At, "");
+});
+
+test("Keep-style reminder presets, IST date/time split-combine, and repeat formatters work accurately", () => {
+  // Saturday Dec 26, 2026 at 17:57 IST (12:27 UTC)
+  const sat557pmIST = Date.UTC(2026, 11, 26, 12, 27, 0);
+  const presets = computeKeepReminderPresets(sat557pmIST);
+  assert.equal(presets.laterToday.label, "Later today");
+  assert.equal(presets.laterToday.timeText, "6:00 PM");
+  assert.equal(presets.laterToday.iso, "2026-12-26T12:30:00.000Z"); // 18:00 IST
+  assert.equal(presets.tomorrowMorning.label, "Tomorrow morning");
+  assert.equal(presets.tomorrowMorning.timeText, "8:00 AM");
+  assert.equal(presets.tomorrowMorning.iso, "2026-12-27T02:30:00.000Z"); // Dec 27 08:00 IST
+  assert.equal(presets.nextWeek.label, "Next Saturday");
+  assert.equal(presets.nextWeek.timeText, "8:00 AM");
+  assert.equal(presets.nextWeek.iso, "2027-01-02T02:30:00.000Z"); // Jan 2 08:00 IST
+
+  // Past 6:00 PM IST -> rolls Later today cleanly to 9:00 PM IST
+  const sat610pmIST = Date.UTC(2026, 11, 26, 12, 40, 0);
+  const eveningPresets = computeKeepReminderPresets(sat610pmIST);
+  assert.equal(eveningPresets.laterToday.timeText, "9:00 PM");
+  assert.equal(eveningPresets.laterToday.iso, "2026-12-26T15:30:00.000Z");
+
+  // Default split when no reminder exists before 9 PM IST -> Dec 26 at 21:00 (9:00 PM)
+  assert.deepEqual(splitISTDateAndTime("", sat557pmIST), {
+    dateStr: "2026-12-26",
+    timeStr: "21:00"
+  });
+  // Existing ISO -> exact IST date & time
+  assert.deepEqual(splitISTDateAndTime("2026-12-26T15:30:00.000Z", sat557pmIST), {
+    dateStr: "2026-12-26",
+    timeStr: "21:00"
+  });
+  assert.equal(combineISTDateAndTime("2026-12-26", "21:00"), "2026-12-26T15:30:00.000Z");
+  assert.equal(combineISTDateAndTime("2026-02-31", "21:00"), "");
+
+  assert.equal(formatKeepDateDropdownLabel("2026-12-26", sat557pmIST), "December 26");
+  assert.equal(formatKeepDateDropdownLabel("2027-01-02", sat557pmIST), "January 2, 2027");
+  assert.equal(formatKeepTimeDropdownLabel("21:00"), "9:00 PM");
+  assert.equal(formatKeepTimeDropdownLabel("08:00"), "8:00 AM");
+
+  assert.equal(formatRepeatRuleLabel("none"), "Does not repeat");
+  assert.equal(formatRepeatRuleLabel("daily"), "Daily");
+  assert.equal(formatRepeatRuleLabel("weekly"), "Weekly");
+  assert.equal(formatRepeatRuleLabel("monthly"), "Monthly");
+  assert.equal(formatRepeatRuleLabel("yearly"), "Yearly");
+  assert.equal(formatRepeatRuleLabel("custom:2:weeks"), "Every 2 weeks");
+  assert.equal(formatRepeatRuleLabel("custom:1:months"), "Every month");
 });
 
 test("parseISTToMillis and getTrashRetentionInfo compute exact 30-day Recycle Bin countdown", () => {

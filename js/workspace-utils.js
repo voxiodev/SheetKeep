@@ -625,6 +625,165 @@
     });
   }
 
+  const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const MONTH_NAMES = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function format12HourTime(hours24, minutes) {
+    const h = Number(hours24);
+    const m = Number(minutes);
+    const period = h >= 12 ? "PM" : "AM";
+    const h12 = h % 12 || 12;
+    return h12 + ":" + pad2(m) + " " + period;
+  }
+
+  function computeKeepReminderPresets(nowMs) {
+    const baseMs = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    const nowIST = new Date(baseMs + IST_OFFSET_MS);
+    const y = nowIST.getUTCFullYear();
+    const m = nowIST.getUTCMonth();
+    const d = nowIST.getUTCDate();
+
+    let laterHour = 18;
+    let laterMin = 0;
+    let laterMs = Date.UTC(y, m, d, laterHour, laterMin, 0) - IST_OFFSET_MS;
+    if (laterMs <= baseMs) {
+      laterHour = 21;
+      laterMs = Date.UTC(y, m, d, laterHour, 0, 0) - IST_OFFSET_MS;
+    }
+    if (laterMs <= baseMs) {
+      laterHour = 23;
+      laterMs = Date.UTC(y, m, d, laterHour, 0, 0) - IST_OFFSET_MS;
+    }
+    if (laterMs <= baseMs) {
+      const nextHourIST = new Date(baseMs + IST_OFFSET_MS + 60 * 60 * 1000);
+      laterHour = nextHourIST.getUTCHours();
+      laterMin = 0;
+      laterMs = Date.UTC(nextHourIST.getUTCFullYear(), nextHourIST.getUTCMonth(), nextHourIST.getUTCDate(), laterHour, 0, 0) - IST_OFFSET_MS;
+    }
+
+    const tomorrowMs = Date.UTC(y, m, d + 1, 8, 0, 0) - IST_OFFSET_MS;
+
+    const nextWeekDateIST = new Date(Date.UTC(y, m, d + 7, 8, 0, 0));
+    const nextWeekMs = nextWeekDateIST.getTime() - IST_OFFSET_MS;
+    const nextWeekday = WEEKDAY_NAMES[nextWeekDateIST.getUTCDay()];
+
+    return {
+      laterToday: {
+        id: "later_today",
+        label: "Later today",
+        timeText: format12HourTime(laterHour, laterMin),
+        iso: new Date(laterMs).toISOString()
+      },
+      tomorrowMorning: {
+        id: "tomorrow_morning",
+        label: "Tomorrow morning",
+        timeText: "8:00 AM",
+        iso: new Date(tomorrowMs).toISOString()
+      },
+      nextWeek: {
+        id: "next_week",
+        label: "Next " + nextWeekday,
+        timeText: "8:00 AM",
+        iso: new Date(nextWeekMs).toISOString()
+      }
+    };
+  }
+
+  function splitISTDateAndTime(isoString, fallbackNowMs) {
+    const norm = normalizeReminderAt(isoString);
+    if (norm) {
+      const localStr = toDateTimeLocalValue(norm);
+      const parts = localStr.split("T");
+      if (parts.length === 2) {
+        return { dateStr: parts[0], timeStr: parts[1] };
+      }
+    }
+    const baseMs = typeof fallbackNowMs === "number" && Number.isFinite(fallbackNowMs) ? fallbackNowMs : Date.now();
+    const nowIST = new Date(baseMs + IST_OFFSET_MS);
+    const y = nowIST.getUTCFullYear();
+    const m = nowIST.getUTCMonth();
+    const d = nowIST.getUTCDate();
+    const targetTonightMs = Date.UTC(y, m, d, 21, 0, 0) - IST_OFFSET_MS;
+    if (baseMs < targetTonightMs) {
+      return {
+        dateStr: y + "-" + pad2(m + 1) + "-" + pad2(d),
+        timeStr: "21:00"
+      };
+    }
+    const tomorrowIST = new Date(Date.UTC(y, m, d + 1, 9, 0, 0));
+    return {
+      dateStr: tomorrowIST.getUTCFullYear() + "-" + pad2(tomorrowIST.getUTCMonth() + 1) + "-" + pad2(tomorrowIST.getUTCDate()),
+      timeStr: "09:00"
+    };
+  }
+
+  function combineISTDateAndTime(dateStr, timeStr) {
+    const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || "").trim());
+    const tMatch = /^(\d{2}):(\d{2})$/.exec(String(timeStr || "").trim());
+    if (!dMatch || !tMatch) return "";
+    const y = parseInt(dMatch[1], 10);
+    const m = parseInt(dMatch[2], 10);
+    const d = parseInt(dMatch[3], 10);
+    const hh = parseInt(tMatch[1], 10);
+    const mm = parseInt(tMatch[2], 10);
+    if (m < 1 || m > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+      return "";
+    }
+    const check = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+      return "";
+    }
+    return new Date(check.getTime() - IST_OFFSET_MS).toISOString();
+  }
+
+  function formatKeepDateDropdownLabel(dateStr, nowMs) {
+    const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || "").trim());
+    if (!dMatch) return "Select date";
+    const y = parseInt(dMatch[1], 10);
+    const m = parseInt(dMatch[2], 10);
+    const d = parseInt(dMatch[3], 10);
+    if (m < 1 || m > 12 || d < 1 || d > 31) return String(dateStr);
+    const baseMs = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    const currentISTYear = new Date(baseMs + IST_OFFSET_MS).getUTCFullYear();
+    const monthName = MONTH_NAMES[m - 1];
+    return y === currentISTYear ? monthName + " " + d : monthName + " " + d + ", " + y;
+  }
+
+  function formatKeepTimeDropdownLabel(timeStr) {
+    const tMatch = /^(\d{2}):(\d{2})$/.exec(String(timeStr || "").trim());
+    if (!tMatch) return "Select time";
+    const hh = parseInt(tMatch[1], 10);
+    const mm = parseInt(tMatch[2], 10);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return String(timeStr);
+    return format12HourTime(hh, mm);
+  }
+
+  function formatRepeatRuleLabel(repeatRule) {
+    const raw = String(repeatRule || "").trim().toLowerCase();
+    if (!raw || raw === "none") return "Does not repeat";
+    if (raw === "daily") return "Daily";
+    if (raw === "weekly") return "Weekly";
+    if (raw === "monthly") return "Monthly";
+    if (raw === "yearly") return "Yearly";
+    const customMatch = /^custom:(\d+):(days?|weeks?|months?|years?)$/.exec(raw);
+    if (customMatch) {
+      const count = Math.max(1, parseInt(customMatch[1], 10) || 1);
+      const unitBase = customMatch[2].replace(/s$/, "");
+      if (count === 1) {
+        return "Every " + unitBase;
+      }
+      return "Every " + count + " " + unitBase + "s";
+    }
+    return "Does not repeat";
+  }
+
   const TRASH_RETENTION_DAYS = 30;
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -1118,6 +1277,12 @@
     computeSnoozedReminderAt: computeSnoozedReminderAt,
     formatReminderLabel: formatReminderLabel,
     mergeReminderOverrides: mergeReminderOverrides,
+    computeKeepReminderPresets: computeKeepReminderPresets,
+    splitISTDateAndTime: splitISTDateAndTime,
+    combineISTDateAndTime: combineISTDateAndTime,
+    formatKeepDateDropdownLabel: formatKeepDateDropdownLabel,
+    formatKeepTimeDropdownLabel: formatKeepTimeDropdownLabel,
+    formatRepeatRuleLabel: formatRepeatRuleLabel,
     buildSharePayload: buildSharePayload,
     resolveAppBaseUrl: resolveAppBaseUrl,
     buildPublicShareLink: buildPublicShareLink,

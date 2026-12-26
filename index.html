@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=91" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=92" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=91" />
+  <link rel="stylesheet" href="./css/style.css?v=92" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -1668,38 +1668,160 @@
     </form>
   </div>
 
-  <!-- Reminder Picker Modal (opened from ⋮ → Reminder or reminder chip) -->
-  <div id="edit-reminder-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-label="Set reminder">
-    <div class="w-full max-w-sm rounded-3xl bg-[#151B2B] border border-white/[0.12] p-5 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="font-display text-base font-bold text-white">Set Reminder</h3>
-        <button type="button" id="edit-reminder-modal-close" aria-label="Close reminder picker" class="h-9 w-9 rounded-full flex items-center justify-center text-slate-400 hover:bg-white/10 hover:text-white">
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
-      </div>
-      <div id="edit-reminder-panel" class="rounded-2xl border border-indigo-400/25 bg-[#0D121D] p-3.5 space-y-3 transition-colors duration-200">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2 min-w-0">
-            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-300">
-              <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-              <span>Schedule</span>
+  <!-- Reminder Picker Modal (Bottom sheet -> Pick a date & time dialog) -->
+  <div id="edit-reminder-modal" class="hidden fixed inset-0 z-50 flex items-end justify-center p-0 sm:p-4 transition-colors" role="dialog" aria-modal="true" aria-labelledby="edit-reminder-sheet-title">
+    <div id="edit-reminder-card" class="edit-rem-card w-full max-w-[520px] rounded-t-[28px] sm:rounded-[28px] shadow-2xl">
+      <!-- Step 1: Remind me later bottom sheet -->
+      <div id="edit-reminder-sheet-view" class="pb-4">
+        <div class="px-6 pt-6 pb-4">
+          <div class="flex items-center gap-3">
+            <span class="edit-rem-check-badge w-[26px] h-[26px] rounded-full shrink-0 inline-flex items-center justify-center shadow-xs" aria-hidden="true">
+              <svg class="h-[15px] w-[15px] text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 13l4 4L19 7" />
+              </svg>
             </span>
-            <span id="edit-reminder-status" role="status" aria-live="polite" class="hidden edit-rem-status-badge items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none whitespace-nowrap">
-              <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>
-              <span id="edit-reminder-status-text"></span>
-            </span>
+            <h3 id="edit-reminder-sheet-title" class="edit-rem-title text-[18.5px] font-medium tracking-[-0.01em] leading-snug">Remind me later</h3>
           </div>
-          <button type="button" id="edit-reminder-clear-btn" class="hidden rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 transition-colors">Clear</button>
+          <p id="edit-reminder-sheet-subtitle" class="edit-rem-subtitle mt-2.5 text-[14.5px] leading-snug">Your reminders are saved automatically</p>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" data-reminder-preset="1h" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">In 1 hr</button>
-          <button type="button" data-reminder-preset="tonight" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tonight 8 PM</button>
-          <button type="button" data-reminder-preset="tomorrow" data-reminder-target="edit" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tomorrow 9 AM</button>
+
+        <div class="edit-rem-divider mx-6 h-px" aria-hidden="true"></div>
+
+        <div class="py-2" role="group" aria-label="Reminder time options">
+          <button type="button" id="edit-rem-preset-later" data-keep-preset="later_today" class="edit-rem-sheet-row w-full flex items-center justify-between gap-4 px-6 py-3.5 text-left transition-colors">
+            <span class="flex items-center gap-5 min-w-0">
+              <svg class="edit-rem-row-icon h-[22px] w-[22px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M12 7v5l3.2 2" />
+              </svg>
+              <span class="edit-rem-row-label text-[16px] font-normal truncate">Later today</span>
+            </span>
+            <span id="edit-rem-later-time" class="edit-rem-row-time text-[15px] font-normal shrink-0 tabular-nums">6:00 PM</span>
+          </button>
+
+          <button type="button" id="edit-rem-preset-tomorrow" data-keep-preset="tomorrow_morning" class="edit-rem-sheet-row w-full flex items-center justify-between gap-4 px-6 py-3.5 text-left transition-colors">
+            <span class="flex items-center gap-5 min-w-0">
+              <svg class="edit-rem-row-icon h-[22px] w-[22px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M12 7v5l3.2 2" />
+              </svg>
+              <span class="edit-rem-row-label text-[16px] font-normal truncate">Tomorrow morning</span>
+            </span>
+            <span id="edit-rem-tomorrow-time" class="edit-rem-row-time text-[15px] font-normal shrink-0 tabular-nums">8:00 AM</span>
+          </button>
+
+          <button type="button" id="edit-rem-preset-nextweek" data-keep-preset="next_week" class="edit-rem-sheet-row w-full flex items-center justify-between gap-4 px-6 py-3.5 text-left transition-colors">
+            <span class="flex items-center gap-5 min-w-0">
+              <svg class="edit-rem-row-icon h-[22px] w-[22px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M12 7v5l3.2 2" />
+              </svg>
+              <span id="edit-rem-nextweek-label" class="edit-rem-row-label text-[16px] font-normal truncate">Next Saturday</span>
+            </span>
+            <span id="edit-rem-nextweek-time" class="edit-rem-row-time text-[15px] font-normal shrink-0 tabular-nums">8:00 AM</span>
+          </button>
+
+          <button type="button" id="edit-rem-pick-custom-btn" class="edit-rem-sheet-row w-full flex items-center justify-between gap-4 px-6 py-3.5 text-left transition-colors">
+            <span class="flex items-center gap-5 min-w-0">
+              <svg class="edit-rem-row-icon h-[22px] w-[22px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M12 7v5l3.2 2" />
+              </svg>
+              <span class="edit-rem-row-label text-[16px] font-normal truncate">Pick a date &amp; time</span>
+            </span>
+          </button>
+
+          <button type="button" id="edit-reminder-clear-btn" class="hidden edit-rem-sheet-row edit-rem-remove-row w-full flex items-center gap-5 px-6 py-3.5 text-left transition-colors">
+            <svg class="h-[22px] w-[22px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18" />
+              <path d="M8 6V4h8v2" />
+              <path d="M19 6l-1 14H6L5 6" />
+            </svg>
+            <span class="text-[16px] font-normal">Remove reminder</span>
+          </button>
         </div>
-        <input id="edit-reminder-input" type="datetime-local" aria-label="Edit reminder date and time" class="w-full rounded-xl border border-white/[0.1] bg-[#151B2B] px-3 py-2 text-xs font-medium text-slate-200 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
       </div>
-      <div class="flex justify-end">
-        <button type="button" id="edit-reminder-done-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2 text-xs font-semibold text-white hover:brightness-110 min-h-[40px]">Done</button>
+
+      <!-- Step 2: Pick a date & time dialog -->
+      <div id="edit-reminder-dialog-view" class="hidden px-6 pt-6 pb-5">
+        <h3 id="edit-reminder-dialog-title" class="edit-rem-dialog-title text-[22px] font-normal tracking-[-0.01em] mb-5">Pick a date &amp; time</h3>
+
+        <div class="space-y-4">
+          <!-- Date dropdown -->
+          <div class="relative" data-rem-dropdown-wrap="date">
+            <button type="button" id="edit-rem-date-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Reminder date" class="edit-rem-select-row w-full flex items-center justify-between py-2.5 text-left transition-colors">
+              <span id="edit-rem-date-display" class="text-[16px] font-normal truncate">December 26</span>
+              <svg class="edit-rem-caret h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 10l5 5 5-5z" />
+              </svg>
+            </button>
+            <div id="edit-rem-date-menu" role="listbox" aria-label="Choose reminder date" class="hidden edit-rem-dropdown-menu">
+              <button type="button" role="option" data-rem-date-option="today" class="edit-rem-menu-item">Today</button>
+              <button type="button" role="option" data-rem-date-option="tomorrow" class="edit-rem-menu-item">Tomorrow</button>
+              <button type="button" role="option" data-rem-date-option="next_week" id="edit-rem-date-opt-nextweek" class="edit-rem-menu-item">Next Saturday</button>
+              <button type="button" role="option" data-rem-date-option="custom" class="edit-rem-menu-item">Pick a date…</button>
+            </div>
+            <div id="edit-rem-date-custom-row" class="hidden mt-2">
+              <input id="edit-rem-date-native" type="date" aria-label="Custom reminder date" class="edit-rem-native-input w-full rounded-lg px-3 py-2 text-sm focus:outline-none" />
+            </div>
+          </div>
+
+          <!-- Time dropdown -->
+          <div class="relative" data-rem-dropdown-wrap="time">
+            <button type="button" id="edit-rem-time-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Reminder time" class="edit-rem-select-row w-full flex items-center justify-between py-2.5 text-left transition-colors">
+              <span id="edit-rem-time-display" class="text-[16px] font-normal truncate">9:00 PM</span>
+              <svg class="edit-rem-caret h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 10l5 5 5-5z" />
+              </svg>
+            </button>
+            <div id="edit-rem-time-menu" role="listbox" aria-label="Choose reminder time" class="hidden edit-rem-dropdown-menu">
+              <button type="button" role="option" data-rem-time-option="08:00" class="edit-rem-menu-item flex items-center justify-between"><span>Morning</span><span class="edit-rem-menu-sub">8:00 AM</span></button>
+              <button type="button" role="option" data-rem-time-option="13:00" class="edit-rem-menu-item flex items-center justify-between"><span>Afternoon</span><span class="edit-rem-menu-sub">1:00 PM</span></button>
+              <button type="button" role="option" data-rem-time-option="18:00" class="edit-rem-menu-item flex items-center justify-between"><span>Evening</span><span class="edit-rem-menu-sub">6:00 PM</span></button>
+              <button type="button" role="option" data-rem-time-option="21:00" class="edit-rem-menu-item flex items-center justify-between"><span>Night</span><span class="edit-rem-menu-sub">9:00 PM</span></button>
+              <button type="button" role="option" data-rem-time-option="custom" class="edit-rem-menu-item">Pick a time…</button>
+            </div>
+            <div id="edit-rem-time-custom-row" class="hidden mt-2">
+              <input id="edit-rem-time-native" type="time" aria-label="Custom reminder time" class="edit-rem-native-input w-full rounded-lg px-3 py-2 text-sm focus:outline-none" />
+            </div>
+          </div>
+
+          <!-- Repeat dropdown -->
+          <div class="relative" data-rem-dropdown-wrap="repeat">
+            <button type="button" id="edit-rem-repeat-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Repeat interval" class="edit-rem-select-row w-full flex items-center justify-between py-2.5 text-left transition-colors">
+              <span id="edit-rem-repeat-display" class="text-[16px] font-normal truncate">Does not repeat</span>
+              <svg class="edit-rem-caret h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 10l5 5 5-5z" />
+              </svg>
+            </button>
+            <div id="edit-rem-repeat-menu" role="listbox" aria-label="Choose repeat frequency" class="hidden edit-rem-dropdown-menu">
+              <button type="button" role="option" data-rem-repeat-option="none" class="edit-rem-menu-item">Does not repeat</button>
+              <button type="button" role="option" data-rem-repeat-option="daily" class="edit-rem-menu-item">Daily</button>
+              <button type="button" role="option" data-rem-repeat-option="weekly" class="edit-rem-menu-item">Weekly</button>
+              <button type="button" role="option" data-rem-repeat-option="monthly" class="edit-rem-menu-item">Monthly</button>
+              <button type="button" role="option" data-rem-repeat-option="yearly" class="edit-rem-menu-item">Yearly</button>
+              <button type="button" role="option" data-rem-repeat-option="custom" class="edit-rem-menu-item">Custom…</button>
+            </div>
+            <div id="edit-rem-custom-repeat-box" class="hidden mt-2.5 flex items-center gap-2">
+              <span class="edit-rem-menu-sub text-xs shrink-0">Every</span>
+              <input id="edit-rem-custom-interval" type="number" min="1" max="99" value="2" aria-label="Repeat interval count" class="edit-rem-native-input w-14 rounded-lg px-2 py-1.5 text-sm text-center focus:outline-none" />
+              <select id="edit-rem-custom-unit" aria-label="Repeat interval unit" class="edit-rem-native-input flex-1 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none">
+                <option value="days">Day(s)</option>
+                <option value="weeks">Week(s)</option>
+                <option value="months">Month(s)</option>
+                <option value="years">Year(s)</option>
+              </select>
+              <button type="button" id="edit-rem-custom-repeat-apply" class="edit-rem-cancel-btn px-2.5 py-1.5 text-xs font-semibold rounded-lg shrink-0">Set</button>
+            </div>
+          </div>
+        </div>
+
+        <input id="edit-reminder-input" type="hidden" value="" />
+
+        <div class="mt-7 flex items-center justify-end gap-2">
+          <button type="button" id="edit-reminder-modal-close" class="edit-rem-cancel-btn px-4 py-2 text-[14.5px] font-medium rounded-full transition-colors">Cancel</button>
+          <button type="button" id="edit-reminder-done-btn" class="edit-rem-save-btn px-6 py-2.5 text-[14.5px] font-medium rounded-full transition-all">Save</button>
+        </div>
       </div>
     </div>
   </div>
@@ -2088,12 +2210,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=91"></script>
-  <script src="./js/pwa.js?v=91"></script>
-  <script src="./js/workspace-utils.js?v=91"></script>
-  <script src="./js/note-backgrounds.js?v=91"></script>
-  <script type="module" src="./js/drive-upload.js?v=91"></script>
-  <script src="./js/script.js?v=91"></script>
+  <script src="./js/auth-session.js?v=92"></script>
+  <script src="./js/pwa.js?v=92"></script>
+  <script src="./js/workspace-utils.js?v=92"></script>
+  <script src="./js/note-backgrounds.js?v=92"></script>
+  <script type="module" src="./js/drive-upload.js?v=92"></script>
+  <script src="./js/script.js?v=92"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

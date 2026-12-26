@@ -316,8 +316,17 @@ let editInitialSnapshot = "";
 let editActiveSheet = "";
 let editPinned = false;
 let editReminderAt = "";
+let editReminderRepeat = "none";
 let editReminderOpen = false;
 let editReminderSource = "none";
+let editReminderView = "sheet";
+let editReminderDraftDate = "";
+let editReminderDraftTime = "";
+let editReminderDraftRepeat = "none";
+let editReminderOpenMenu = "";
+let editReminderCustomDateVisible = false;
+let editReminderCustomTimeVisible = false;
+let editReminderCustomRepeatVisible = false;
 let reminderCheckTimer = null;
 const REMINDER_CHECK_INTERVAL_MS = 15000;
 let sortableInstance = null;
@@ -767,7 +776,8 @@ function getNoteMeta(noteId) {
   if (!entry || typeof entry !== "object") return { background: "none", attachments: [] };
   const out = {
     background: String(entry.background || "none"),
-    attachments: Array.isArray(entry.attachments) ? entry.attachments : []
+    attachments: Array.isArray(entry.attachments) ? entry.attachments : [],
+    reminderRepeat: String(entry.reminderRepeat || "none")
   };
   if (entry.fontSize !== undefined && entry.fontSize !== null) {
     out.fontSize = entry.fontSize;
@@ -1097,6 +1107,49 @@ function requestReminderNotificationPermission() {
   } catch (e) {}
 }
 
+function getKeepReminderPresetsSnapshot() {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.computeKeepReminderPresets === "function") {
+    return window.SheetKeepUtils.computeKeepReminderPresets(Date.now());
+  }
+  return {
+    laterToday: { id: "later_today", label: "Later today", timeText: "6:00 PM", iso: computeReminderPresetISO("tonight") },
+    tomorrowMorning: { id: "tomorrow_morning", label: "Tomorrow morning", timeText: "8:00 AM", iso: computeReminderPresetISO("tomorrow") },
+    nextWeek: { id: "next_week", label: "Next week", timeText: "8:00 AM", iso: new Date(Date.now() + 7 * 86400000).toISOString() }
+  };
+}
+
+function formatRepeatRuleText(repeatRule) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.formatRepeatRuleLabel === "function") {
+    return window.SheetKeepUtils.formatRepeatRuleLabel(repeatRule);
+  }
+  const clean = String(repeatRule || "").trim().toLowerCase();
+  if (!clean || clean === "none") return "Does not repeat";
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function populateReminderSheetPresets() {
+  const presets = getKeepReminderPresetsSnapshot();
+  const laterBtn = document.getElementById("edit-rem-preset-later");
+  const laterTime = document.getElementById("edit-rem-later-time");
+  const tomorrowBtn = document.getElementById("edit-rem-preset-tomorrow");
+  const tomorrowTime = document.getElementById("edit-rem-tomorrow-time");
+  const nextWeekBtn = document.getElementById("edit-rem-preset-nextweek");
+  const nextWeekLabel = document.getElementById("edit-rem-nextweek-label");
+  const nextWeekTime = document.getElementById("edit-rem-nextweek-time");
+  const clearBtn = document.getElementById("edit-reminder-clear-btn");
+
+  if (laterBtn) laterBtn.dataset.presetIso = presets.laterToday.iso;
+  if (laterTime) laterTime.textContent = presets.laterToday.timeText;
+  if (tomorrowBtn) tomorrowBtn.dataset.presetIso = presets.tomorrowMorning.iso;
+  if (tomorrowTime) tomorrowTime.textContent = presets.tomorrowMorning.timeText;
+  if (nextWeekBtn) nextWeekBtn.dataset.presetIso = presets.nextWeek.iso;
+  if (nextWeekLabel) nextWeekLabel.textContent = presets.nextWeek.label;
+  if (nextWeekTime) nextWeekTime.textContent = presets.nextWeek.timeText;
+
+  const hasReminder = Boolean(getNoteReminderAt({ Reminder_At: editReminderAt }));
+  if (clearBtn) clearBtn.classList.toggle("hidden", !hasReminder);
+}
+
 function syncReminderControls(prefix, reminderAt, panelOpen) {
   const btn = document.getElementById(prefix + "-reminder-btn");
   const lbl = document.getElementById(prefix + "-reminder-label");
@@ -1116,30 +1169,13 @@ function syncReminderControls(prefix, reminderAt, panelOpen) {
   if (lbl) {
     lbl.textContent = hasReminder ? formatReminderLabelText(norm).replace(/^Due · /, "") : "Remind";
   }
-  if (panel) {
+  if (panel && prefix === "composer") {
     panel.classList.toggle("hidden", !panelOpen);
-    if (prefix === "edit") {
-      panel.classList.toggle("edit-rem-has-value", hasReminder);
-    }
   }
   if (input) input.value = hasReminder ? toDateTimeLocalStr(norm) : "";
   if (clearBtn) clearBtn.classList.toggle("hidden", !hasReminder);
   if (prefix === "edit") {
-    const statusBadge = document.getElementById("edit-reminder-status");
-    const statusText = document.getElementById("edit-reminder-status-text");
-    if (statusBadge && statusText) {
-      if (hasReminder) {
-        const cleanLabel = formatReminderLabelText(norm).replace(/^Due · /, "");
-        statusText.textContent =
-          (editReminderSource === "custom" ? "Custom set · " : "Set · ") + cleanLabel;
-        statusBadge.classList.remove("hidden");
-        statusBadge.classList.add("inline-flex");
-      } else {
-        statusText.textContent = "";
-        statusBadge.classList.add("hidden");
-        statusBadge.classList.remove("inline-flex");
-      }
-    }
+    populateReminderSheetPresets();
   }
 }
 
@@ -1371,6 +1407,7 @@ async function dismissNoteReminder(noteId) {
   const istNow = formatIST(new Date());
   mutationEpoch++;
   setReminderOverride(noteId, "");
+  setNoteMeta(noteId, { reminderRepeat: "none" });
   notes = notes.map((n) =>
     n.Note_ID === noteId ? Object.assign({}, n, { Reminder_At: "", Updated_At: istNow }) : n
   );
@@ -4193,6 +4230,7 @@ function getEditNoteSnapshotKey() {
     bg: editBackground,
     pin: Boolean(editPinned),
     rem: getNoteReminderAt({ Reminder_At: editReminderAt }),
+    rep: editReminderRepeat || "none",
     attCount: editAttachments.length,
     attIds: editAttachments.map((a) => a.id).join(",")
   });
@@ -4208,12 +4246,13 @@ function syncEditChipBar() {
     const remNorm = getNoteReminderAt({ Reminder_At: editReminderAt });
     if (remNorm && !editModalIsCollab) {
       const isDue = isNoteReminderDue(remNorm);
+      const repeatLabel = editReminderRepeat && editReminderRepeat !== "none" ? " · " + formatRepeatRuleText(editReminderRepeat) : "";
       remBtn.className =
         "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold reminder-badge whitespace-nowrap shrink-0 hover:brightness-95 transition-all " +
         (isDue ? "reminder-badge-overdue" : "");
       remBtn.innerHTML =
         '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
-      remBtn.querySelector("span").textContent = formatReminderLabelText(remNorm);
+      remBtn.querySelector("span").textContent = formatReminderLabelText(remNorm) + repeatLabel;
       remBtn.classList.remove("hidden");
       remBtn.classList.add("inline-flex");
       hasAny = true;
@@ -4295,6 +4334,7 @@ function openEditModal(note, options) {
   editPinned = isCollab ? false : isNotePinned(note);
   syncPinToggleButton("edit-pin-btn", "edit-pin-label", editPinned);
   editReminderAt = isCollab ? "" : getNoteReminderAt(note);
+  editReminderRepeat = isCollab || !editReminderAt ? "none" : (meta.reminderRepeat || "none");
   editReminderSource = editReminderAt ? "custom" : "none";
   editReminderOpen = false;
   syncReminderControls("edit", editReminderAt, false);
@@ -4875,14 +4915,6 @@ wireReminderPicker(
   (v) => { selectedReminderAt = v; },
   () => composerReminderOpen,
   (v) => { composerReminderOpen = v; }
-);
-
-wireReminderPicker(
-  "edit",
-  () => editReminderAt,
-  (v) => { editReminderAt = v; },
-  () => editReminderOpen,
-  (v) => { editReminderOpen = v; }
 );
 
 const composerContentEl = document.getElementById("note-content");
@@ -6133,17 +6165,169 @@ function openDeleteDriveFileModal(att) {
   modal.classList.remove("hidden");
 }
 
+function closeReminderDropdownMenus() {
+  editReminderOpenMenu = "";
+  ["date", "time", "repeat"].forEach((key) => {
+    const menu = document.getElementById("edit-rem-" + key + "-menu");
+    const trigger = document.getElementById("edit-rem-" + key + "-trigger");
+    if (menu) menu.classList.add("hidden");
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  });
+}
+
+function setReminderModalView(view) {
+  const modal = document.getElementById("edit-reminder-modal");
+  const sheetView = document.getElementById("edit-reminder-sheet-view");
+  const dialogView = document.getElementById("edit-reminder-dialog-view");
+  if (!modal || !sheetView || !dialogView) return;
+  editReminderView = view === "dialog" ? "dialog" : "sheet";
+  closeReminderDropdownMenus();
+  const isDialog = editReminderView === "dialog";
+  modal.classList.toggle("is-custom-dialog", isDialog);
+  modal.setAttribute("aria-labelledby", isDialog ? "edit-reminder-dialog-title" : "edit-reminder-sheet-title");
+  sheetView.classList.toggle("hidden", isDialog);
+  dialogView.classList.toggle("hidden", !isDialog);
+}
+
+function syncReminderDialogDraftUI() {
+  const presets = getKeepReminderPresetsSnapshot();
+  const dateDisplay = document.getElementById("edit-rem-date-display");
+  const timeDisplay = document.getElementById("edit-rem-time-display");
+  const repeatDisplay = document.getElementById("edit-rem-repeat-display");
+  const dateNative = document.getElementById("edit-rem-date-native");
+  const timeNative = document.getElementById("edit-rem-time-native");
+  const dateCustomRow = document.getElementById("edit-rem-date-custom-row");
+  const timeCustomRow = document.getElementById("edit-rem-time-custom-row");
+  const repeatCustomBox = document.getElementById("edit-rem-custom-repeat-box");
+  const nextWeekOpt = document.getElementById("edit-rem-date-opt-nextweek");
+
+  if (nextWeekOpt) nextWeekOpt.textContent = presets.nextWeek.label;
+
+  if (dateDisplay) {
+    dateDisplay.textContent =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.formatKeepDateDropdownLabel === "function"
+        ? window.SheetKeepUtils.formatKeepDateDropdownLabel(editReminderDraftDate, Date.now())
+        : editReminderDraftDate || "Select date";
+  }
+  if (timeDisplay) {
+    timeDisplay.textContent =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.formatKeepTimeDropdownLabel === "function"
+        ? window.SheetKeepUtils.formatKeepTimeDropdownLabel(editReminderDraftTime)
+        : editReminderDraftTime || "Select time";
+  }
+  if (repeatDisplay) {
+    repeatDisplay.textContent = formatRepeatRuleText(editReminderDraftRepeat);
+  }
+  if (dateNative) dateNative.value = editReminderDraftDate;
+  if (timeNative) timeNative.value = editReminderDraftTime;
+  if (dateCustomRow) dateCustomRow.classList.toggle("hidden", !editReminderCustomDateVisible);
+  if (timeCustomRow) timeCustomRow.classList.toggle("hidden", !editReminderCustomTimeVisible);
+  if (repeatCustomBox) repeatCustomBox.classList.toggle("hidden", !editReminderCustomRepeatVisible);
+}
+
+function openReminderCustomDialog() {
+  const split =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.splitISTDateAndTime === "function"
+      ? window.SheetKeepUtils.splitISTDateAndTime(editReminderAt, Date.now())
+      : { dateStr: toDateTimeLocalStr(editReminderAt).split("T")[0] || "", timeStr: toDateTimeLocalStr(editReminderAt).split("T")[1] || "21:00" };
+  editReminderDraftDate = split.dateStr;
+  editReminderDraftTime = split.timeStr;
+  editReminderDraftRepeat = editReminderAt ? (editReminderRepeat || "none") : "none";
+  editReminderCustomDateVisible = false;
+  editReminderCustomTimeVisible = false;
+  editReminderCustomRepeatVisible = false;
+  syncReminderDialogDraftUI();
+  setReminderModalView("dialog");
+}
+
+function toggleReminderDropdownMenu(menuKey) {
+  const wasSame = editReminderOpenMenu === menuKey;
+  closeReminderDropdownMenus();
+  if (wasSame) return;
+  const menu = document.getElementById("edit-rem-" + menuKey + "-menu");
+  const trigger = document.getElementById("edit-rem-" + menuKey + "-trigger");
+  if (!menu || !trigger) return;
+  editReminderOpenMenu = menuKey;
+
+  if (menuKey === "repeat") {
+    const isCustomRule = String(editReminderDraftRepeat || "").startsWith("custom:");
+    menu.querySelectorAll("[data-rem-repeat-option]").forEach((optBtn) => {
+      const optVal = optBtn.dataset.remRepeatOption;
+      const selected = optVal === editReminderDraftRepeat || (optVal === "custom" && isCustomRule);
+      optBtn.classList.toggle("is-selected", selected);
+    });
+  } else if (menuKey === "time") {
+    const presetTimes = new Set(["08:00", "13:00", "18:00", "21:00"]);
+    menu.querySelectorAll("[data-rem-time-option]").forEach((optBtn) => {
+      const optVal = optBtn.dataset.remTimeOption;
+      const selected = optVal === editReminderDraftTime || (optVal === "custom" && !presetTimes.has(editReminderDraftTime));
+      optBtn.classList.toggle("is-selected", selected);
+    });
+  } else if (menuKey === "date") {
+    const presets = getKeepReminderPresetsSnapshot();
+    const getDateOnly = (iso) => {
+      if (window.SheetKeepUtils && typeof window.SheetKeepUtils.splitISTDateAndTime === "function") {
+        return window.SheetKeepUtils.splitISTDateAndTime(iso, Date.now()).dateStr;
+      }
+      return "";
+    };
+    const todayDate = getDateOnly(presets.laterToday.iso);
+    const tomorrowDate = getDateOnly(presets.tomorrowMorning.iso);
+    const nextWeekDate = getDateOnly(presets.nextWeek.iso);
+    menu.querySelectorAll("[data-rem-date-option]").forEach((optBtn) => {
+      const opt = optBtn.dataset.remDateOption;
+      const matches =
+        (opt === "today" && editReminderDraftDate === todayDate) ||
+        (opt === "tomorrow" && editReminderDraftDate === tomorrowDate) ||
+        (opt === "next_week" && editReminderDraftDate === nextWeekDate);
+      optBtn.classList.toggle("is-selected", matches);
+    });
+  }
+
+  menu.classList.remove("hidden");
+  trigger.setAttribute("aria-expanded", "true");
+}
+
+function commitReminderSelection(nextIso, nextRepeat) {
+  const normIso = nextIso ? getNoteReminderAt({ Reminder_At: nextIso }) : "";
+  const cleanRepeat = normIso ? (nextRepeat || "none") : "none";
+  if (normIso) requestReminderNotificationPermission();
+  editReminderAt = normIso;
+  editReminderRepeat = cleanRepeat;
+  editReminderSource = normIso ? "custom" : "none";
+  syncReminderControls("edit", normIso, false);
+
+  if (selectionModalTarget) {
+    closeReminderModal();
+    applyReminderToSelectedNotes(normIso, cleanRepeat);
+    return;
+  }
+
+  const editIdEl = document.getElementById("edit-id");
+  const activeNoteId = editIdEl && editIdEl.value ? editIdEl.value : "";
+  if (activeNoteId) {
+    setNoteMeta(activeNoteId, { reminderRepeat: cleanRepeat });
+  }
+  closeReminderModal();
+}
+
 function openReminderModal() {
   const modal = document.getElementById("edit-reminder-modal");
   if (!modal) return;
   editReminderOpen = true;
   syncReminderControls("edit", editReminderAt, true);
+  setReminderModalView("sheet");
   modal.classList.remove("hidden");
 }
 
 function closeReminderModal() {
   const modal = document.getElementById("edit-reminder-modal");
-  if (modal) modal.classList.add("hidden");
+  editReminderOpen = false;
+  closeReminderDropdownMenus();
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.classList.remove("is-custom-dialog");
+  }
   if (selectionModalTarget) {
     selectionModalTarget = false;
     return;
@@ -6381,20 +6565,175 @@ function duplicateCurrentEditNote() {
     if (hm) hm.classList.remove("hidden");
   });
 
-  // Reminder chip & modal
+  // Reminder chip & modal (Step 1 bottom sheet -> Step 2 Pick a date & time dialog)
   const remChip = document.getElementById("edit-view-reminder");
   if (remChip) remChip.addEventListener("click", openReminderModal);
+  const remModal = document.getElementById("edit-reminder-modal");
+  const remCard = document.getElementById("edit-reminder-card");
   const remClose = document.getElementById("edit-reminder-modal-close");
   const remDone = document.getElementById("edit-reminder-done-btn");
+  const remClearBtn = document.getElementById("edit-reminder-clear-btn");
+  const remPickCustomBtn = document.getElementById("edit-rem-pick-custom-btn");
+
+  if (remModal) {
+    remModal.addEventListener("click", (e) => {
+      if (e.target === remModal) {
+        if (editReminderOpenMenu) {
+          closeReminderDropdownMenus();
+        } else {
+          closeReminderModal();
+        }
+      }
+    });
+  }
+  if (remCard) {
+    remCard.addEventListener("click", (e) => {
+      if (editReminderOpenMenu && !e.target.closest("[data-rem-dropdown-wrap]")) {
+        closeReminderDropdownMenus();
+      }
+    });
+  }
+  document.querySelectorAll("#edit-reminder-sheet-view [data-keep-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const iso = btn.dataset.presetIso || "";
+      if (!iso) return;
+      commitReminderSelection(iso, "none");
+    });
+  });
+  if (remClearBtn) {
+    remClearBtn.addEventListener("click", () => {
+      commitReminderSelection("", "none");
+    });
+  }
+  if (remPickCustomBtn) {
+    remPickCustomBtn.addEventListener("click", openReminderCustomDialog);
+  }
+  ["date", "time", "repeat"].forEach((key) => {
+    const trig = document.getElementById("edit-rem-" + key + "-trigger");
+    if (trig) {
+      trig.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleReminderDropdownMenu(key);
+      });
+    }
+  });
+  document.querySelectorAll("#edit-rem-date-menu [data-rem-date-option]").forEach((optBtn) => {
+    optBtn.addEventListener("click", () => {
+      const opt = optBtn.dataset.remDateOption;
+      const presets = getKeepReminderPresetsSnapshot();
+      const getDatePart = (iso) =>
+        window.SheetKeepUtils && typeof window.SheetKeepUtils.splitISTDateAndTime === "function"
+          ? window.SheetKeepUtils.splitISTDateAndTime(iso, Date.now()).dateStr
+          : "";
+      closeReminderDropdownMenus();
+      if (opt === "today") {
+        editReminderDraftDate = getDatePart(presets.laterToday.iso);
+        editReminderCustomDateVisible = false;
+        syncReminderDialogDraftUI();
+      } else if (opt === "tomorrow") {
+        editReminderDraftDate = getDatePart(presets.tomorrowMorning.iso);
+        editReminderCustomDateVisible = false;
+        syncReminderDialogDraftUI();
+      } else if (opt === "next_week") {
+        editReminderDraftDate = getDatePart(presets.nextWeek.iso);
+        editReminderCustomDateVisible = false;
+        syncReminderDialogDraftUI();
+      } else if (opt === "custom") {
+        editReminderCustomDateVisible = true;
+        syncReminderDialogDraftUI();
+        const nativeDate = document.getElementById("edit-rem-date-native");
+        if (nativeDate) {
+          nativeDate.focus();
+          if (typeof nativeDate.showPicker === "function") {
+            try { nativeDate.showPicker(); } catch (_) {}
+          }
+        }
+      }
+    });
+  });
+  const remDateNative = document.getElementById("edit-rem-date-native");
+  if (remDateNative) {
+    remDateNative.addEventListener("change", () => {
+      if (remDateNative.value) {
+        editReminderDraftDate = remDateNative.value;
+        editReminderCustomDateVisible = false;
+        syncReminderDialogDraftUI();
+      }
+    });
+  }
+
+  document.querySelectorAll("#edit-rem-time-menu [data-rem-time-option]").forEach((optBtn) => {
+    optBtn.addEventListener("click", () => {
+      const opt = optBtn.dataset.remTimeOption;
+      closeReminderDropdownMenus();
+      if (opt === "custom") {
+        editReminderCustomTimeVisible = true;
+        syncReminderDialogDraftUI();
+        const nativeTime = document.getElementById("edit-rem-time-native");
+        if (nativeTime) {
+          nativeTime.focus();
+          if (typeof nativeTime.showPicker === "function") {
+            try { nativeTime.showPicker(); } catch (_) {}
+          }
+        }
+      } else if (/^\d{2}:\d{2}$/.test(opt)) {
+        editReminderDraftTime = opt;
+        editReminderCustomTimeVisible = false;
+        syncReminderDialogDraftUI();
+      }
+    });
+  });
+  const remTimeNative = document.getElementById("edit-rem-time-native");
+  if (remTimeNative) {
+    remTimeNative.addEventListener("change", () => {
+      if (remTimeNative.value) {
+        editReminderDraftTime = remTimeNative.value.slice(0, 5);
+        editReminderCustomTimeVisible = false;
+        syncReminderDialogDraftUI();
+      }
+    });
+  }
+
+  document.querySelectorAll("#edit-rem-repeat-menu [data-rem-repeat-option]").forEach((optBtn) => {
+    optBtn.addEventListener("click", () => {
+      const opt = optBtn.dataset.remRepeatOption;
+      closeReminderDropdownMenus();
+      if (opt === "custom") {
+        editReminderCustomRepeatVisible = true;
+        syncReminderDialogDraftUI();
+        const cntInput = document.getElementById("edit-rem-custom-interval");
+        if (cntInput) cntInput.focus();
+      } else {
+        editReminderDraftRepeat = opt || "none";
+        editReminderCustomRepeatVisible = false;
+        syncReminderDialogDraftUI();
+      }
+    });
+  });
+  const remCustomRepeatApply = document.getElementById("edit-rem-custom-repeat-apply");
+  if (remCustomRepeatApply) {
+    remCustomRepeatApply.addEventListener("click", () => {
+      const cntEl = document.getElementById("edit-rem-custom-interval");
+      const unitEl = document.getElementById("edit-rem-custom-unit");
+      const count = Math.max(1, Math.min(99, parseInt(cntEl && cntEl.value, 10) || 1));
+      const unit = (unitEl && unitEl.value) || "days";
+      editReminderDraftRepeat = "custom:" + count + ":" + unit;
+      editReminderCustomRepeatVisible = false;
+      syncReminderDialogDraftUI();
+    });
+  }
+
   if (remClose) remClose.addEventListener("click", closeReminderModal);
   if (remDone) remDone.addEventListener("click", () => {
-    if (selectionModalTarget) {
-      const nextRem = editReminderAt;
-      closeReminderModal();
-      applyReminderToSelectedNotes(nextRem);
+    const nextIso =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.combineISTDateAndTime === "function"
+        ? window.SheetKeepUtils.combineISTDateAndTime(editReminderDraftDate, editReminderDraftTime)
+        : getNoteReminderAt({ Reminder_At: editReminderDraftDate + "T" + editReminderDraftTime });
+    if (!nextIso) {
+      notify("error", "Invalid Date or Time", "Please choose a valid reminder date and time.");
       return;
     }
-    closeReminderModal();
+    commitReminderSelection(nextIso, editReminderDraftRepeat);
   });
 
   // Labels modal
@@ -8020,7 +8359,16 @@ window.addEventListener("keydown", (e) => {
       closeAllEditSheets();
       return;
     }
-    const openSubModal = ["edit-reminder-modal", "edit-labels-modal", "drive-connect-modal", "delete-drive-file-modal", "image-lightbox-modal", "help-feedback-modal", "drawing-modal", "recording-modal"].find((id) => {
+    const remModalEl = document.getElementById("edit-reminder-modal");
+    if (remModalEl && !remModalEl.classList.contains("hidden")) {
+      if (editReminderOpenMenu) {
+        closeReminderDropdownMenus();
+      } else {
+        closeReminderModal();
+      }
+      return;
+    }
+    const openSubModal = ["edit-labels-modal", "drive-connect-modal", "delete-drive-file-modal", "image-lightbox-modal", "help-feedback-modal", "drawing-modal", "recording-modal"].find((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains("hidden");
     });
@@ -8108,7 +8456,12 @@ async function persistCurrentEditNote(options) {
     Reminder_At: nextReminderAt,
     Updated_At: istNow
   };
-  setNoteMeta(noteId, { background: editBackground, attachments: editAttachments, fontSize: editFontSize });
+  setNoteMeta(noteId, {
+    background: editBackground,
+    attachments: editAttachments,
+    fontSize: editFontSize,
+    reminderRepeat: nextReminderAt ? (editReminderRepeat || "none") : "none"
+  });
   setPinOverride(noteId, nextPinned);
   setReminderOverride(noteId, nextReminderAt);
   notes = notes.map((n) =>
@@ -8996,16 +9349,19 @@ function openSelectionReminderModal() {
   selectionModalTarget = true;
   editReminderOpen = true;
   editReminderAt = selected.length === 1 ? getNoteReminderAt(selected[0]) : "";
+  editReminderRepeat = selected.length === 1 && editReminderAt ? (getNoteMeta(selected[0].Note_ID).reminderRepeat || "none") : "none";
   editReminderSource = editReminderAt ? "custom" : "none";
   syncReminderControls("edit", editReminderAt, true);
+  setReminderModalView("sheet");
   modal.classList.remove("hidden");
 }
 
-async function applyReminderToSelectedNotes(nextReminderAt) {
+async function applyReminderToSelectedNotes(nextReminderAt, nextRepeat) {
   if (!session) return;
   const selected = getSelectedActiveNotes();
   if (selected.length === 0) return;
   const normRem = nextReminderAt ? getNoteReminderAt({ Reminder_At: nextReminderAt }) : "";
+  const cleanRepeat = normRem ? (nextRepeat || "none") : "none";
   const ids = new Set(selected.map((n) => n.Note_ID));
   const istNow = formatIST(new Date());
   mutationEpoch++;
@@ -9020,7 +9376,10 @@ async function applyReminderToSelectedNotes(nextReminderAt) {
         })
       : n
   );
-  selected.forEach((n) => setReminderOverride(n.Note_ID, normRem));
+  selected.forEach((n) => {
+    setReminderOverride(n.Note_ID, normRem);
+    setNoteMeta(n.Note_ID, { reminderRepeat: cleanRepeat });
+  });
   clearNoteSelection({ skipRender: true });
   saveCache();
   renderWorkspace();
