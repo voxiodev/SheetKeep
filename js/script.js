@@ -3285,31 +3285,10 @@ function renderWorkspace() {
           }
         }
 
-        const tagsWrap = document.createElement("div");
-        tagsWrap.className = "flex flex-wrap items-center gap-1 min-w-0";
-        const cardTags = getNoteTags(note);
-        const tagsToShow = cardTags.length > 0 ? cardTags : [note.Category || "General"];
-        tagsToShow.forEach((tag) => {
-          const tagBtn = document.createElement("button");
-          tagBtn.type = "button";
-          tagBtn.dataset.tag = tag;
-          const active = isTagSelected(tag);
-          tagBtn.setAttribute("aria-pressed", String(active));
-          tagBtn.setAttribute("aria-label", (active ? "Remove tag filter " : "Filter by tag ") + tag);
-          tagBtn.title = active ? "Remove tag filter" : "Filter by " + tag;
-          tagBtn.className = "note-tag-pill rounded-md px-1.5 py-0.5 text-[10px] font-medium truncate max-w-[110px] transition-colors";
-          tagBtn.style.color = active ? "" : col.badgeText;
-          tagBtn.textContent = tag;
-          tagBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            toggleTagFilter(tag, false);
-          });
-          tagsWrap.appendChild(tagBtn);
-        });
-
-        foot.appendChild(tagsWrap);
         inner.appendChild(top);
-        inner.appendChild(foot);
+        if (foot.childNodes.length > 0) {
+          inner.appendChild(foot);
+        }
       } else {
         const trashFoot = document.createElement("div");
         trashFoot.className = "space-y-2.5";
