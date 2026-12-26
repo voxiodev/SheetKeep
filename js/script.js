@@ -7567,17 +7567,21 @@ function syncNotificationButtonsUI() {
   const headerOn = document.getElementById("header-notifications-icon-on");
 
   if (headerBtn) {
-    const label = subscribed
+    const isAllowed = subscribed || browserPerm === "granted";
+    const label = isAllowed
       ? "Notifications Enabled"
       : denied
         ? "Notifications Blocked"
         : "Enable Notifications";
+    headerBtn.classList.toggle("hidden", isAllowed);
+    headerBtn.classList.toggle("inline-flex", !isAllowed);
+    headerBtn.setAttribute("aria-hidden", String(isAllowed));
     headerBtn.setAttribute("aria-pressed", String(subscribed));
     headerBtn.setAttribute("aria-label", label);
     headerBtn.title = label;
     headerBtn.classList.toggle("notif-btn-enabled", subscribed);
     headerBtn.classList.toggle("notif-btn-blocked", denied);
-    headerBtn.disabled = subscribed;
+    headerBtn.disabled = isAllowed;
     if (headerLbl) headerLbl.textContent = label;
     if (headerOff) headerOff.classList.toggle("hidden", subscribed);
     if (headerOn) headerOn.classList.toggle("hidden", !subscribed);
