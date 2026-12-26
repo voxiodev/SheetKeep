@@ -3182,18 +3182,17 @@ function renderWorkspace() {
         const headerControls = document.createElement("div");
         headerControls.className = "flex items-center gap-0 sm:gap-0.5 shrink-0 -mr-1 -mt-0.5";
 
-        const pinBtn = document.createElement("button");
-        pinBtn.type = "button";
-        pinBtn.setAttribute("aria-pressed", String(pinned));
-        pinBtn.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + (note.Title || "note") + (pinned ? " from top" : " to top"));
-        pinBtn.title = pinned ? "Unpin note" : "Pin to top";
-        pinBtn.className = "rounded-lg p-1 sm:p-1.5 transition-colors " +
-          (pinned
-            ? "pin-btn-active text-amber-300 bg-amber-500/15 hover:bg-amber-500/25"
-            : "text-slate-400 hover:bg-white/10 hover:text-amber-300");
-        pinBtn.innerHTML = '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="' + (pinned ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
-        pinBtn.addEventListener("click", () => togglePinNote(note.Note_ID));
-        headerControls.appendChild(pinBtn);
+        if (pinned) {
+          const pinBtn = document.createElement("button");
+          pinBtn.type = "button";
+          pinBtn.setAttribute("aria-pressed", "true");
+          pinBtn.setAttribute("aria-label", "Unpin " + (note.Title || "note") + " from top");
+          pinBtn.title = "Unpin note";
+          pinBtn.className = "rounded-lg p-1 sm:p-1.5 transition-colors pin-btn-active text-amber-300 bg-amber-500/15 hover:bg-amber-500/25";
+          pinBtn.innerHTML = '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+          pinBtn.addEventListener("click", () => togglePinNote(note.Note_ID));
+          headerControls.appendChild(pinBtn);
+        }
 
         if (!query && !hasTagFilter && visible.length > 1) {
           const handle = document.createElement("span");
@@ -3203,7 +3202,9 @@ function renderWorkspace() {
           headerControls.appendChild(handle);
         }
 
-        titleRow.appendChild(headerControls);
+        if (headerControls.childNodes.length > 0) {
+          titleRow.appendChild(headerControls);
+        }
       }
 
       top.appendChild(titleRow);
