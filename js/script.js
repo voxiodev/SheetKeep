@@ -1581,13 +1581,18 @@ function syncProfileIdentityUI() {
   if (profileUserIdEl) profileUserIdEl.textContent = session.userId || "";
 
   const nameField = document.getElementById("profile-field-name");
-  const uidField = document.getElementById("profile-field-userid");
   const emailField = document.getElementById("profile-field-email");
   const phoneField = document.getElementById("profile-field-phone");
   if (nameField) nameField.value = displayName;
-  if (uidField) uidField.value = session.userId || "";
   if (emailField) emailField.value = session.email || "";
-  if (phoneField) phoneField.value = phoneVal;
+  if (phoneField) {
+    const fmtPhone =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.formatIndianMobileInput === "function"
+        ? window.SheetKeepUtils.formatIndianMobileInput(phoneVal)
+        : "+91 " + String(phoneVal || "").replace(/^\+?91\s*/, "").replace(/\D+/g, "").slice(0, 10);
+    phoneField.value = fmtPhone;
+    phoneField.removeAttribute("aria-invalid");
+  }
 }
 
 const PROFILE_SUBPAGE_TITLES = {
@@ -8056,21 +8061,188 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+const profileEmailFieldEl = document.getElementById("profile-field-email");
+if (profileEmailFieldEl) {
+  profileEmailFieldEl.addEventListener("input", () => {
+    if (profileEmailFieldEl.value.trim().length >= 3) {
+      profileEmailFieldEl.removeAttribute("aria-invalid");
+    }
+  });
+}
+
+function formatProfilePhoneValue(raw) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.formatIndianMobileInput === "function") {
+    return window.SheetKeepUtils.formatIndianMobileInput(raw);
+  }
+  const s = String(raw || "").trim();
+  if (!s || s === "+" || s === "+9" || s === "+91") return "+91 ";
+  const d = s.indexOf("+91") === 0 ? s.slice(3).replace(/\D+/g, "") : s.replace(/\D+/g, "");
+  return "+91 " + d.slice(0, 10);
+}
+
+const profilePhoneFieldEl = document.getElementById("profile-field-phone");
+if (profilePhoneFieldEl) {
+  const PREFIX_LEN = 4; // "+91 "
+  const clampCaretToSuffix = () => {
+    try {
+      const start = profilePhoneFieldEl.selectionStart;
+      const end = profilePhoneFieldEl.selectionEnd;
+      if (typeof start === "number" && typeof end === "number" && start < PREFIX_LEN) {
+        if (start === 0 && end === profilePhoneFieldEl.value.length) return;
+        profilePhoneFieldEl.setSelectionRange(Math.max(PREFIX_LEN, start), Math.max(PREFIX_LEN, end));
+      }
+    } catch (_err) {}
+  };
+
+  if (!String(profilePhoneFieldEl.value || "").startsWith("+91 ")) {
+    profilePhoneFieldEl.value = formatProfilePhoneValue(profilePhoneFieldEl.value);
+  }
+
+  profilePhoneFieldEl.addEventListener("focus", () => {
+    profilePhoneFieldEl.value = formatProfilePhoneValue(profilePhoneFieldEl.value);
+    setTimeout(() => {
+      try {
+        const len = profilePhoneFieldEl.value.length;
+        const pos = profilePhoneFieldEl.selectionStart;
+        if (typeof pos !== "number" || pos < PREFIX_LEN) {
+          profilePhoneFieldEl.setSelectionRange(len, len);
+        }
+      } catch (_err) {}
+    }, 0);
+  });
+
+  profilePhoneFieldEl.addEventListener("click", clampCaretToSuffix);
+  profilePhoneFieldEl.addEventListener("mouseup", clampCaretToSuffix);
+
+  profilePhoneFieldEl.addEventListener("keydown", (e) => {
+    const start = profilePhoneFieldEl.selectionStart;
+    const end = profilePhoneFieldEl.selectionEnd;
+    if (typeof start !== "number" || typeof end !== "number") return;
+    const isSelectAll = start === 0 && end === profilePhoneFieldEl.value.length;
+
+    if (e.key === "Backspace" && start <= PREFIX_LEN && end <= PREFIX_LEN) {
+      e.preventDefault();
+      profilePhoneFieldEl.setSelectionRange(PREFIX_LEN, PREFIX_LEN);
+      return;
+    }
+    if (e.key === "Delete" && start < PREFIX_LEN && end <= PREFIX_LEN) {
+      e.preventDefault();
+      profilePhoneFieldEl.setSelectionRange(PREFIX_LEN, PREFIX_LEN);
+      return;
+    }
+    if (e.key === "Home" && !e.shiftKey) {
+      e.preventDefault();
+      profilePhoneFieldEl.setSelectionRange(PREFIX_LEN, PREFIX_LEN);
+      return;
+    }
+    if (e.key === "ArrowLeft" && start <= PREFIX_LEN && !e.shiftKey) {
+      e.preventDefault();
+      profilePhoneFieldEl.setSelectionRange(PREFIX_LEN, PREFIX_LEN);
+      return;
+    }
+    if (
+      !isSelectAll &&
+      start < PREFIX_LEN &&
+      e.key &&
+      e.key.length === 1 &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      e.preventDefault();
+      const targetPos = Math.max(PREFIX_LEN, end);
+      profilePhoneFieldEl.setSelectionRange(targetPos, targetPos);
+    }
+  });
+
+  profilePhoneFieldEl.addEventListener("beforeinput", (e) => {
+    const start = profilePhoneFieldEl.selectionStart;
+    const end = profilePhoneFieldEl.selectionEnd;
+    if (typeof start !== "number" || typeof end !== "number") return;
+    const isSelectAll = start === 0 && end === profilePhoneFieldEl.value.length;
+    if (
+      !isSelectAll &&
+      (e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward") &&
+      ((e.inputType === "deleteContentBackward" && start <= PREFIX_LEN && end <= PREFIX_LEN) ||
+        (e.inputType === "deleteContentForward" && start < PREFIX_LEN && end <= PREFIX_LEN))
+    ) {
+      e.preventDefault();
+      try {
+        profilePhoneFieldEl.setSelectionRange(PREFIX_LEN, PREFIX_LEN);
+      } catch (_err) {}
+    }
+  });
+
+  profilePhoneFieldEl.addEventListener("input", () => {
+    const rawBefore = profilePhoneFieldEl.value;
+    const prevPos = profilePhoneFieldEl.selectionStart;
+    const formatted = formatProfilePhoneValue(rawBefore);
+    if (rawBefore !== formatted) {
+      profilePhoneFieldEl.value = formatted;
+      try {
+        const hadPrefix = rawBefore.indexOf("+91 ") === 0;
+        const nextPos = hadPrefix && typeof prevPos === "number"
+          ? Math.max(PREFIX_LEN, Math.min(prevPos, formatted.length))
+          : formatted.length;
+        profilePhoneFieldEl.setSelectionRange(nextPos, nextPos);
+      } catch (_err) {}
+    }
+    const digitsLen = formatted.slice(PREFIX_LEN).replace(/\D+/g, "").length;
+    if (digitsLen === 0 || digitsLen === 10) {
+      profilePhoneFieldEl.removeAttribute("aria-invalid");
+    }
+  });
+
+  profilePhoneFieldEl.addEventListener("blur", () => {
+    profilePhoneFieldEl.value = formatProfilePhoneValue(profilePhoneFieldEl.value);
+  });
+}
+
 document.getElementById("profile-edit-save-btn").addEventListener("click", async () => {
   if (!session) return;
   const saveBtn = document.getElementById("profile-edit-save-btn");
   const newName = document.getElementById("profile-field-name").value.trim();
   const emailField = document.getElementById("profile-field-email");
-  const newEmail = (emailField ? emailField.value : session.email || "").trim().toLowerCase();
-  const newPhone = document.getElementById("profile-field-phone").value.trim();
+  const rawEmail = emailField ? emailField.value.trim() : String(session.email || "").trim();
+  const newEmail = rawEmail.toLowerCase();
+  const phoneField = document.getElementById("profile-field-phone");
+  const rawPhoneVal = phoneField ? phoneField.value : "";
+  const phoneCheck =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeIndianMobileForSave === "function"
+      ? window.SheetKeepUtils.normalizeIndianMobileForSave(rawPhoneVal)
+      : (() => {
+          const digits = formatProfilePhoneValue(rawPhoneVal).slice(4).replace(/\D+/g, "");
+          if (!digits) return { valid: true, value: "", digits: "" };
+          if (digits.length !== 10) return { valid: false, value: "+91 " + digits, digits };
+          return { valid: true, value: "+91 " + digits, digits };
+        })();
+  const newPhone = phoneCheck.value;
 
   if (newName.length < 2) {
     notify("error", "Invalid Name", "Full name must be at least 2 characters.");
     return;
   }
-  if (newEmail.length < 3) {
-    notify("error", "Invalid Email or Username", "Please enter at least 3 characters.");
+  if (!rawEmail || newEmail.length < 3) {
+    if (emailField) {
+      emailField.setAttribute("aria-invalid", "true");
+      emailField.focus();
+    }
+    notify("error", "Email Address Required", "Email Address is required and must be at least 3 characters.");
     return;
+  }
+  if (emailField) {
+    emailField.removeAttribute("aria-invalid");
+  }
+  if (!phoneCheck.valid) {
+    if (phoneField) {
+      phoneField.setAttribute("aria-invalid", "true");
+      phoneField.focus();
+    }
+    notify("error", "Invalid Mobile Number", "Please enter a 10-digit mobile number after +91 or leave it blank.");
+    return;
+  }
+  if (phoneField) {
+    phoneField.removeAttribute("aria-invalid");
   }
 
   const oldName = String(session.fullName || "").trim();

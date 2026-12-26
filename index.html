@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=101" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=104" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=101" />
+  <link rel="stylesheet" href="./css/style.css?v=104" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -1177,7 +1177,7 @@
           <div id="profile-subpage-body" class="mx-auto w-full max-w-xl">
             <!-- 1. Change Personal Details (Inline) -->
             <div id="profile-details-modal" class="hidden profile-subpage-card rounded-2xl bg-[#151B2B] border border-white/[0.08] p-5 sm:p-6 space-y-4">
-              <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Update your display name, email address, and optional contact note.</p>
+              <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">Update your display name, email address, and mobile number.</p>
 
               <div class="space-y-4">
                 <div>
@@ -1186,9 +1186,9 @@
                 </div>
 
                 <div>
-                  <label for="profile-field-email" class="block text-xs font-medium text-slate-400 mb-1.5">Email Address</label>
+                  <label for="profile-field-email" class="block text-xs font-semibold text-slate-300 mb-1.5">Email Address <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
                   <div class="flex items-center gap-2">
-                    <input id="profile-field-email" type="text" class="flex-1 min-w-0 rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[44px]" />
+                    <input id="profile-field-email" type="text" required aria-required="true" placeholder="you@example.com" class="flex-1 min-w-0 rounded-xl border border-indigo-400/50 bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 ring-1 ring-indigo-500/15 focus:border-[#6366F1] focus:ring-2 focus:ring-[#6366F1]/25 focus:outline-none min-h-[44px]" />
                     <button type="button" id="profile-copy-email-btn" aria-label="Copy email address" title="Copy email address" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#182034] px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-[#212B45] hover:text-white transition-colors whitespace-nowrap shrink-0 min-h-[44px]">
                       <svg id="profile-copy-email-icon" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
@@ -1199,13 +1199,8 @@
                 </div>
 
                 <div>
-                  <label for="profile-field-phone" class="block text-xs font-medium text-slate-400 mb-1.5">Mobile / Note Tag</label>
-                  <input id="profile-field-phone" type="text" placeholder="Optional phone or tag" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[44px]" />
-                </div>
-
-                <div>
-                  <label for="profile-field-userid" class="block text-xs font-medium text-slate-400 mb-1.5">Account ID</label>
-                  <input id="profile-field-userid" type="text" readonly class="w-full rounded-xl border border-white/[0.08] bg-[#0E1320] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-400 focus:outline-none min-h-[44px]" />
+                  <label for="profile-field-phone" class="block text-xs font-medium text-slate-400 mb-1.5">Mobile Number</label>
+                  <input id="profile-field-phone" type="tel" inputmode="numeric" maxlength="14" value="+91 " placeholder="+91 9876543210" autocomplete="tel" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[44px]" />
                 </div>
               </div>
 
@@ -2267,12 +2262,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=101"></script>
-  <script src="./js/pwa.js?v=101"></script>
-  <script src="./js/workspace-utils.js?v=101"></script>
-  <script src="./js/note-backgrounds.js?v=101"></script>
-  <script type="module" src="./js/drive-upload.js?v=101"></script>
-  <script src="./js/script.js?v=101"></script>
+  <script src="./js/auth-session.js?v=104"></script>
+  <script src="./js/pwa.js?v=104"></script>
+  <script src="./js/workspace-utils.js?v=104"></script>
+  <script src="./js/note-backgrounds.js?v=104"></script>
+  <script type="module" src="./js/drive-upload.js?v=104"></script>
+  <script src="./js/script.js?v=104"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

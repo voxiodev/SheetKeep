@@ -774,3 +774,27 @@ test("shouldHideNotificationPrompt hides prompt when granted or subscribed and k
   assert.equal(shouldHideNotificationPrompt({ subscribed: true, permission: "default" }), true);
   assert.equal(shouldHideNotificationPrompt({ subscribed: true, permission: "granted" }), true);
 });
+
+test("Indian +91 mobile helpers keep immutable prefix, format digits, and validate 10-digit numbers", () => {
+  const {
+    extractIndianMobileDigits,
+    formatIndianMobileInput,
+    normalizeIndianMobileForSave
+  } = require("../js/workspace-utils.js");
+
+  assert.equal(formatIndianMobileInput(""), "+91 ");
+  assert.equal(formatIndianMobileInput("+"), "+91 ");
+  assert.equal(formatIndianMobileInput("+9"), "+91 ");
+  assert.equal(formatIndianMobileInput("+91"), "+91 ");
+  assert.equal(formatIndianMobileInput("+91 "), "+91 ");
+  assert.equal(formatIndianMobileInput("+9 98765"), "+91 98765");
+  assert.equal(formatIndianMobileInput("9876543210"), "+91 9876543210");
+  assert.equal(formatIndianMobileInput("919876543210"), "+91 9876543210");
+  assert.equal(formatIndianMobileInput("09876543210"), "+91 9876543210");
+  assert.equal(formatIndianMobileInput("+91 98765-4321099"), "+91 9876543210");
+  assert.equal(extractIndianMobileDigits("+91 98765abc43210"), "9876543210");
+
+  assert.deepEqual(normalizeIndianMobileForSave("+91 "), { valid: true, value: "", digits: "" });
+  assert.deepEqual(normalizeIndianMobileForSave("+91 98765"), { valid: false, value: "+91 98765", digits: "98765" });
+  assert.deepEqual(normalizeIndianMobileForSave("+91 9876543210"), { valid: true, value: "+91 9876543210", digits: "9876543210" });
+});

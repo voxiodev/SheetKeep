@@ -1191,6 +1191,44 @@
     return subscribed || permission === "granted";
   }
 
+  const INDIAN_MOBILE_PREFIX = "+91 ";
+
+  function extractIndianMobileDigits(rawValue) {
+    const raw = String(rawValue || "").trim();
+    if (!raw || raw === "+" || raw === "+9" || raw === "+91") {
+      return "";
+    }
+    if (raw.indexOf("+91") === 0) {
+      return raw.slice(3).replace(/\D+/g, "").slice(0, 10);
+    }
+    if (/^\+9\s+/.test(raw)) {
+      return raw.replace(/^\+9\s+/, "").replace(/\D+/g, "").slice(0, 10);
+    }
+    const digits = raw.replace(/\D+/g, "");
+    if (digits.length > 10 && digits.indexOf("91") === 0) {
+      return digits.slice(2, 12);
+    }
+    if (digits.length === 11 && digits.indexOf("0") === 0) {
+      return digits.slice(1, 11);
+    }
+    return digits.slice(0, 10);
+  }
+
+  function formatIndianMobileInput(rawValue) {
+    return INDIAN_MOBILE_PREFIX + extractIndianMobileDigits(rawValue);
+  }
+
+  function normalizeIndianMobileForSave(rawValue) {
+    const digits = extractIndianMobileDigits(rawValue);
+    if (!digits) {
+      return { valid: true, value: "", digits: "" };
+    }
+    if (digits.length !== 10) {
+      return { valid: false, value: INDIAN_MOBILE_PREFIX + digits, digits: digits };
+    }
+    return { valid: true, value: INDIAN_MOBILE_PREFIX + digits, digits: digits };
+  }
+
   function computeNotesListSignature(list) {
     if (!Array.isArray(list)) return "";
     return list
@@ -1319,6 +1357,10 @@
     extractSubscriptionIdFromChangeEvent: extractSubscriptionIdFromChangeEvent,
     attachSubscriptionId: attachSubscriptionId,
     shouldHideNotificationPrompt: shouldHideNotificationPrompt,
+    INDIAN_MOBILE_PREFIX: INDIAN_MOBILE_PREFIX,
+    extractIndianMobileDigits: extractIndianMobileDigits,
+    formatIndianMobileInput: formatIndianMobileInput,
+    normalizeIndianMobileForSave: normalizeIndianMobileForSave,
     computeNotesListSignature: computeNotesListSignature,
     computeSharesSignature: computeSharesSignature
   };

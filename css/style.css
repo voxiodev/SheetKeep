@@ -465,6 +465,19 @@ html.light-mode #profile-subpage-panel input:not([readonly]):focus {
   border-color: #4f46e5 !important;
 }
 
+html.light-mode #profile-field-email {
+  border-color: #818cf8 !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+}
+
+#profile-field-email[aria-invalid="true"],
+html.light-mode #profile-field-email[aria-invalid="true"],
+#profile-field-phone[aria-invalid="true"],
+html.light-mode #profile-field-phone[aria-invalid="true"] {
+  border-color: #f43f5e !important;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.16);
+}
+
 html.light-mode #delete-account-modal input:not([readonly]):focus {
   border-color: #e11d48 !important;
 }
@@ -1855,12 +1868,6 @@ html.light-mode .profile-subpage-card {
 
 html.light-mode .profile-subpage-card.profile-subpage-danger {
   border-color: rgba(225, 29, 72, 0.32) !important;
-}
-
-html.light-mode #profile-field-userid {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-  color: #475569 !important;
 }
 
 html.light-mode #profile-copy-email-btn {
