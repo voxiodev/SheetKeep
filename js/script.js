@@ -4248,11 +4248,12 @@ function syncEditChipBar() {
       const isDue = isNoteReminderDue(remNorm);
       const repeatLabel = editReminderRepeat && editReminderRepeat !== "none" ? " · " + formatRepeatRuleText(editReminderRepeat) : "";
       remBtn.className =
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold reminder-badge whitespace-nowrap shrink-0 hover:brightness-95 transition-all " +
+        "inline-flex items-center gap-2 rounded-lg px-2.5 py-1 text-[12px] font-medium reminder-badge whitespace-nowrap shrink-0 hover:brightness-95 transition-all " +
         (isDue ? "reminder-badge-overdue" : "");
-      remBtn.innerHTML =
-        '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
-      remBtn.querySelector("span").textContent = formatReminderLabelText(remNorm) + repeatLabel;
+      remBtn.innerHTML = isDue
+        ? '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>'
+        : '<span class="edit-rem-check-badge w-[16px] h-[16px] rounded-full shrink-0 inline-flex items-center justify-center" aria-hidden="true"><svg class="h-[10px] w-[10px] text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7" /></svg></span><span></span>';
+      remBtn.querySelector("span:last-child").textContent = formatReminderLabelText(remNorm) + repeatLabel;
       remBtn.classList.remove("hidden");
       remBtn.classList.add("inline-flex");
       hasAny = true;
@@ -6311,12 +6312,21 @@ function commitReminderSelection(nextIso, nextRepeat) {
   closeReminderModal();
 }
 
-function openReminderModal() {
+function openReminderModal(options) {
   const modal = document.getElementById("edit-reminder-modal");
   if (!modal) return;
+  const opts = options && typeof options === "object" ? options : {};
+  const startInDialog = opts.view === "dialog";
+  const hasReminder = Boolean(getNoteReminderAt({ Reminder_At: editReminderAt }));
+  const dialogDelBtn = document.getElementById("edit-reminder-dialog-delete-btn");
+  if (dialogDelBtn) dialogDelBtn.classList.toggle("hidden", !hasReminder);
   editReminderOpen = true;
   syncReminderControls("edit", editReminderAt, true);
-  setReminderModalView("sheet");
+  if (startInDialog) {
+    openReminderCustomDialog();
+  } else {
+    setReminderModalView("sheet");
+  }
   modal.classList.remove("hidden");
 }
 
@@ -6565,14 +6575,15 @@ function duplicateCurrentEditNote() {
     if (hm) hm.classList.remove("hidden");
   });
 
-  // Reminder chip & modal (Step 1 bottom sheet -> Step 2 Pick a date & time dialog)
+  // Reminder chip opens Pick a date & time dialog directly (with Delete / Cancel / Save)
   const remChip = document.getElementById("edit-view-reminder");
-  if (remChip) remChip.addEventListener("click", openReminderModal);
+  if (remChip) remChip.addEventListener("click", () => openReminderModal({ view: "dialog" }));
   const remModal = document.getElementById("edit-reminder-modal");
   const remCard = document.getElementById("edit-reminder-card");
   const remClose = document.getElementById("edit-reminder-modal-close");
   const remDone = document.getElementById("edit-reminder-done-btn");
   const remClearBtn = document.getElementById("edit-reminder-clear-btn");
+  const remDialogDeleteBtn = document.getElementById("edit-reminder-dialog-delete-btn");
   const remPickCustomBtn = document.getElementById("edit-rem-pick-custom-btn");
 
   if (remModal) {
@@ -6602,6 +6613,11 @@ function duplicateCurrentEditNote() {
   });
   if (remClearBtn) {
     remClearBtn.addEventListener("click", () => {
+      commitReminderSelection("", "none");
+    });
+  }
+  if (remDialogDeleteBtn) {
+    remDialogDeleteBtn.addEventListener("click", () => {
       commitReminderSelection("", "none");
     });
   }
