@@ -59,8 +59,10 @@ var SCHEMA_CONFIG = {
       "Trashed_At",
       "Sort_Order",
       "Pinned",
-      "Reminder_At"
-    ],
+      "Reminder_At",
+      "Subscription_ID",
+    "Reminder_Sent"
+  ],
     User_Sessions: [
       "Token",
       "User_ID",
@@ -1365,8 +1367,10 @@ function handleAddNote_(params) {
     Status: "Active",
     Trashed_At: SCHEMA_CONFIG.DEFAULT_VALUE,
     Sort_Order: "0",
-    Pinned: pinned ? "true" : "false",
-    Reminder_At: reminderAt || SCHEMA_CONFIG.DEFAULT_VALUE
+   Pinned: pinned ? "true" : "false",
+    Reminder_At: reminderAt || SCHEMA_CONFIG.DEFAULT_VALUE,
+    Subscription_ID: String(params.subscriptionId || data.subscriptionId || "").trim() || SCHEMA_CONFIG.DEFAULT_VALUE,
+    Reminder_Sent: ""
   });
 
   appendPlainTextRow_(notesSheet, newRow);
@@ -1443,6 +1447,13 @@ function handleEditNote_(params) {
         notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(storedReminder);
         data[r][h.Reminder_At] = storedReminder;
       }
+      if (params.subscriptionId !== undefined && h.Subscription_ID !== undefined) {
+  var nextSubId = String(params.subscriptionId || "").trim() || SCHEMA_CONFIG.DEFAULT_VALUE;
+  notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(nextSubId);
+}
+if (params.reminderAt !== undefined && h.Reminder_Sent !== undefined) {
+  notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("");
+}
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
 
       var updatedNoteObj = {
@@ -2603,4 +2614,83 @@ function jsonResponse_(payload) {
   return ContentService
     .createTextOutput(JSON.stringify(payload))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ============================================================================
+ * 9. ONESIGNAL AUTO REMINDER NOTIFICATION SYSTEM
+ * ============================================================================ */
+
+function checkAndSendOneSignalReminders() {
+  var appId = "a3352f2b-4b7c-4881-9e04-8408185d504c";
+  var restApiKey = "os_v2_app_um2s6k2lpreidhqeqqebqxkqjserwbpc5xuuhlnbktpoofec3an3swsyr6dg2muoue4bjpgp4xseyzowxpl3ois3a6uavadqnqns25q"; // <-- अपनी कॉपी की हुई API Key यहाँ डालें
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("Notes_Data");
+  if (!sheet) return;
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return;
+
+  var headers = data[0];
+  var titleCol = headers.indexOf("Title");
+  var contentCol = headers.indexOf("Content");
+  var statusCol = headers.indexOf("Status");
+  var reminderCol = headers.indexOf("Reminder_At");
+  var subIdCol = headers.indexOf("Subscription_ID");
+  var sentCol = headers.indexOf("Reminder_Sent");
+
+  if (reminderCol === -1 || subIdCol === -1 || sentCol === -1) return;
+
+  var now = new Date();
+
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var status = String(row[statusCol] || "");
+    var reminderAtStr = String(row[reminderCol] || "");
+    var subId = String(row[subIdCol] || "").trim();
+    var alreadySent = String(row[sentCol] || "").trim();
+
+    if (status === "Active" && reminderAtStr && reminderAtStr !== "N/A" && subId && subId !== "N/A" && alreadySent !== "Yes") {
+      var reminderDate = new Date(reminderAtStr);
+      
+      // अगर रिमाइंडर का समय आ गया है या निकल चुका है
+      if (!isNaN(reminderDate.getTime()) && now >= reminderDate) {
+        var noteTitle = (titleCol !== -1 && row[titleCol] && row[titleCol] !== "N/A") ? String(row[titleCol]) : "SheetKeep Reminder";
+        var noteBody = (contentCol !== -1 && row[contentCol] && row[contentCol] !== "N/A") ? String(row[contentCol]) : "आपका रिमाइंडर समय पूरा हो गया है!";
+
+        var sentSuccess = sendOneSignalPush_(appId, restApiKey, subId, noteTitle, noteBody);
+        if (sentSuccess) {
+          sheet.getRange(i + 1, sentCol + 1).setValue("Yes");
+        }
+      }
+    }
+  }
+}
+
+function sendOneSignalPush_(appId, restApiKey, subscriptionId, heading, content) {
+  var url = "https://onesignal.com";
+  var payload = {
+    app_id: appId,
+    include_subscription_ids: [subscriptionId],
+    headings: { "en": heading },
+    contents: { "en": content }
+  };
+
+  var options = {
+    method: "post",
+    contentType: "application/json",
+    headers: {
+      "Authorization": "Key " + restApiKey
+    },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  };
+
+  try {
+    var response = UrlFetchApp.fetch(url, options);
+    var code = response.getResponseCode();
+    return (code === 200 || code === 201);
+  } catch (e) {
+    return false;
+  }
 }
