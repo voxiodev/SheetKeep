@@ -956,6 +956,76 @@
     return Object.assign({}, base, { subscriptionId: cleanId });
   }
 
+  function computeNotesListSignature(list) {
+    if (!Array.isArray(list)) return "";
+    return list
+      .map(function (n) {
+        if (!n || typeof n !== "object") return "";
+        return [
+          n.Note_ID || "",
+          n.Updated_At || "",
+          n.Title || "",
+          n.Category || "",
+          n.Content || "",
+          n.Color || "",
+          n.Status || "",
+          n.Trashed_At || "",
+          n.Sort_Order !== undefined && n.Sort_Order !== null ? n.Sort_Order : "",
+          isNotePinned(n) ? "1" : "0",
+          normalizeReminderAt(n.Reminder_At)
+        ].join("\x1f");
+      })
+      .sort()
+      .join("\x1e");
+  }
+
+  function computeSharesSignature(ownedList, sharedWithMeList) {
+    const owned = Array.isArray(ownedList) ? ownedList : [];
+    const shared = Array.isArray(sharedWithMeList) ? sharedWithMeList : [];
+    const ownedSig = owned
+      .map(function (item) {
+        if (!item || !item.noteId) return "";
+        const collabs = Array.isArray(item.collaborators)
+          ? item.collaborators
+              .map(function (c) {
+                return (c && (c.email || c.userId) ? String(c.email || c.userId) : "") + ":" + (c && c.permission ? c.permission : "");
+              })
+              .sort()
+              .join(",")
+          : "";
+        return [
+          item.noteId,
+          item.publicEnabled ? "1" : "0",
+          item.publicPermission || "",
+          item.publicToken || "",
+          item.version !== undefined ? item.version : "",
+          item.lastEditedBy || "",
+          collabs
+        ].join("\x1f");
+      })
+      .sort()
+      .join("\x1e");
+    const sharedSig = shared
+      .map(function (item) {
+        if (!item) return "";
+        const n = item.note || {};
+        return [
+          item.shareKey || ((item.ownerId || "") + ":" + (item.noteId || "")),
+          item.permission || "",
+          item.ownerName || "",
+          item.ownerEmail || "",
+          n.Title || "",
+          n.Category || "",
+          n.Content || "",
+          n.Color || "",
+          n.Updated_At || ""
+        ].join("\x1f");
+      })
+      .sort()
+      .join("\x1e");
+    return ownedSig + "\x1d" + sharedSig;
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -1002,6 +1072,8 @@
     parseDriveFolderId: parseDriveFolderId,
     getOneSignalConfig: getOneSignalConfig,
     getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
-    attachSubscriptionId: attachSubscriptionId
+    attachSubscriptionId: attachSubscriptionId,
+    computeNotesListSignature: computeNotesListSignature,
+    computeSharesSignature: computeSharesSignature
   };
 });

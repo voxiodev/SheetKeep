@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   COOKIE_NAME,
@@ -18,14 +19,14 @@ const { createShareStore } = require('./lib/share-store');
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
-const DATA_DIR = path.join(__dirname, '.data');
+const DATA_DIR = process.env.SHEETKEEP_DATA_DIR || path.join(os.tmpdir(), 'sheetkeep-data');
 
 function loadPersistentSessionSecret() {
   if (typeof process.env.SESSION_SECRET === 'string' && process.env.SESSION_SECRET.trim().length > 0) {
     return process.env.SESSION_SECRET.trim();
   }
   if (process.env.NODE_ENV === 'production') {
-    console.warn('Warning: SESSION_SECRET env var is not set; using persisted secret in .data/.session_secret.');
+    console.warn('Warning: SESSION_SECRET env var is not set; using persisted secret in temp storage.');
   }
   const secretPath = path.join(DATA_DIR, '.session_secret');
   try {

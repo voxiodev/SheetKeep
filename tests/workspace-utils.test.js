@@ -650,3 +650,28 @@ test("OneSignal config, subscriptionId extraction, and reminder payload attachme
   assert.equal(Object.prototype.hasOwnProperty.call(original, "subscriptionId"), false);
   assert.equal(attachSubscriptionId(original, null).subscriptionId, "");
 });
+
+test("computeNotesListSignature and computeSharesSignature are order-stable and detect real edits", () => {
+  const {
+    computeNotesListSignature,
+    computeSharesSignature
+  } = require("../js/workspace-utils.js");
+
+  const n1 = { Note_ID: "N1", Title: "Alpha", Content: "One", Category: "Work", Color: "white", Status: "Active", Sort_Order: 1, Pinned: false, Reminder_At: "" };
+  const n2 = { Note_ID: "N2", Title: "Beta", Content: "Two", Category: "Home", Color: "yellow", Status: "Active", Sort_Order: 2, Pinned: true, Reminder_At: "" };
+  assert.equal(computeNotesListSignature([n1, n2]), computeNotesListSignature([n2, n1]));
+  assert.notEqual(
+    computeNotesListSignature([n1, n2]),
+    computeNotesListSignature([Object.assign({}, n1, { Content: "One updated" }), n2])
+  );
+
+  const ownedA = [{ noteId: "N1", publicEnabled: true, publicPermission: "view", publicToken: "abc", version: 2, collaborators: [{ email: "b@x.com", permission: "edit" }, { email: "a@x.com", permission: "view" }] }];
+  const ownedB = [{ noteId: "N1", publicEnabled: true, publicPermission: "view", publicToken: "abc", version: 2, collaborators: [{ email: "a@x.com", permission: "view" }, { email: "b@x.com", permission: "edit" }] }];
+  const sharedA = [{ shareKey: "u1:N9", permission: "edit", ownerName: "Sam", ownerEmail: "sam@x.com", note: { Title: "S", Content: "C", Category: "G", Color: "mint", Updated_At: "2026-12-26" } }];
+  assert.equal(computeSharesSignature(ownedA, sharedA), computeSharesSignature(ownedB, sharedA));
+  assert.notEqual(
+    computeSharesSignature(ownedA, sharedA),
+    computeSharesSignature(ownedA, [Object.assign({}, sharedA[0], { permission: "view" })])
+  );
+});
+

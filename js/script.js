@@ -284,6 +284,8 @@ let editReminderSource = "none";
 let reminderCheckTimer = null;
 const REMINDER_CHECK_INTERVAL_MS = 15000;
 let sortableInstance = null;
+let sortableEnabled = false;
+let sortableGridRef = null;
 let reorderTimer = null;
 let isEditingProfile = false;
 let isComposerExpanded = false;
@@ -1807,7 +1809,6 @@ function enterWorkspace(authData, purgedCount, options) {
   if (navigator.onLine !== false) {
     Promise.resolve(cookiePromise).finally(() => {
       syncFromSheets(true, false);
-      refreshSharingState();
     });
   }
 }
@@ -2045,6 +2046,9 @@ async function flushPendingLocalNotes() {
 }
 
 function computeNotesSignature(list) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.computeNotesListSignature === "function") {
+    return window.SheetKeepUtils.computeNotesListSignature(list);
+  }
   if (!Array.isArray(list)) return "";
   return list
     .map((n) => [
@@ -2060,6 +2064,7 @@ function computeNotesSignature(list) {
       isNotePinned(n) ? "1" : "0",
       getNoteReminderAt(n)
     ].join("\x1f"))
+    .sort()
     .join("\x1e");
 }
 
@@ -2195,12 +2200,22 @@ function renderSidebarCategories(tagEntries, totalActiveCount, isNotNotesTab) {
   const clearBtn = document.getElementById("sidebar-clear-tags-btn");
   const matchWrap = document.getElementById("sidebar-tag-match-wrap");
   if (!list) return;
-  list.textContent = "";
 
   const hasSelected = selectedTags.length > 0;
   if (clearBtn) clearBtn.classList.toggle("hidden", !hasSelected);
   if (matchWrap) matchWrap.classList.toggle("hidden", selectedTags.length < 2);
   syncTagMatchButtons();
+
+  const entries = tagEntries.length > 0 ? tagEntries : [{ tag: "General", key: "general", count: 0 }];
+  const sidebarSig = JSON.stringify({
+    total: totalActiveCount || 0,
+    notNotes: Boolean(isNotNotesTab),
+    selected: selectedTags.slice().sort(),
+    entries: entries.map((e) => [e.tag, e.count || 0])
+  });
+  if (list.dataset.renderSig === sidebarSig) return;
+  list.dataset.renderSig = sidebarSig;
+  list.textContent = "";
 
   // "All Notes" clear-filter row
   const allBtn = document.createElement("button");
@@ -2241,7 +2256,6 @@ function renderSidebarCategories(tagEntries, totalActiveCount, isNotNotesTab) {
   });
   list.appendChild(allBtn);
 
-  const entries = tagEntries.length > 0 ? tagEntries : [{ tag: "General", key: "general", count: 0 }];
   entries.forEach((entry, idx) => {
     const tag = entry.tag;
     const isActive = !isNotNotesTab && isTagSelected(tag);
@@ -2287,6 +2301,50 @@ function renderSidebarCategories(tagEntries, totalActiveCount, isNotNotesTab) {
       toggleTagFilter(tag, true);
     });
     list.appendChild(btn);
+  });
+}
+
+function reconcileGridCards(grid, entries) {
+  if (!grid) return;
+  const existingByKey = new Map();
+  Array.from(grid.children).forEach((child) => {
+    const key = child && child.dataset ? child.dataset.cardKey : "";
+    if (key && !existingByKey.has(key)) {
+      existingByKey.set(key, child);
+    }
+  });
+
+  const desiredKeys = new Set();
+  const orderedNodes = [];
+  entries.forEach((entry) => {
+    desiredKeys.add(entry.key);
+    const existing = existingByKey.get(entry.key);
+    if (existing && existing.dataset.cardSig === entry.sig) {
+      orderedNodes.push(existing);
+    } else {
+      const built = entry.build();
+      built.dataset.cardKey = entry.key;
+      built.dataset.cardSig = entry.sig;
+      orderedNodes.push(built);
+    }
+  });
+
+  // Remove stale nodes not present in the next render
+  Array.from(grid.children).forEach((child) => {
+    const key = child && child.dataset ? child.dataset.cardKey : "";
+    if (!key || !desiredKeys.has(key) || !orderedNodes.includes(child)) {
+      grid.removeChild(child);
+    }
+  });
+
+  // Reconcile order in place; skip DOM moves when already in exact slot
+  let cursor = grid.firstElementChild;
+  orderedNodes.forEach((node) => {
+    if (node === cursor) {
+      cursor = cursor.nextElementSibling;
+    } else {
+      grid.insertBefore(node, cursor);
+    }
   });
 }
 
@@ -2404,7 +2462,13 @@ function renderWorkspace() {
       if (subEl) subEl.textContent = "Notes shared with you by other SheetKeep users";
       if (resetCatBtn) resetCatBtn.classList.add("hidden");
       if (gridMatchWrap) gridMatchWrap.classList.add("hidden");
-      if (activeChipsWrap) { activeChipsWrap.classList.add("hidden"); activeChipsWrap.textContent = ""; }
+      if (activeChipsWrap) {
+        activeChipsWrap.classList.add("hidden");
+        if (activeChipsWrap.dataset.renderSig !== "") {
+          activeChipsWrap.dataset.renderSig = "";
+          activeChipsWrap.textContent = "";
+        }
+      }
     } else {
       const summary =
         utils && typeof utils.formatSelectedTagsSummary === "function"
@@ -2415,29 +2479,39 @@ function renderWorkspace() {
       if (resetCatBtn) resetCatBtn.classList.remove("hidden");
       if (gridMatchWrap) gridMatchWrap.classList.toggle("hidden", selectedTags.length < 2);
       if (activeChipsWrap) {
-        activeChipsWrap.textContent = "";
+        const chipsSig = selectedTags.join("\x1f");
+        if (activeChipsWrap.dataset.renderSig !== chipsSig) {
+          activeChipsWrap.dataset.renderSig = chipsSig;
+          activeChipsWrap.textContent = "";
+          selectedTags.forEach((tag) => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.dataset.removeTag = tag;
+            chip.setAttribute("aria-label", "Remove tag filter " + tag);
+            chip.className = "active-tag-chip inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 transition-colors whitespace-nowrap";
+            const labelSpan = document.createElement("span");
+            labelSpan.textContent = tag;
+            const xSvg = document.createElement("span");
+            xSvg.setAttribute("aria-hidden", "true");
+            xSvg.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+            chip.appendChild(labelSpan);
+            chip.appendChild(xSvg);
+            chip.addEventListener("click", () => toggleTagFilter(tag, false));
+            activeChipsWrap.appendChild(chip);
+          });
+        }
         activeChipsWrap.classList.remove("hidden");
-        selectedTags.forEach((tag) => {
-          const chip = document.createElement("button");
-          chip.type = "button";
-          chip.dataset.removeTag = tag;
-          chip.setAttribute("aria-label", "Remove tag filter " + tag);
-          chip.className = "active-tag-chip inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 transition-colors whitespace-nowrap";
-          const labelSpan = document.createElement("span");
-          labelSpan.textContent = tag;
-          const xSvg = document.createElement("span");
-          xSvg.setAttribute("aria-hidden", "true");
-          xSvg.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
-          chip.appendChild(labelSpan);
-          chip.appendChild(xSvg);
-          chip.addEventListener("click", () => toggleTagFilter(tag, false));
-          activeChipsWrap.appendChild(chip);
-        });
       }
     }
   } else {
     if (gridMatchWrap) gridMatchWrap.classList.add("hidden");
-    if (activeChipsWrap) { activeChipsWrap.classList.add("hidden"); activeChipsWrap.textContent = ""; }
+    if (activeChipsWrap) {
+      activeChipsWrap.classList.add("hidden");
+      if (activeChipsWrap.dataset.renderSig !== "") {
+        activeChipsWrap.dataset.renderSig = "";
+        activeChipsWrap.textContent = "";
+      }
+    }
   }
 
   const composerForm = document.getElementById("composer-form");
@@ -2452,52 +2526,63 @@ function renderWorkspace() {
   // Mobile/Tablet Multi-Select Tag Filter Chips
   const catWrap = document.getElementById("category-filters");
   if (catWrap) {
-    catWrap.textContent = "";
     if (isNotes && tagEntries.length > 0) {
-      catWrap.classList.remove("hidden");
-
-      const allChip = document.createElement("button");
-      allChip.type = "button";
-      allChip.setAttribute("aria-pressed", String(!hasTagFilter));
-      allChip.textContent = "All";
-      allChip.className = "rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
-        (!hasTagFilter ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
-      allChip.addEventListener("click", clearTagFilters);
-      catWrap.appendChild(allChip);
-
-      tagEntries.forEach((entry) => {
-        const active = isTagSelected(entry.tag);
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.tag = entry.tag;
-        btn.setAttribute("aria-pressed", String(active));
-        btn.className = "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
-          (active ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
-        if (active) {
-          const check = document.createElement("span");
-          check.setAttribute("aria-hidden", "true");
-          check.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-          btn.appendChild(check);
-        }
-        const txt = document.createElement("span");
-        txt.textContent = entry.tag;
-        const cnt = document.createElement("span");
-        cnt.className = "font-mono tabular-nums text-[10px] " + (active ? "text-white/80" : "text-slate-500");
-        cnt.textContent = String(entry.count);
-        btn.appendChild(txt);
-        btn.appendChild(cnt);
-        btn.addEventListener("click", () => toggleTagFilter(entry.tag, false));
-        catWrap.appendChild(btn);
+      const catSig = JSON.stringify({
+        selected: selectedTags.slice().sort(),
+        entries: tagEntries.map((e) => [e.tag, e.count || 0])
       });
+      if (catWrap.dataset.renderSig !== catSig) {
+        catWrap.dataset.renderSig = catSig;
+        catWrap.textContent = "";
+
+        const allChip = document.createElement("button");
+        allChip.type = "button";
+        allChip.setAttribute("aria-pressed", String(!hasTagFilter));
+        allChip.textContent = "All";
+        allChip.className = "rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
+          (!hasTagFilter ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
+        allChip.addEventListener("click", clearTagFilters);
+        catWrap.appendChild(allChip);
+
+        tagEntries.forEach((entry) => {
+          const active = isTagSelected(entry.tag);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.tag = entry.tag;
+          btn.setAttribute("aria-pressed", String(active));
+          btn.className = "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
+            (active ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
+          if (active) {
+            const check = document.createElement("span");
+            check.setAttribute("aria-hidden", "true");
+            check.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+            btn.appendChild(check);
+          }
+          const txt = document.createElement("span");
+          txt.textContent = entry.tag;
+          const cnt = document.createElement("span");
+          cnt.className = "font-mono tabular-nums text-[10px] " + (active ? "text-white/80" : "text-slate-500");
+          cnt.textContent = String(entry.count);
+          btn.appendChild(txt);
+          btn.appendChild(cnt);
+          btn.addEventListener("click", () => toggleTagFilter(entry.tag, false));
+          catWrap.appendChild(btn);
+        });
+      }
+      if (catWrap.classList.contains("hidden")) catWrap.classList.remove("hidden");
     } else {
-      catWrap.classList.add("hidden");
+      if (!catWrap.classList.contains("hidden")) catWrap.classList.add("hidden");
+      if (catWrap.dataset.renderSig !== "") {
+        catWrap.dataset.renderSig = "";
+        catWrap.textContent = "";
+      }
     }
   }
 
   const grid = document.getElementById("notes-grid");
   const emptyBox = document.getElementById("empty-state");
   if (!grid || !emptyBox) return;
-  grid.textContent = "";
+  const lightModeFlag = isLightMode() ? "1" : "0";
 
   // Shared with Me View
   if (isShared) {
@@ -2510,6 +2595,7 @@ function renderWorkspace() {
     });
 
     if (visibleShared.length === 0) {
+      reconcileGridCards(grid, []);
       emptyBox.classList.remove("hidden");
       document.getElementById("empty-state-title").textContent = query
         ? 'No shared notes match "' + query + '"'
@@ -2519,13 +2605,31 @@ function renderWorkspace() {
         : "When another SheetKeep user shares a note with your email, it will appear here.";
     } else {
       emptyBox.classList.add("hidden");
-      visibleShared.forEach((item) => {
+      const sharedEntries = visibleShared.map((item) => {
         const n = item.note || {};
+        const shareKey = String(item.shareKey || (item.ownerId + ":" + item.noteId));
+        const sig = JSON.stringify([
+          "shared",
+          shareKey,
+          item.permission || "",
+          item.ownerName || "",
+          item.ownerEmail || "",
+          n.Title || "",
+          n.Category || "",
+          n.Content || "",
+          n.Color || "",
+          n.Updated_At || "",
+          lightModeFlag
+        ]);
+        return {
+          key: "shared:" + shareKey,
+          sig,
+          build: () => {
         const col = getColorTheme(getColorObj(n.Color));
         const canEdit = item.permission === "edit";
 
         const card = document.createElement("article");
-        card.dataset.sharedKey = item.shareKey || (item.ownerId + ":" + item.noteId);
+        card.dataset.sharedKey = shareKey;
         card.style.backgroundColor = col.bg;
         card.style.backgroundImage = col.surface;
         card.style.backgroundRepeat = "no-repeat";
@@ -2630,14 +2734,19 @@ function renderWorkspace() {
         inner.appendChild(top);
         inner.appendChild(foot);
         card.appendChild(inner);
-        grid.appendChild(card);
+        return card;
+          }
+        };
       });
+      reconcileGridCards(grid, sharedEntries);
     }
     setupSortable(false);
     return;
   }
 
+  const showDragHandle = isNotes && !query && !hasTagFilter && visible.length > 1;
   if (visible.length === 0) {
+    reconcileGridCards(grid, []);
     emptyBox.classList.remove("hidden");
     document.getElementById("empty-state-title").textContent = query
       ? 'No notes match "' + query + '"'
@@ -2653,7 +2762,8 @@ function renderWorkspace() {
           : "Use the composer above to capture your first note.";
   } else {
     emptyBox.classList.add("hidden");
-    visible.forEach((note) => {
+    const selectedTagsSig = selectedTags.join("\x1f");
+    const cardEntries = visible.map((note) => {
       const col = getColorTheme(getColorObj(note.Color));
       const pinned = !isTrash && isNotePinned(note);
       const cardReminderAt = !isTrash ? getNoteReminderAt(note) : "";
@@ -2663,6 +2773,48 @@ function renderWorkspace() {
       const isActivelyShared = Boolean(
         shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
       );
+      const cardMeta = getNoteMeta(note.Note_ID);
+      const cardImgAtts = Array.isArray(cardMeta.attachments)
+        ? cardMeta.attachments.filter((a) => a && String(a.mimeType || "").startsWith("image/") && (a.thumbnailDataUrl || a.driveFileId))
+        : [];
+      const firstThumb = cardImgAtts.length > 0 ? cardImgAtts[0] : null;
+      const thumbSig = firstThumb
+        ? [
+            firstThumb.driveFileId || "",
+            firstThumb.name || "",
+            firstThumb.thumbnailDataUrl ? firstThumb.thumbnailDataUrl.length : 0,
+            firstThumb.thumbnailDataUrl ? firstThumb.thumbnailDataUrl.slice(-24) : ""
+          ].join(":")
+        : "";
+      const retentionInfo = isTrash && window.SheetKeepUtils && typeof window.SheetKeepUtils.getTrashRetentionInfo === "function"
+        ? window.SheetKeepUtils.getTrashRetentionInfo(note.Trashed_At, Date.now(), 30)
+        : null;
+      const cardKey = (isTrash ? "trash:" : "note:") + String(note.Note_ID || "");
+      const sig = JSON.stringify([
+        isTrash ? "trash" : "active",
+        note.Note_ID || "",
+        note.Title || "",
+        note.Category || "",
+        note.Content || "",
+        note.Color || "",
+        note.Status || "",
+        note.Updated_At || "",
+        note.Trashed_At || "",
+        note.Sort_Order !== undefined && note.Sort_Order !== null ? note.Sort_Order : "",
+        pinned ? "1" : "0",
+        cardReminderAt,
+        isCardReminderDue ? "1" : "0",
+        isActivelyShared ? "1" : "0",
+        thumbSig,
+        showDragHandle ? "1" : "0",
+        lightModeFlag,
+        selectedTagsSig,
+        retentionInfo ? retentionInfo.label + "|" + retentionInfo.urgency : ""
+      ]);
+      return {
+        key: cardKey,
+        sig,
+        build: () => {
 
       const card = document.createElement("article");
       card.dataset.noteId = note.Note_ID;
@@ -2775,10 +2927,6 @@ function renderWorkspace() {
 
       top.appendChild(titleRow);
 
-      const cardMeta = getNoteMeta(note.Note_ID);
-      const cardImgAtts = Array.isArray(cardMeta.attachments)
-        ? cardMeta.attachments.filter((a) => a && String(a.mimeType || "").startsWith("image/") && (a.thumbnailDataUrl || a.driveFileId))
-        : [];
       if (cardImgAtts.length > 0 && cardImgAtts[0].thumbnailDataUrl) {
         const thumbWrap = document.createElement("div");
         thumbWrap.className = "mt-2 rounded-xl overflow-hidden border border-white/10 max-h-36 bg-black/20";
@@ -2946,11 +3094,6 @@ function renderWorkspace() {
           metaRow.appendChild(dateSpan);
         }
 
-        const retentionInfo =
-          window.SheetKeepUtils && typeof window.SheetKeepUtils.getTrashRetentionInfo === "function"
-            ? window.SheetKeepUtils.getTrashRetentionInfo(note.Trashed_At, Date.now(), 30)
-            : null;
-
         let countdownEl = null;
         if (retentionInfo) {
           countdownEl = document.createElement("div");
@@ -3012,18 +3155,30 @@ function renderWorkspace() {
       }
 
       card.appendChild(inner);
-      grid.appendChild(card);
+      return card;
+        }
+      };
     });
+    reconcileGridCards(grid, cardEntries);
   }
 
-  setupSortable(isNotes && !query && !hasTagFilter && visible.length > 1);
+  setupSortable(showDragHandle);
 }
 
 function setupSortable(enabled) {
-  if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
-  if (!enabled || !session || typeof Sortable === "undefined") return;
   const grid = document.getElementById("notes-grid");
-  if (!grid) return;
+  if (!enabled || !session || typeof Sortable === "undefined" || !grid) {
+    if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
+    sortableEnabled = false;
+    sortableGridRef = null;
+    return;
+  }
+  if (sortableInstance && sortableEnabled && sortableGridRef === grid) {
+    return;
+  }
+  if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
+  sortableEnabled = true;
+  sortableGridRef = grid;
   sortableInstance = new Sortable(grid, {
     animation: 160,
     handle: ".drag-handle",
@@ -3239,6 +3394,11 @@ function saveAppliedShareVersions(userId, map) {
 
 function applySharesPayload(data) {
   if (!session || !data || typeof data !== "object") return;
+  const utils = window.SheetKeepUtils;
+  const prevSharesSig =
+    utils && typeof utils.computeSharesSignature === "function"
+      ? utils.computeSharesSignature(Array.from(ownedSharesMap.values()), sharedWithMe)
+      : JSON.stringify([Array.from(ownedSharesMap.entries()), sharedWithMe]);
   const ownedList = Array.isArray(data.owned) ? data.owned : [];
   const nextMap = new Map();
   const versions = loadAppliedShareVersions(session.userId);
@@ -3275,11 +3435,17 @@ function applySharesPayload(data) {
   if (Array.isArray(data.sharedWithMe)) {
     sharedWithMe = data.sharedWithMe;
   }
+  const nextSharesSig =
+    utils && typeof utils.computeSharesSignature === "function"
+      ? utils.computeSharesSignature(Array.from(ownedSharesMap.values()), sharedWithMe)
+      : JSON.stringify([Array.from(ownedSharesMap.entries()), sharedWithMe]);
   if (notesUpdated) {
     saveAppliedShareVersions(session.userId, versions);
     saveCache();
   }
-  renderWorkspace();
+  if (notesUpdated || nextSharesSig !== prevSharesSig) {
+    renderWorkspace();
+  }
 }
 
 let shareListInFlight = null;

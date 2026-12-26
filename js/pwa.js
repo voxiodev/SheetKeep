@@ -408,11 +408,7 @@
       let hadController = Boolean(navigator.serviceWorker.controller);
 
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (hadController && !refreshing) {
-          refreshing = true;
-          window.location.reload();
-          return;
-        }
+        // Apply updated service worker silently without force-reloading or blinking the active session
         hadController = true;
       });
 
