@@ -1184,6 +1184,13 @@
     return Object.assign({}, base, { subscriptionId: cleanId });
   }
 
+  function shouldHideNotificationPrompt(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const subscribed = Boolean(options.subscribed);
+    const permission = String(options.permission || "").trim().toLowerCase();
+    return subscribed || permission === "granted";
+  }
+
   function computeNotesListSignature(list) {
     if (!Array.isArray(list)) return "";
     return list
@@ -1311,6 +1318,7 @@
     getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
     extractSubscriptionIdFromChangeEvent: extractSubscriptionIdFromChangeEvent,
     attachSubscriptionId: attachSubscriptionId,
+    shouldHideNotificationPrompt: shouldHideNotificationPrompt,
     computeNotesListSignature: computeNotesListSignature,
     computeSharesSignature: computeSharesSignature
   };

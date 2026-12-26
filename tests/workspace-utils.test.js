@@ -763,3 +763,14 @@ test("computeNotesListSignature and computeSharesSignature are order-stable and 
   );
 });
 
+test("shouldHideNotificationPrompt hides prompt when granted or subscribed and keeps visible otherwise", () => {
+  const { shouldHideNotificationPrompt } = require("../js/workspace-utils.js");
+
+  assert.equal(shouldHideNotificationPrompt({ subscribed: false, permission: "default" }), false);
+  assert.equal(shouldHideNotificationPrompt({ subscribed: false, permission: "denied" }), false);
+  assert.equal(shouldHideNotificationPrompt({ subscribed: false, permission: "unsupported" }), false);
+  assert.equal(shouldHideNotificationPrompt({ subscribed: false, permission: "granted" }), true);
+  assert.equal(shouldHideNotificationPrompt({ subscribed: false, permission: "GRANTED" }), true);
+  assert.equal(shouldHideNotificationPrompt({ subscribed: true, permission: "default" }), true);
+  assert.equal(shouldHideNotificationPrompt({ subscribed: true, permission: "granted" }), true);
+});

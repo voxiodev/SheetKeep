@@ -1930,6 +1930,9 @@ function setWorkspaceTab(tab) {
         void profileView.offsetWidth;
         profileView.classList.add("profile-view-enter");
       }
+      if (typeof syncNotificationButtonsUI === "function") {
+        syncNotificationButtonsUI();
+      }
     } else {
       closeAllProfileSubpages({ force: true });
       profileView.classList.remove("profile-view-enter");
@@ -1953,14 +1956,10 @@ function setWorkspaceTab(tab) {
   }
 
   const headerNewBtn = document.getElementById("header-new-note-btn");
-  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   if (headerNewBtn) {
     headerNewBtn.classList.add("hidden");
     headerNewBtn.classList.remove("inline-flex");
     headerNewBtn.classList.toggle("lg:inline-flex", !isTrash);
-  }
-  if (headerEmptyBtn) {
-    headerEmptyBtn.classList.toggle("sm:inline-flex", isTrash);
   }
 
   const deskActive = "bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-md shadow-indigo-500/20";
@@ -2132,7 +2131,6 @@ async function logoutUser(options) {
   const pillOut = document.getElementById("header-loggedout-pill");
   const searchWrap = document.getElementById("header-search-wrap");
   const signedInActions = document.getElementById("header-signedin-actions");
-  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   const headerNewBtn = document.getElementById("header-new-note-btn");
   const mobileSearchBar = document.getElementById("mobile-search-bar");
   const appScreen = document.getElementById("app-screen");
@@ -2144,7 +2142,6 @@ async function logoutUser(options) {
   if (pillOut) pillOut.classList.remove("hidden");
   if (searchWrap) searchWrap.classList.remove("lg:flex");
   if (signedInActions) signedInActions.classList.add("hidden");
-  if (headerEmptyBtn) headerEmptyBtn.classList.remove("sm:inline-flex");
   if (headerNewBtn) {
     headerNewBtn.classList.add("hidden");
     headerNewBtn.classList.remove("inline-flex");
@@ -2725,13 +2722,11 @@ function renderWorkspace() {
   const binCountEl = document.getElementById("bin-banner-title-count");
   const bannerEmptyLabel = document.getElementById("banner-empty-bin-label");
   const bannerEmptyBtn = document.getElementById("banner-empty-bin-btn");
-  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   if (binCountEl) binCountEl.textContent = "(" + trashCount + ")";
   if (bannerEmptyLabel) {
     bannerEmptyLabel.textContent = "Empty Bin (" + trashCount + (trashCount === 1 ? " item)" : " items)");
   }
   if (bannerEmptyBtn) bannerEmptyBtn.disabled = trashCount === 0;
-  if (headerEmptyBtn) headerEmptyBtn.disabled = trashCount === 0;
 
   const isTrash = activeTab === "trash";
   const isShared = activeTab === "shared";
@@ -7121,7 +7116,6 @@ function closeEmptyBinModal() {
   const modal = document.getElementById("empty-bin-modal");
   if (modal) modal.classList.add("hidden");
 }
-document.getElementById("header-empty-bin-btn").addEventListener("click", openEmptyBinModal);
 document.getElementById("banner-empty-bin-btn").addEventListener("click", openEmptyBinModal);
 document.getElementById("empty-bin-cancel-btn").addEventListener("click", closeEmptyBinModal);
 document.getElementById("empty-bin-close-x").addEventListener("click", closeEmptyBinModal);
@@ -8945,6 +8939,11 @@ function syncNotificationButtonsUI() {
   const subscribed = isOneSignalSubscribed();
   const browserPerm =
     typeof Notification !== "undefined" ? Notification.permission : "unsupported";
+  const isAllowed =
+    window.SheetKeepUtils &&
+    typeof window.SheetKeepUtils.shouldHideNotificationPrompt === "function"
+      ? window.SheetKeepUtils.shouldHideNotificationPrompt({ subscribed, permission: browserPerm })
+      : subscribed || browserPerm === "granted";
   const denied = !subscribed && browserPerm === "denied";
 
   const headerBtn = document.getElementById("header-notifications-btn");
@@ -8953,7 +8952,6 @@ function syncNotificationButtonsUI() {
   const headerOn = document.getElementById("header-notifications-icon-on");
 
   if (headerBtn) {
-    const isAllowed = subscribed || browserPerm === "granted";
     const label = isAllowed
       ? "Notifications Enabled"
       : denied
@@ -8973,6 +8971,13 @@ function syncNotificationButtonsUI() {
     if (headerOn) headerOn.classList.toggle("hidden", !subscribed);
   }
 
+  const profSection = document.getElementById("profile-notifications-section");
+  if (profSection) {
+    profSection.classList.toggle("hidden", isAllowed);
+    profSection.classList.toggle("flex", !isAllowed);
+    profSection.setAttribute("aria-hidden", String(isAllowed));
+  }
+
   const profBtn = document.getElementById("profile-notifications-btn");
   const profLbl = document.getElementById("profile-notifications-label");
   const profOff = document.getElementById("profile-notifications-icon-off");
@@ -8980,18 +8985,18 @@ function syncNotificationButtonsUI() {
   const profStatus = document.getElementById("profile-notifications-status");
 
   if (profBtn) {
-    const label = subscribed
+    const label = isAllowed
       ? "Enabled"
       : denied
         ? "Blocked"
         : "Enable";
-    profBtn.setAttribute("aria-pressed", String(subscribed));
-    profBtn.classList.toggle("notif-btn-enabled", subscribed);
+    profBtn.setAttribute("aria-pressed", String(isAllowed));
+    profBtn.classList.toggle("notif-btn-enabled", isAllowed);
     profBtn.classList.toggle("notif-btn-blocked", denied);
-    profBtn.disabled = subscribed;
+    profBtn.disabled = isAllowed;
     if (profLbl) profLbl.textContent = label;
-    if (profOff) profOff.classList.toggle("hidden", subscribed);
-    if (profOn) profOn.classList.toggle("hidden", !subscribed);
+    if (profOff) profOff.classList.toggle("hidden", isAllowed);
+    if (profOn) profOn.classList.toggle("hidden", !isAllowed);
   }
 
   if (profStatus) {
@@ -9221,6 +9226,25 @@ function attachOneSignalListeners(OneSignal) {
         attachOneSignalListeners(OneSignal);
       }
     });
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", syncNotificationButtonsUI);
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        syncNotificationButtonsUI();
+      }
+    });
+  }
+  if (typeof navigator !== "undefined" && navigator.permissions && typeof navigator.permissions.query === "function") {
+    try {
+      navigator.permissions.query({ name: "notifications" }).then((permStatus) => {
+        if (permStatus && typeof permStatus.addEventListener === "function") {
+          permStatus.addEventListener("change", syncNotificationButtonsUI);
+        }
+      }).catch(() => {});
+    } catch (_err) {}
   }
   syncNotificationButtonsUI();
 })();
