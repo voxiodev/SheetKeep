@@ -1953,14 +1953,10 @@ function setWorkspaceTab(tab) {
   }
 
   const headerNewBtn = document.getElementById("header-new-note-btn");
-  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   if (headerNewBtn) {
     headerNewBtn.classList.add("hidden");
     headerNewBtn.classList.remove("inline-flex");
     headerNewBtn.classList.toggle("lg:inline-flex", !isTrash);
-  }
-  if (headerEmptyBtn) {
-    headerEmptyBtn.classList.toggle("sm:inline-flex", isTrash);
   }
 
   const deskActive = "bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-md shadow-indigo-500/20";
@@ -2132,7 +2128,6 @@ async function logoutUser(options) {
   const pillOut = document.getElementById("header-loggedout-pill");
   const searchWrap = document.getElementById("header-search-wrap");
   const signedInActions = document.getElementById("header-signedin-actions");
-  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   const headerNewBtn = document.getElementById("header-new-note-btn");
   const mobileSearchBar = document.getElementById("mobile-search-bar");
   const appScreen = document.getElementById("app-screen");
@@ -2144,7 +2139,6 @@ async function logoutUser(options) {
   if (pillOut) pillOut.classList.remove("hidden");
   if (searchWrap) searchWrap.classList.remove("lg:flex");
   if (signedInActions) signedInActions.classList.add("hidden");
-  if (headerEmptyBtn) headerEmptyBtn.classList.remove("sm:inline-flex");
   if (headerNewBtn) {
     headerNewBtn.classList.add("hidden");
     headerNewBtn.classList.remove("inline-flex");
@@ -2725,13 +2719,11 @@ function renderWorkspace() {
   const binCountEl = document.getElementById("bin-banner-title-count");
   const bannerEmptyLabel = document.getElementById("banner-empty-bin-label");
   const bannerEmptyBtn = document.getElementById("banner-empty-bin-btn");
-  const headerEmptyBtn = document.getElementById("header-empty-bin-btn");
   if (binCountEl) binCountEl.textContent = "(" + trashCount + ")";
   if (bannerEmptyLabel) {
     bannerEmptyLabel.textContent = "Empty Bin (" + trashCount + (trashCount === 1 ? " item)" : " items)");
   }
   if (bannerEmptyBtn) bannerEmptyBtn.disabled = trashCount === 0;
-  if (headerEmptyBtn) headerEmptyBtn.disabled = trashCount === 0;
 
   const isTrash = activeTab === "trash";
   const isShared = activeTab === "shared";
@@ -7104,7 +7096,6 @@ function closeEmptyBinModal() {
   const modal = document.getElementById("empty-bin-modal");
   if (modal) modal.classList.add("hidden");
 }
-document.getElementById("header-empty-bin-btn").addEventListener("click", openEmptyBinModal);
 document.getElementById("banner-empty-bin-btn").addEventListener("click", openEmptyBinModal);
 document.getElementById("empty-bin-cancel-btn").addEventListener("click", closeEmptyBinModal);
 document.getElementById("empty-bin-close-x").addEventListener("click", closeEmptyBinModal);
