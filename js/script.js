@@ -556,10 +556,23 @@ async function apiGet(params) {
 
 async function apiPost(params) {
   const payload = params && typeof params === "object" ? params : {};
+  let requestUrl = SCRIPT_URL;
+  const subIdParam = typeof payload.subscriptionId === "string" ? payload.subscriptionId.trim() : "";
+  const actionName = String(payload.action || "").trim().toLowerCase();
+  if (
+    subIdParam &&
+    (actionName === "add" || actionName === "edit" || actionName === "reminder" || actionName === "sync_subscription")
+  ) {
+    try {
+      const u = new URL(SCRIPT_URL);
+      u.searchParams.set("subscriptionId", subIdParam);
+      requestUrl = u.toString();
+    } catch (_e) {}
+  }
 
   if (gasPostMode === "form") {
     const directForm = await fetchJsonWithTimeout(
-      SCRIPT_URL,
+      requestUrl,
       getGasFormPostFetchOptions(payload),
       15000
     );
@@ -572,7 +585,7 @@ async function apiPost(params) {
 
   // Use Content-Type: text/plain;charset=utf-8 + redirect: "follow" + credentials: "omit"
   // so browsers treat this as a CORS simple request (zero OPTIONS preflight with Apps Script).
-  const result = await fetchJsonWithTimeout(SCRIPT_URL, getGasPostFetchOptions(payload), 15000);
+  const result = await fetchJsonWithTimeout(requestUrl, getGasPostFetchOptions(payload), 15000);
   const data = result.json || { success: false };
 
   // Backwards-compatible fallback if deployed Apps Script hasn't been updated to parse e.postData.contents yet:
@@ -581,7 +594,7 @@ async function apiPost(params) {
   if (data && data.success === false && errMsg === "unsupported post action:") {
     gasPostMode = "form";
     const fallbackResult = await fetchJsonWithTimeout(
-      SCRIPT_URL,
+      requestUrl,
       getGasFormPostFetchOptions(payload),
       15000
     );
@@ -1185,13 +1198,14 @@ async function snoozeNoteReminder(noteId, minutes) {
   const targetId = await resolveServerNoteId(noteId);
   if (!targetId || targetId.startsWith("TEMP_")) return;
   try {
+    const subId = await waitForOneSignalSubscriptionId(2500);
     const res = await apiPost({
       action: "reminder",
       userId: session.userId,
       sessionToken: session.sessionToken,
       noteId: targetId,
       reminderAt: nextIso,
-      subscriptionId: getOneSignalSubscriptionId()
+      subscriptionId: subId
     });
     if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
       clearReminderOverride(targetId);
@@ -1965,6 +1979,10 @@ function syncCreateNoteToServer(tempId, notePayload) {
 
   const task = (async () => {
     try {
+      const cleanRemAt = getNoteReminderAt({ Reminder_At: notePayload.reminderAt });
+      const subId = cleanRemAt
+        ? await waitForOneSignalSubscriptionId(2500)
+        : getOneSignalSubscriptionId();
       const res = await apiPost({
         action: "add",
         userId: session.userId,
@@ -1974,8 +1992,8 @@ function syncCreateNoteToServer(tempId, notePayload) {
         content: notePayload.content,
         color: notePayload.color,
         pinned: String(Boolean(notePayload.pinned)),
-        reminderAt: getNoteReminderAt({ Reminder_At: notePayload.reminderAt }),
-        subscriptionId: getOneSignalSubscriptionId()
+        reminderAt: cleanRemAt,
+        subscriptionId: subId
       });
 
       if (res && res.success && res.data && res.data.Note_ID) {
@@ -2034,6 +2052,10 @@ function syncCreateNoteToServer(tempId, notePayload) {
         }
 
         if (followUpEdit && session) {
+          const followRemAt = getNoteReminderAt(followUpEdit);
+          const followSubId = followRemAt
+            ? await waitForOneSignalSubscriptionId(2500)
+            : getOneSignalSubscriptionId();
           apiPost({
             action: "edit",
             userId: session.userId,
@@ -2044,8 +2066,8 @@ function syncCreateNoteToServer(tempId, notePayload) {
             content: followUpEdit.Content,
             color: followUpEdit.Color,
             pinned: String(Boolean(followUpEdit.Pinned)),
-            reminderAt: getNoteReminderAt(followUpEdit),
-            subscriptionId: getOneSignalSubscriptionId()
+            reminderAt: followRemAt,
+            subscriptionId: followSubId
           }).then((editRes) => {
             if (!editRes || !editRes.success) {
               notify("error", "Update Failed", (editRes && editRes.message) || "Follow-up reminder edit failed.");
@@ -2179,6 +2201,18 @@ async function syncFromSheets(silent, notifyOnSuccess) {
         renderWorkspace();
       }
       checkDueReminders();
+      const liveSubId = getOneSignalSubscriptionId();
+      if (liveSubId) {
+        const needsSubSync = notes.some((n) => {
+          if (!n || n.Status !== "Active" || !getNoteReminderAt(n)) return false;
+          const rowSub = String(n.Subscription_ID || "").trim();
+          const rowErr = getCleanReminderError(n);
+          return !rowSub || rowSub.toUpperCase() === "N/A" || rowSub !== liveSubId || rowErr.indexOf("Missing Subscription_ID") !== -1;
+        });
+        if (needsSubSync) {
+          syncSubscriptionIdToServer(true);
+        }
+      }
       if (res.purgedCount && res.purgedCount > 0) {
         notify("info", "Recycle Bin Cleaned", "Removed " + res.purgedCount + " expired note(s).");
       } else if (notifyOnSuccess) {
@@ -7297,6 +7331,9 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
 
   if (navigator.onLine === false) return;
   try {
+    const subId = nextReminderAt
+      ? await waitForOneSignalSubscriptionId(2500)
+      : getOneSignalSubscriptionId();
     const res = await apiPost({
       action: "edit",
       userId: session.userId,
@@ -7308,7 +7345,7 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
       color: editSnapshot.Color,
       pinned: String(nextPinned),
       reminderAt: nextReminderAt,
-      subscriptionId: getOneSignalSubscriptionId()
+      subscriptionId: subId
     });
     if (res.success && res.data) {
       if (typeof res.data.Pinned === "boolean") {
@@ -7358,20 +7395,151 @@ const pwaController = window.SheetKeepPWA
   : null;
 
 // OneSignal Web Push Notifications (v16 SDK) Helpers & UI Wiring
+const ONESIGNAL_SUB_ID_STORAGE_KEY = "sheetkeep_onesignal_sub_id";
+
+function getCachedOneSignalSubId() {
+  if (typeof window !== "undefined" && typeof window.__sheetKeepOneSignalSubId === "string") {
+    const mem = window.__sheetKeepOneSignalSubId.trim();
+    if (mem) return mem;
+  }
+  const stored = safeStorage.get(ONESIGNAL_SUB_ID_STORAGE_KEY);
+  return typeof stored === "string" ? stored.trim() : "";
+}
+
+function persistOneSignalSubId(subId) {
+  const clean = typeof subId === "string" ? subId.trim() : "";
+  if (!clean) return "";
+  if (typeof window !== "undefined") {
+    window.__sheetKeepOneSignalSubId = clean;
+  }
+  safeStorage.set(ONESIGNAL_SUB_ID_STORAGE_KEY, clean);
+  return clean;
+}
+
+function clearPersistedOneSignalSubId() {
+  if (typeof window !== "undefined") {
+    window.__sheetKeepOneSignalSubId = "";
+  }
+  safeStorage.remove(ONESIGNAL_SUB_ID_STORAGE_KEY);
+}
+
 function getOneSignalSubscriptionId() {
   const os = typeof window !== "undefined" ? window.OneSignal : null;
+  const cached =
+    typeof Notification !== "undefined" && Notification.permission === "denied"
+      ? ""
+      : getCachedOneSignalSubId();
+
+  let subId = "";
   if (
     window.SheetKeepUtils &&
     typeof window.SheetKeepUtils.getSafeOneSignalSubscriptionId === "function"
   ) {
-    return window.SheetKeepUtils.getSafeOneSignalSubscriptionId(os);
+    subId = window.SheetKeepUtils.getSafeOneSignalSubscriptionId(os, cached);
+  } else {
+    try {
+      const pushSub = os && os.User && os.User.PushSubscription;
+      const live = pushSub && typeof pushSub.id === "string" ? pushSub.id.trim() : "";
+      if (live) {
+        subId = live;
+      } else if (!(pushSub && pushSub.optedIn === false)) {
+        subId = cached;
+      }
+    } catch (_err) {
+      subId = cached;
+    }
+  }
+  if (subId && subId !== getCachedOneSignalSubId()) {
+    persistOneSignalSubId(subId);
+  }
+  return subId;
+}
+
+function extractSubIdFromEvent(event, OneSignal) {
+  if (
+    window.SheetKeepUtils &&
+    typeof window.SheetKeepUtils.extractSubscriptionIdFromChangeEvent === "function"
+  ) {
+    return window.SheetKeepUtils.extractSubscriptionIdFromChangeEvent(event, OneSignal);
   }
   try {
-    const id = os && os.User && os.User.PushSubscription && os.User.PushSubscription.id;
-    return typeof id === "string" ? id.trim() : "";
+    const evId = event && event.current && typeof event.current.id === "string" ? event.current.id.trim() : "";
+    if (evId) return evId;
+    const live = OneSignal && OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.id;
+    return typeof live === "string" ? live.trim() : "";
   } catch (_err) {
     return "";
   }
+}
+
+function waitForOneSignalSubscriptionId(timeoutMs) {
+  const immediate = getOneSignalSubscriptionId();
+  if (immediate) return Promise.resolve(immediate);
+
+  const waitMs = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs : 3000;
+  const host = typeof window !== "undefined" && window.location ? String(window.location.hostname || "").toLowerCase() : "";
+  const hasOneSignal = typeof window !== "undefined" && Boolean(window.OneSignal || window.__sheetKeepOneSignalReady);
+  const isTargetHost = host === "voxiodev.github.io" || (typeof window !== "undefined" && window.__forceOneSignalInit === true);
+
+  if (!hasOneSignal && !isTargetHost) return Promise.resolve("");
+  if (typeof Notification !== "undefined" && Notification.permission === "denied") {
+    return Promise.resolve("");
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    let cleanup = null;
+
+    const finish = (rawId) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (typeof cleanup === "function") {
+        try { cleanup(); } catch (_e) {}
+      }
+      const clean = typeof rawId === "string" ? rawId.trim() : "";
+      if (clean) persistOneSignalSubId(clean);
+      resolve(clean);
+    };
+
+    timer = setTimeout(() => {
+      finish(getOneSignalSubscriptionId());
+    }, waitMs);
+
+    const runWithOneSignal = (OneSignal) => {
+      if (settled || !OneSignal) return;
+      const directId = extractSubIdFromEvent(null, OneSignal);
+      if (directId) {
+        finish(directId);
+        return;
+      }
+      try {
+        const pushSub = OneSignal.User && OneSignal.User.PushSubscription;
+        if (pushSub && typeof pushSub.addEventListener === "function") {
+          const handler = (event) => {
+            const nextId = extractSubIdFromEvent(event, OneSignal);
+            if (nextId) {
+              finish(nextId);
+            }
+          };
+          pushSub.addEventListener("change", handler);
+          cleanup = () => {
+            if (typeof pushSub.removeEventListener === "function") {
+              pushSub.removeEventListener("change", handler);
+            }
+          };
+        }
+      } catch (_err) {}
+    };
+
+    if (typeof window !== "undefined" && window.__sheetKeepOneSignalReady && window.OneSignal) {
+      runWithOneSignal(window.OneSignal);
+    } else if (typeof window !== "undefined") {
+      window.OneSignalDeferred = window.OneSignalDeferred || [];
+      window.OneSignalDeferred.push(runWithOneSignal);
+    }
+  });
 }
 
 function isOneSignalSubscribed() {
@@ -7438,16 +7606,24 @@ function syncNotificationButtonsUI() {
 
   if (profStatus) {
     const subId = getOneSignalSubscriptionId();
+    const initErr = typeof window !== "undefined" && window.__sheetKeepOneSignalInitError
+      ? String(window.__sheetKeepOneSignalInitError)
+      : "";
     if (subscribed) {
       profStatus.textContent = subId
         ? "Notifications are enabled on this device. Subscription ID: " + subId
         : "Notifications are enabled on this device, waiting for Subscription ID from OneSignal.";
+    } else if (initErr) {
+      profStatus.textContent = "OneSignal initialization error: " + initErr;
     } else if (denied) {
       profStatus.textContent =
         "Notifications are blocked in your browser settings. Allow notifications for this site to receive reminder alerts.";
     } else if (browserPerm === "unsupported") {
       profStatus.textContent =
         "Push notifications are not supported in this browser. On iPhone/iPad, install SheetKeep to your Home Screen first.";
+    } else if (browserPerm === "granted" && subId) {
+      profStatus.textContent =
+        "Permission granted. Subscription ID ready: " + subId;
     } else {
       profStatus.textContent =
         "Receive real-time push alerts on your mobile and desktop browsers for scheduled note reminders.";
@@ -7456,10 +7632,13 @@ function syncNotificationButtonsUI() {
 }
 
 let lastSyncedOneSignalSubId = "";
-async function syncSubscriptionIdToServer() {
+let subscriptionSyncInFlight = false;
+async function syncSubscriptionIdToServer(force) {
   const subId = getOneSignalSubscriptionId();
   if (!subId || !session || !session.userId || !session.sessionToken) return;
-  if (navigator.onLine === false || subId === lastSyncedOneSignalSubId) return;
+  if (navigator.onLine === false || subscriptionSyncInFlight) return;
+  if (!force && subId === lastSyncedOneSignalSubId) return;
+  subscriptionSyncInFlight = true;
   try {
     const res = await apiPost({
       action: "sync_subscription",
@@ -7469,17 +7648,34 @@ async function syncSubscriptionIdToServer() {
     });
     if (res && res.success) {
       lastSyncedOneSignalSubId = subId;
+      if (res.data && res.data.updatedCount > 0) {
+        notes = notes.map((n) => {
+          if (!n || n.Status !== "Active" || !getNoteReminderAt(n)) return n;
+          const prevErr = getCleanReminderError(n);
+          const clearErr = prevErr.indexOf("Missing Subscription_ID") !== -1 || n.Reminder_Sent === "Failed";
+          return Object.assign({}, n, {
+            Subscription_ID: subId,
+            Reminder_Sent: n.Reminder_Sent === "Failed" ? "No" : n.Reminder_Sent,
+            Reminder_Error: clearErr ? "" : n.Reminder_Error
+          });
+        });
+        saveCache();
+        renderWorkspace();
+      }
     } else if (res && res.message) {
       console.warn("[SheetKeep] Failed to sync Subscription_ID:", res.message);
     }
   } catch (err) {
     console.warn("[SheetKeep] Failed to sync Subscription_ID:", err && err.message ? err.message : err);
+  } finally {
+    subscriptionSyncInFlight = false;
   }
 }
 
 async function handleEnableNotificationsClick() {
   if (isOneSignalSubscribed()) {
     syncNotificationButtonsUI();
+    syncSubscriptionIdToServer(false);
     return;
   }
 
@@ -7521,18 +7717,36 @@ async function handleEnableNotificationsClick() {
       ) {
         await window.OneSignal.User.PushSubscription.optIn();
       }
+
+      // Wait for OneSignal v16 to finish generating PushSubscription.id (via immediate read or 'change' event)
+      let capturedSubId = "";
+      if (Notification.permission === "granted") {
+        capturedSubId = await waitForOneSignalSubscriptionId(4500);
+      }
+
       syncNotificationButtonsUI();
-      if (isOneSignalSubscribed()) {
-        syncSubscriptionIdToServer();
-        notify("success", "Notifications Enabled", "You will now receive push alerts for your note reminders.");
+      if (capturedSubId) {
+        syncSubscriptionIdToServer(true);
+        notify("success", "Notifications Enabled", "Push alerts active. Subscription ID saved for reminders.");
       } else if (Notification.permission === "denied") {
         notify("warning", "Permission Denied", "Notifications were blocked in your browser.");
+      } else if (Notification.permission === "granted") {
+        notify(
+          "info",
+          "Finalizing Push ID",
+          "Permission granted! Subscription ID is still being generated by OneSignal and will auto-save as soon as ready."
+        );
       } else {
         notify("info", "Almost Ready", "Complete the browser prompt to enable push notifications.");
       }
     } else {
+      const initErr = typeof window !== "undefined" && window.__sheetKeepOneSignalInitError
+        ? String(window.__sheetKeepOneSignalInitError)
+        : "";
       const host = (window.location.hostname || "").toLowerCase();
-      if (host !== "voxiodev.github.io") {
+      if (initErr) {
+        notify("error", "Push Init Error", initErr);
+      } else if (host !== "voxiodev.github.io") {
         notify(
           "info",
           "Push Ready on Live Site",
@@ -7551,20 +7765,39 @@ async function handleEnableNotificationsClick() {
   }
 }
 
+const oneSignalListenerTargets = typeof WeakSet !== "undefined" ? new WeakSet() : null;
 function attachOneSignalListeners(OneSignal) {
-  const onSubChange = () => {
+  const onSubChange = (event) => {
+    const nextId = extractSubIdFromEvent(event, OneSignal);
+    if (nextId) {
+      persistOneSignalSubId(nextId);
+    } else if (event && event.current && event.current.optedIn === false) {
+      clearPersistedOneSignalSubId();
+    }
     syncNotificationButtonsUI();
-    syncSubscriptionIdToServer();
+    syncSubscriptionIdToServer(false);
   };
   try {
-    if (OneSignal && OneSignal.User && OneSignal.User.PushSubscription && typeof OneSignal.User.PushSubscription.addEventListener === "function") {
-      OneSignal.User.PushSubscription.addEventListener("change", onSubChange);
+    const pushSub = OneSignal && OneSignal.User && OneSignal.User.PushSubscription;
+    if (
+      pushSub &&
+      typeof pushSub.addEventListener === "function" &&
+      (!oneSignalListenerTargets || !oneSignalListenerTargets.has(pushSub))
+    ) {
+      if (oneSignalListenerTargets) oneSignalListenerTargets.add(pushSub);
+      pushSub.addEventListener("change", onSubChange);
     }
-    if (OneSignal && OneSignal.Notifications && typeof OneSignal.Notifications.addEventListener === "function") {
-      OneSignal.Notifications.addEventListener("permissionChange", onSubChange);
+    const notifs = OneSignal && OneSignal.Notifications;
+    if (
+      notifs &&
+      typeof notifs.addEventListener === "function" &&
+      (!oneSignalListenerTargets || !oneSignalListenerTargets.has(notifs))
+    ) {
+      if (oneSignalListenerTargets) oneSignalListenerTargets.add(notifs);
+      notifs.addEventListener("permissionChange", () => onSubChange(null));
     }
   } catch (_err) {}
-  onSubChange();
+  onSubChange(null);
 }
 
 (function initOneSignalNotificationsUI() {
@@ -7573,9 +7806,24 @@ function attachOneSignalListeners(OneSignal) {
   if (headerBtn) headerBtn.addEventListener("click", handleEnableNotificationsClick);
   if (profBtn) profBtn.addEventListener("click", handleEnableNotificationsClick);
 
+  window.__onSheetKeepSubscriptionChange = (nextId) => {
+    if (nextId) {
+      persistOneSignalSubId(nextId);
+    }
+    syncNotificationButtonsUI();
+    syncSubscriptionIdToServer(false);
+  };
   window.__onSheetKeepOneSignalReady = attachOneSignalListeners;
+
   if (window.__sheetKeepOneSignalReady && window.OneSignal) {
     attachOneSignalListeners(window.OneSignal);
+  } else {
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(function (OneSignal) {
+      if (window.__sheetKeepOneSignalReady) {
+        attachOneSignalListeners(OneSignal);
+      }
+    });
   }
   syncNotificationButtonsUI();
 })();

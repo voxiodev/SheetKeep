@@ -993,17 +993,30 @@
     };
   }
 
-  function getSafeOneSignalSubscriptionId(oneSignalInstance) {
+  function getSafeOneSignalSubscriptionId(oneSignalInstance, fallbackId) {
     try {
-      const subId =
+      const pushSub =
         oneSignalInstance &&
         oneSignalInstance.User &&
-        oneSignalInstance.User.PushSubscription &&
-        oneSignalInstance.User.PushSubscription.id;
-      return typeof subId === "string" ? subId.trim() : "";
-    } catch (_err) {
-      return "";
-    }
+        oneSignalInstance.User.PushSubscription;
+      const liveId = pushSub && typeof pushSub.id === "string" ? pushSub.id.trim() : "";
+      if (liveId) return liveId;
+      if (pushSub && pushSub.optedIn === false) return "";
+    } catch (_err) {}
+    return typeof fallbackId === "string" ? fallbackId.trim() : "";
+  }
+
+  function extractSubscriptionIdFromChangeEvent(event, oneSignalInstance) {
+    try {
+      const eventId =
+        event &&
+        event.current &&
+        typeof event.current.id === "string"
+          ? event.current.id.trim()
+          : "";
+      if (eventId) return eventId;
+    } catch (_err) {}
+    return getSafeOneSignalSubscriptionId(oneSignalInstance, "");
   }
 
   function attachSubscriptionId(payload, subscriptionId) {
@@ -1131,6 +1144,7 @@
     parseDriveFolderId: parseDriveFolderId,
     getOneSignalConfig: getOneSignalConfig,
     getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
+    extractSubscriptionIdFromChangeEvent: extractSubscriptionIdFromChangeEvent,
     attachSubscriptionId: attachSubscriptionId,
     computeNotesListSignature: computeNotesListSignature,
     computeSharesSignature: computeSharesSignature

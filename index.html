@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=73" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=74" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=73" />
+  <link rel="stylesheet" href="./css/style.css?v=74" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -63,13 +63,71 @@
         allowLocalhostAsSecureOrigin: hostname === "localhost" || hostname === "127.0.0.1"
       };
       window.__sheetKeepOneSignalConfig = initConfig;
+
+      function saveCapturedSubId(rawId) {
+        var clean = typeof rawId === "string" ? rawId.trim() : "";
+        if (!clean) return "";
+        window.__sheetKeepOneSignalSubId = clean;
+        try {
+          window.localStorage.setItem("sheetkeep_onesignal_sub_id", clean);
+        } catch (_e) {}
+        if (typeof window.__onSheetKeepSubscriptionChange === "function") {
+          window.__onSheetKeepSubscriptionChange(clean);
+        }
+        return clean;
+      }
+
       if (!isTargetHost) return;
+
       try {
         await OneSignal.init(initConfig);
         window.__sheetKeepOneSignalReady = true;
-      } catch (_err) {
-        window.__sheetKeepOneSignalReady = false;
+        window.__sheetKeepOneSignalInitError = "";
+      } catch (err) {
+        var errMsg = err && err.message ? String(err.message) : String(err || "Unknown init error");
+        if (/already initialized/i.test(errMsg)) {
+          window.__sheetKeepOneSignalReady = true;
+          window.__sheetKeepOneSignalInitError = "";
+        } else {
+          window.__sheetKeepOneSignalReady = false;
+          window.__sheetKeepOneSignalInitError = errMsg;
+          if (typeof console !== "undefined" && console.error) {
+            console.error("[SheetKeep] OneSignal init failed:", errMsg);
+          }
+        }
       }
+
+      // Immediately capture current Subscription ID and listen inside OneSignalDeferred for delayed generation
+      try {
+        if (OneSignal && OneSignal.User && OneSignal.User.PushSubscription) {
+          if (OneSignal.User.PushSubscription.id) {
+            saveCapturedSubId(OneSignal.User.PushSubscription.id);
+          }
+          if (typeof OneSignal.User.PushSubscription.addEventListener === "function") {
+            OneSignal.User.PushSubscription.addEventListener("change", function (event) {
+              var nextId = (event && event.current && event.current.id) ||
+                (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.id) ||
+                "";
+              if (nextId) {
+                saveCapturedSubId(nextId);
+              } else if (event && event.current && event.current.optedIn === false) {
+                window.__sheetKeepOneSignalSubId = "";
+                try {
+                  window.localStorage.removeItem("sheetkeep_onesignal_sub_id");
+                } catch (_e) {}
+                if (typeof window.__onSheetKeepSubscriptionChange === "function") {
+                  window.__onSheetKeepSubscriptionChange("");
+                }
+              }
+            });
+          }
+        }
+      } catch (subErr) {
+        if (typeof console !== "undefined" && console.error) {
+          console.error("[SheetKeep] OneSignal PushSubscription listener failed:", subErr);
+        }
+      }
+
       if (typeof window.__onSheetKeepOneSignalReady === "function") {
         window.__onSheetKeepOneSignalReady(OneSignal);
       }
@@ -1737,12 +1795,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=73"></script>
-  <script src="./js/pwa.js?v=73"></script>
-  <script src="./js/workspace-utils.js?v=73"></script>
-  <script src="./js/note-backgrounds.js?v=73"></script>
-  <script type="module" src="./js/drive-upload.js?v=73"></script>
-  <script src="./js/script.js?v=73"></script>
+  <script src="./js/auth-session.js?v=74"></script>
+  <script src="./js/pwa.js?v=74"></script>
+  <script src="./js/workspace-utils.js?v=74"></script>
+  <script src="./js/note-backgrounds.js?v=74"></script>
+  <script type="module" src="./js/drive-upload.js?v=74"></script>
+  <script src="./js/script.js?v=74"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

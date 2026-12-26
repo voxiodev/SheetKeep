@@ -626,6 +626,7 @@ test("OneSignal config, subscriptionId extraction, and reminder payload attachme
   const {
     getOneSignalConfig,
     getSafeOneSignalSubscriptionId,
+    extractSubscriptionIdFromChangeEvent,
     attachSubscriptionId
   } = require("../js/workspace-utils.js");
 
@@ -646,6 +647,28 @@ test("OneSignal config, subscriptionId extraction, and reminder payload attachme
   );
   assert.equal(getSafeOneSignalSubscriptionId({ User: { PushSubscription: { id: null } } }), "");
   assert.equal(getSafeOneSignalSubscriptionId(undefined), "");
+  assert.equal(
+    getSafeOneSignalSubscriptionId({ User: { PushSubscription: { id: null, optedIn: true } } }, " cached-99 "),
+    "cached-99"
+  );
+  assert.equal(
+    getSafeOneSignalSubscriptionId({ User: { PushSubscription: { id: "", optedIn: false } } }, "cached-99"),
+    ""
+  );
+  assert.equal(
+    extractSubscriptionIdFromChangeEvent(
+      { current: { id: "  ev-sub-777  " } },
+      { User: { PushSubscription: { id: "old-111" } } }
+    ),
+    "ev-sub-777"
+  );
+  assert.equal(
+    extractSubscriptionIdFromChangeEvent(
+      { current: { id: "" } },
+      { User: { PushSubscription: { id: "live-222" } } }
+    ),
+    "live-222"
+  );
 
   const original = { action: "reminder", noteId: "N1", reminderAt: "2026-12-26T09:00:00+05:30" };
   const enriched = attachSubscriptionId(original, " sub-abc ");
