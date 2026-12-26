@@ -1346,6 +1346,79 @@ function handleUploadImage_(params) {
   }
 }
 
+function extractDriveFileIdFromUrl_(rawUrl) {
+  var str = String(rawUrl || "").trim();
+  if (!str) return "";
+  // Only extract IDs from known Google Drive / Googleusercontent hosts
+  if (!/^https:\/\/(drive\.google\.com|docs\.google\.com|lh3\.googleusercontent\.com)\//i.test(str)) {
+    return "";
+  }
+  var id = "";
+  var queryMatch = str.match(/[?&]id=([A-Za-z0-9_-]{5,})/);
+  if (queryMatch && queryMatch[1]) {
+    id = queryMatch[1];
+  } else {
+    var pathMatch = str.match(/\/(?:file\/)?d\/([A-Za-z0-9_-]{5,})/);
+    if (pathMatch && pathMatch[1]) {
+      id = pathMatch[1];
+    }
+  }
+  return id;
+}
+
+function deleteDriveFilePermanently_(fileId) {
+  var cleanId = String(fileId || "").trim();
+  if (!cleanId) return { deleted: false, method: "none" };
+
+  // 1. Prefer permanent deletion via Advanced Drive Service (bypasses Drive Trash)
+  try {
+    if (typeof Drive !== "undefined" && Drive && Drive.Files && typeof Drive.Files.remove === "function") {
+      Drive.Files.remove(cleanId);
+      return { deleted: true, method: "permanent_service" };
+    }
+  } catch (err) {
+    Logger.log("deleteDriveFilePermanently_ Drive.Files.remove error: " + (err && err.message ? err.message : String(err)));
+  }
+
+  // 2. Fallback: Drive REST v3 permanent delete using ScriptApp OAuth token
+  try {
+    if (typeof ScriptApp !== "undefined" && typeof ScriptApp.getOAuthToken === "function" && typeof UrlFetchApp !== "undefined") {
+      var token = ScriptApp.getOAuthToken();
+      if (token) {
+        var delResp = UrlFetchApp.fetch(
+          "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(cleanId) + "?supportsAllDrives=true",
+          {
+            method: "delete",
+            headers: { Authorization: "Bearer " + token },
+            muteHttpExceptions: true
+          }
+        );
+        var code = delResp && typeof delResp.getResponseCode === "function" ? delResp.getResponseCode() : 0;
+        if (code === 200 || code === 204 || code === 404) {
+          return { deleted: true, method: "permanent_rest" };
+        }
+      }
+    }
+  } catch (err) {
+    Logger.log("deleteDriveFilePermanently_ REST delete error: " + (err && err.message ? err.message : String(err)));
+  }
+
+  // 3. Final fallback: standard DriveApp move-to-trash (works without enabling Advanced Drive API)
+  try {
+    if (typeof DriveApp !== "undefined" && typeof DriveApp.getFileById === "function") {
+      var file = DriveApp.getFileById(cleanId);
+      if (file && typeof file.setTrashed === "function") {
+        file.setTrashed(true);
+        return { deleted: true, method: "trashed" };
+      }
+    }
+  } catch (err) {
+    Logger.log("deleteDriveFilePermanently_ setTrashed error: " + (err && err.message ? err.message : String(err)));
+  }
+
+  return { deleted: false, method: "failed" };
+}
+
 function handleRemoveAvatar_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
@@ -1356,18 +1429,24 @@ function handleRemoveAvatar_(params) {
     return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
   }
 
+  var fileDeleted = false;
   if (auth.headerMap.Avatar_URL !== undefined) {
-    auth.sheet
-      .getRange(auth.rowIndex, auth.headerMap.Avatar_URL + 1)
-      .setNumberFormat("@")
-      .setValue("");
+    var avatarRange = auth.sheet.getRange(auth.rowIndex, auth.headerMap.Avatar_URL + 1);
+    var currentAvatarUrl = String(avatarRange.getValue() || "").trim();
+    var fileId = extractDriveFileIdFromUrl_(currentAvatarUrl);
+    if (fileId) {
+      var delResult = deleteDriveFilePermanently_(fileId);
+      fileDeleted = Boolean(delResult && delResult.deleted);
+    }
+    avatarRange.setNumberFormat("@").setValue("");
   }
 
   return jsonResponse_({
     success: true,
     message: "Profile photo removed.",
     data: {
-      avatarUrl: ""
+      avatarUrl: "",
+      fileDeleted: fileDeleted
     }
   });
 }

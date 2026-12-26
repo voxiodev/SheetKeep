@@ -38,6 +38,10 @@ function createGasSandbox() {
         const rangeObj = {
           setFontWeight: () => rangeObj,
           setNumberFormat: () => rangeObj,
+          getValue: () => {
+            const src = rows[row1 - 1] || [];
+            return src[col1 - 1] !== undefined ? src[col1 - 1] : "";
+          },
           getValues: () => {
             const out = [];
             for (let r = 0; r < numRows; r++) {
@@ -146,7 +150,8 @@ function createGasSandbox() {
           folderId,
           blob,
           access: null,
-          permission: null
+          permission: null,
+          trashed: false
         };
         driveFiles.push(record);
         return {
@@ -154,10 +159,23 @@ function createGasSandbox() {
           setSharing: (access, permission) => {
             record.access = access;
             record.permission = permission;
+          },
+          setTrashed: (flag) => {
+            record.trashed = Boolean(flag);
           }
         };
       }
-    })
+    }),
+    getFileById: (fileId) => {
+      const record = driveFiles.find((f) => f.id === fileId);
+      if (!record) throw new Error("File not found: " + fileId);
+      return {
+        getId: () => record.id,
+        setTrashed: (flag) => {
+          record.trashed = Boolean(flag);
+        }
+      };
+    }
   };
   sandbox.UrlFetchApp = {
     fetch: (url, opts) => {
@@ -1471,7 +1489,15 @@ test("upload_image authenticates, saves real .jpg to target Drive folder with pu
   assert.equal(unknown.code, "UNSUPPORTED_ACTION");
   assert.equal(/unsupported post action/i.test(unknown.message), false);
 
-  // 7. remove_avatar clears Avatar_URL cleanly
+  // 7. remove_avatar permanently deletes the avatar file from Drive and clears Avatar_URL cleanly (leaving note photos intact)
+  const permanentlyDeletedIds = [];
+  gas.sandbox.Drive = {
+    Files: {
+      remove: (id) => {
+        permanentlyDeletedIds.push(id);
+      }
+    }
+  };
   const removed = gas.callPost({
     action: "remove_avatar",
     userId: signup.data.userId,
@@ -1479,6 +1505,35 @@ test("upload_image authenticates, saves real .jpg to target Drive folder with pu
   });
   assert.equal(removed.success, true);
   assert.equal(removed.data.avatarUrl, "");
+  assert.equal(removed.data.fileDeleted, true);
+  assert.equal(/drive|sheet|apps script/i.test(removed.message), false);
+  assert.deepEqual(permanentlyDeletedIds, [f1.id]);
+  assert.equal(gas.driveFiles[1].trashed, false);
+  assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues()[1][avatarCol], "");
+
+  // 8. When Advanced Drive service is unavailable, remove_avatar falls back to DriveApp.getFileById().setTrashed(true)
+  delete gas.sandbox.Drive;
+  const reUpload = gas.callPost({
+    action: "upload_image",
+    userId: signup.data.userId,
+    sessionToken: loginRes.data.sessionToken,
+    imageData: sampleDataUri,
+    fileName: "avatar2.jpg",
+    kind: "avatar"
+  });
+  assert.equal(reUpload.success, true);
+  const f3 = gas.driveFiles[2];
+  assert.equal(f3.trashed, false);
+
+  const removedFallback = gas.callPost({
+    action: "remove_avatar",
+    userId: signup.data.userId,
+    sessionToken: loginRes.data.sessionToken
+  });
+  assert.equal(removedFallback.success, true);
+  assert.equal(removedFallback.data.fileDeleted, true);
+  assert.equal(f3.trashed, true);
+  assert.equal(gas.driveFiles[1].trashed, false);
   assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues()[1][avatarCol], "");
 });
 

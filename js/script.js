@@ -7128,26 +7128,42 @@ async function handleRemoveProfileAvatar() {
     closeProfileAvatarSheet();
     return;
   }
-  if (avatarSheetDeleteBtn) avatarSheetDeleteBtn.disabled = true;
-  session.avatarUrl = "";
-  persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
-  persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
-  const prev = loadProfilePrefs(session.userId);
-  const nextPrefs = Object.assign({}, prev);
+  const prevSessionAvatarUrl = session.avatarUrl || "";
+  const prevPrefs = loadProfilePrefs(session.userId);
+  const nextPrefs = Object.assign({}, prevPrefs);
   delete nextPrefs.avatarUrl;
   delete nextPrefs.avatarDataUrl;
-  saveProfilePrefs(session.userId, nextPrefs);
-  syncProfileIdentityUI();
+
+  if (avatarSheetDeleteBtn) avatarSheetDeleteBtn.disabled = true;
   closeProfileAvatarSheet();
-  notify("success", "Removed", "Profile photo removed.");
+
   try {
-    await apiPost({
+    const res = await apiPost({
       action: "remove_avatar",
       userId: session.userId,
       sessionToken: session.sessionToken
     });
+    if (!res || !res.success) {
+      console.error("[AvatarRemove] Failed:", res && res.message);
+      notify("error", "Remove Failed", "Could not remove photo. Please try again.");
+      return;
+    }
+    session.avatarUrl = "";
+    persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+    persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+    saveProfilePrefs(session.userId, nextPrefs);
+    syncProfileIdentityUI();
+    notify("success", "Removed", "Profile photo removed.");
   } catch (err) {
-    console.error("[AvatarRemove] Background sync failed:", err);
+    console.error("[AvatarRemove] Request error:", err);
+    if (prevSessionAvatarUrl) session.avatarUrl = prevSessionAvatarUrl;
+    saveProfilePrefs(session.userId, prevPrefs);
+    syncProfileIdentityUI();
+    notify("error", "Remove Failed", "Something went wrong. Please try again.");
+  } finally {
+    if (avatarSheetDeleteBtn) {
+      avatarSheetDeleteBtn.disabled = !hasCurrentProfileAvatar();
+    }
   }
 }
 
