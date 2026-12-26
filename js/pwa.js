@@ -257,6 +257,8 @@
     const platform = detectPlatform();
 
     const installBtn = document.getElementById("pwa-install-btn");
+    const profileInstallBtn = document.getElementById("profile-install-btn");
+    const profileAppRow = document.getElementById("profile-app-download-row");
     const installModal = document.getElementById("install-modal");
     const installModalClose = document.getElementById("install-modal-close");
     const installModalOk = document.getElementById("install-modal-ok");
@@ -335,6 +337,15 @@
         installBtn.classList.toggle("inline-flex", visible);
         installBtn.setAttribute("aria-hidden", String(!visible));
       }
+      if (profileAppRow) {
+        const showProfileRow = shouldShowInstallButton({
+          isSignedIn: true,
+          isStandalone: standalone,
+          isInstalled
+        });
+        profileAppRow.classList.toggle("hidden", !showProfileRow);
+        profileAppRow.setAttribute("aria-hidden", String(!showProfileRow));
+      }
       if (!visible) {
         closeInstallModal();
       }
@@ -397,47 +408,52 @@
       // Ignore if matchMedia change listener is unavailable
     }
 
-    if (installBtn) {
-      installBtn.addEventListener("click", async () => {
-        const action = resolveInstallAction({
-          hasDeferredPrompt: Boolean(deferredPrompt),
-          isIOS: platform.isIOS,
-          isAndroid: platform.isAndroid
-        });
-
-        if (action === "native-prompt" && deferredPrompt) {
-          const promptEvent = deferredPrompt;
-          deferredPrompt = null;
-          try {
-            await promptEvent.prompt();
-            const choice = await promptEvent.userChoice;
-            if (choice && choice.outcome === "accepted") {
-              isInstalled = true;
-              writeInstalledFlag(true);
-              syncVisibility();
-            }
-          } catch (_) {
-            onNotify("error", "Install Interrupted", "Please try tapping Install App again.");
-          }
-          return;
-        }
-
-        if (action === "ios-guide") {
-          openInstallModal("ios-guide");
-          return;
-        }
-
-        if (action === "android-wait") {
-          onNotify(
-            "info",
-            "Install Ready",
-            "Tap Chrome's Install App option or try again once the install prompt is ready."
-          );
-          return;
-        }
-
-        openInstallModal("browser-guide");
+    const handleInstallClick = async () => {
+      const action = resolveInstallAction({
+        hasDeferredPrompt: Boolean(deferredPrompt),
+        isIOS: platform.isIOS,
+        isAndroid: platform.isAndroid
       });
+
+      if (action === "native-prompt" && deferredPrompt) {
+        const promptEvent = deferredPrompt;
+        deferredPrompt = null;
+        try {
+          await promptEvent.prompt();
+          const choice = await promptEvent.userChoice;
+          if (choice && choice.outcome === "accepted") {
+            isInstalled = true;
+            writeInstalledFlag(true);
+            syncVisibility();
+          }
+        } catch (_) {
+          onNotify("error", "Install Interrupted", "Please try tapping Install App again.");
+        }
+        return;
+      }
+
+      if (action === "ios-guide") {
+        openInstallModal("ios-guide");
+        return;
+      }
+
+      if (action === "android-wait") {
+        onNotify(
+          "info",
+          "Install Ready",
+          "Tap Chrome's Install App option or try again once the install prompt is ready."
+        );
+        return;
+      }
+
+      openInstallModal("browser-guide");
+    };
+
+    if (installBtn) {
+      installBtn.addEventListener("click", handleInstallClick);
+    }
+    if (profileInstallBtn) {
+      profileInstallBtn.addEventListener("click", handleInstallClick);
     }
 
     if (installModalClose) installModalClose.addEventListener("click", closeInstallModal);

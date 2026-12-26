@@ -411,23 +411,20 @@ html.light-mode #profile-hero-banner {
   background-color: #ffffff !important;
   background-image: none !important;
   border-color: #e2e8f0 !important;
-  box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.09) !important;
+  box-shadow: 0 2px 12px -4px rgba(15, 23, 42, 0.06) !important;
 }
 
-html.light-mode #profile-edit-btn {
+html.light-mode #profile-view input:not([readonly]),
+html.light-mode #profile-details-modal input:not([readonly]),
+html.light-mode #change-username-modal input {
   background-color: #ffffff !important;
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
 }
 
-html.light-mode #profile-edit-btn:hover {
-  background-color: #eef2ff !important;
-  border-color: #818cf8 !important;
-}
-
-html.light-mode #profile-view input:not([readonly]) {
-  background-color: #ffffff !important;
-  border-color: #6366f1 !important;
+html.light-mode #profile-details-modal input:not([readonly]):focus,
+html.light-mode #change-username-modal input:focus {
+  border-color: #4f46e5 !important;
 }
 
 /* Crisp Borders & Dividers in Light Mode */
@@ -513,20 +510,26 @@ html.light-mode .bg-red-500\/15:hover {
 }
 
 html.light-mode #profile-logout-btn {
-  background-color: #ffffff !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
 }
 
-html.light-mode #profile-logout-btn:hover,
+html.light-mode #profile-logout-btn * {
+  color: #ffffff !important;
+}
+
+html.light-mode #profile-logout-btn:hover {
+  background-color: #b91c1c !important;
+  border-color: #b91c1c !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 18px -6px rgba(220, 38, 38, 0.4) !important;
+}
+
 html.light-mode #header-logout-btn:hover {
   background-color: #f1f5f9 !important;
   border-color: #94a3b8 !important;
   color: #0f172a !important;
-}
-
-html.light-mode #profile-logout-btn:hover {
-  box-shadow: 0 10px 20px -6px rgba(15, 23, 42, 0.16) !important;
 }
 
 html.light-mode .bg-emerald-500\/10,
@@ -859,8 +862,8 @@ html.light-mode .note-card:hover {
 }
 
 html.light-mode #profile-notifications-section {
-  background-color: #ffffff !important;
-  border-color: rgba(15, 23, 42, 0.1) !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
 }
 
 .notif-btn-enabled {
@@ -996,24 +999,23 @@ html.light-mode #delete-account-confirm-modal {
 }
 
 html.light-mode #profile-delete-account-section {
-  border-color: rgba(225, 29, 72, 0.28) !important;
-  background-color: #fff1f2 !important;
+  border-color: transparent !important;
+  background-color: transparent !important;
 }
 
-html.light-mode #profile-delete-account-section h2 {
-  color: #be123c !important;
+html.light-mode #profile-delete-account-btn,
+html.light-mode #profile-delete-account-btn span,
+html.light-mode #profile-delete-account-btn svg:first-child {
+  color: #dc2626 !important;
 }
 
 html.light-mode #profile-delete-account-btn {
-  background-color: #ffe4e6 !important;
-  border-color: rgba(225, 29, 72, 0.4) !important;
-  color: #be123c !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
 }
 
 html.light-mode #profile-delete-account-btn:hover {
-  background-color: #e11d48 !important;
-  border-color: #e11d48 !important;
-  color: #ffffff !important;
+  background-color: #fef2f2 !important;
 }
 
 html.light-mode #delete-account-modal form,
@@ -1711,4 +1713,160 @@ html.light-mode #pwa-install-btn:hover {
   stroke-dasharray: 22;
   stroke-dashoffset: 22;
   animation: signup-check-draw 0.42s ease-out 0.08s forwards;
+}
+
+/* Redesigned Profile & Settings Surface & Light/Dark Cohesion */
+.profile-avatar-ring {
+  border: 4px solid #151b2b;
+}
+
+.profile-camera-btn {
+  cursor: pointer;
+}
+
+.profile-menu-row {
+  border-radius: 0;
+}
+
+.profile-menu-row:hover {
+  background-color: rgba(255, 255, 255, 0.035);
+}
+
+.profile-delete-row:hover {
+  background-color: rgba(244, 63, 94, 0.08);
+}
+
+.profile-wave-banner {
+  background: linear-gradient(125deg, #252f59 0%, #312e81 48%, #1e294f 100%);
+}
+
+html.dark .profile-wave-banner svg {
+  opacity: 0.42;
+}
+
+html.light-mode .profile-wave-banner {
+  background: linear-gradient(120deg, #b9c3ff 0%, #e7ecff 50%, #a5affd 100%);
+}
+
+html.light-mode .profile-wave-banner svg {
+  opacity: 1;
+}
+
+html.light-mode .profile-avatar-ring {
+  border-color: #ffffff !important;
+  box-shadow: 0 4px 14px -4px rgba(37, 54, 235, 0.35) !important;
+}
+
+html.light-mode .profile-camera-btn {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #334155 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14) !important;
+}
+
+html.light-mode .profile-camera-btn svg {
+  color: #334155 !important;
+}
+
+html.light-mode .profile-stat-card,
+html.light-mode .profile-menu-card {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.05) !important;
+}
+
+html.light-mode .profile-menu-row:hover {
+  background-color: #f8fafc !important;
+}
+
+html.light-mode #profile-view .profile-stat-card .bg-white\/\[0\.09\] {
+  background-color: #e2e8f0 !important;
+}
+
+.profile-chip-btn {
+  background-color: #182034;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+html.light-mode .profile-chip-btn {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #334155 !important;
+}
+
+html.light-mode .profile-chip-btn:hover {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #profile-view .profile-stat-card svg.text-blue-400 {
+  color: #3b82f6 !important;
+}
+
+html.light-mode #profile-view .profile-stat-card svg.text-violet-400 {
+  color: #8b5cf6 !important;
+}
+
+html.light-mode #profile-view .profile-stat-card svg.text-amber-400 {
+  color: #d97706 !important;
+}
+
+html.light-mode #profile-view .profile-stat-card svg.text-indigo-400 {
+  color: #4f46e5 !important;
+}
+
+html.light-mode #profile-view .text-rose-500 {
+  color: #dc2626 !important;
+}
+
+html.light-mode #profile-back-btn {
+  color: #0f172a !important;
+}
+
+html.light-mode #profile-back-btn:hover {
+  background-color: #f1f5f9 !important;
+}
+
+html.light-mode #profile-details-modal,
+html.light-mode #change-username-modal {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+html.light-mode #profile-details-modal > div,
+html.light-mode #change-username-modal > form {
+  background-color: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #profile-field-userid {
+  background-color: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #475569 !important;
+}
+
+html.light-mode #profile-copy-email-btn {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode #profile-copy-email-btn:hover {
+  background-color: #e2e8f0 !important;
+}
+
+html.light-mode #profile-details-modal #profile-edit-save-btn,
+html.light-mode #change-username-modal #change-username-submit-btn {
+  color: #ffffff !important;
+}
+
+#profile-view .profile-menu-row svg {
+  flex-shrink: 0;
+}
+
+html.light-mode #profile-view .profile-menu-row:not(.profile-delete-row) svg {
+  color: #64748b !important;
 }

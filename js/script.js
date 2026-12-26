@@ -1444,7 +1444,28 @@ function syncProfileIdentityUI() {
   document.getElementById("sidebar-avatar").textContent = initials;
   document.getElementById("sidebar-fullname").textContent = displayName;
   document.getElementById("sidebar-email").textContent = session.email || "";
-  document.getElementById("profile-avatar").textContent = initials;
+
+  const avatarInitialsEl = document.getElementById("profile-avatar-initials");
+  const avatarImgEl = document.getElementById("profile-avatar-img");
+  if (avatarInitialsEl) {
+    avatarInitialsEl.textContent = initials;
+  } else {
+    const avatarBox = document.getElementById("profile-avatar");
+    if (avatarBox) avatarBox.textContent = initials;
+  }
+  if (avatarImgEl) {
+    const savedAvatar = prefs.avatarDataUrl || "";
+    if (savedAvatar) {
+      avatarImgEl.src = savedAvatar;
+      avatarImgEl.classList.remove("hidden");
+      if (avatarInitialsEl) avatarInitialsEl.classList.add("hidden");
+    } else {
+      avatarImgEl.removeAttribute("src");
+      avatarImgEl.classList.add("hidden");
+      if (avatarInitialsEl) avatarInitialsEl.classList.remove("hidden");
+    }
+  }
+
   document.getElementById("profile-fullname").textContent = displayName;
   document.getElementById("profile-email").textContent = session.email || "";
   const profileUserIdEl = document.getElementById("profile-userid");
@@ -1462,22 +1483,13 @@ function syncProfileIdentityUI() {
 
 function setProfileEditMode(editing) {
   isEditingProfile = Boolean(editing);
+  const detailsModal = document.getElementById("profile-details-modal");
   const nameField = document.getElementById("profile-field-name");
-  const emailField = document.getElementById("profile-field-email");
-  const phoneField = document.getElementById("profile-field-phone");
-  const actionsWrap = document.getElementById("profile-edit-actions");
   const editBtn = document.getElementById("profile-edit-btn");
 
-  [nameField, emailField, phoneField].forEach((inp) => {
-    if (!inp) return;
-    inp.readOnly = !isEditingProfile;
-    inp.classList.toggle("border-indigo-500/60", isEditingProfile);
-    inp.classList.toggle("bg-[#12192B]", isEditingProfile);
-    inp.classList.toggle("border-white/[0.08]", !isEditingProfile);
-    inp.classList.toggle("bg-[#0E1320]", !isEditingProfile);
-  });
-
-  if (actionsWrap) actionsWrap.classList.toggle("hidden", !isEditingProfile);
+  if (detailsModal) {
+    detailsModal.classList.toggle("hidden", !isEditingProfile);
+  }
   if (editBtn) editBtn.setAttribute("aria-pressed", String(isEditingProfile));
   if (isEditingProfile && nameField) {
     nameField.focus();
@@ -6743,15 +6755,170 @@ if (profileCopyEmailBtn) {
   });
 }
 
-// Profile Inline Editing (Display Name, Email/Username & Local Mobile/Note Tag)
+// Profile Navigation, Avatar Upload, Personal Details Modal & Change Username Modal
+const profileBackBtn = document.getElementById("profile-back-btn");
+if (profileBackBtn) {
+  profileBackBtn.addEventListener("click", () => setWorkspaceTab("notes"));
+}
+
+const profileAvatarBtn = document.getElementById("profile-avatar-btn");
+const profileAvatarInput = document.getElementById("profile-avatar-input");
+if (profileAvatarBtn && profileAvatarInput) {
+  profileAvatarBtn.addEventListener("click", () => {
+    if (!session) return;
+    profileAvatarInput.click();
+  });
+  profileAvatarInput.addEventListener("change", () => {
+    if (!session) return;
+    const file = profileAvatarInput.files && profileAvatarInput.files[0];
+    profileAvatarInput.value = "";
+    if (!file) return;
+    if (!file.type || !file.type.startsWith("image/")) {
+      notify("error", "Invalid Image", "Please select a valid image file.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSize = 256;
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+          const prev = loadProfilePrefs(session.userId);
+          saveProfilePrefs(session.userId, Object.assign({}, prev, { avatarDataUrl: dataUrl }));
+          syncProfileIdentityUI();
+          notify("success", "Photo Updated", "Your profile photo has been updated.");
+        } catch (err) {
+          notify("error", "Upload Failed", "Could not save this photo right now.");
+        }
+      };
+      img.onerror = () => notify("error", "Invalid Image", "Could not read this image file.");
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 document.getElementById("profile-edit-btn").addEventListener("click", () => {
   if (!session) return;
-  setProfileEditMode(!isEditingProfile);
+  syncProfileIdentityUI();
+  setProfileEditMode(true);
 });
 document.getElementById("profile-edit-cancel-btn").addEventListener("click", () => {
   syncProfileIdentityUI();
   setProfileEditMode(false);
 });
+const profileDetailsCloseX = document.getElementById("profile-details-close-x");
+if (profileDetailsCloseX) {
+  profileDetailsCloseX.addEventListener("click", () => {
+    syncProfileIdentityUI();
+    setProfileEditMode(false);
+  });
+}
+const profileDetailsModal = document.getElementById("profile-details-modal");
+if (profileDetailsModal) {
+  profileDetailsModal.addEventListener("click", (e) => {
+    if (e.target === profileDetailsModal) {
+      syncProfileIdentityUI();
+      setProfileEditMode(false);
+    }
+  });
+}
+
+const changeUsernameModal = document.getElementById("change-username-modal");
+const changeUsernameInput = document.getElementById("change-username-input");
+const changeUsernameForm = document.getElementById("change-username-form");
+function openChangeUsernameModal() {
+  if (!session || !changeUsernameModal) return;
+  if (changeUsernameInput) changeUsernameInput.value = session.username || "";
+  changeUsernameModal.classList.remove("hidden");
+  if (changeUsernameInput) {
+    changeUsernameInput.focus();
+    changeUsernameInput.select();
+  }
+}
+function closeChangeUsernameModal() {
+  if (changeUsernameModal) changeUsernameModal.classList.add("hidden");
+}
+const profileChangeUsernameBtn = document.getElementById("profile-change-username-btn");
+if (profileChangeUsernameBtn) profileChangeUsernameBtn.addEventListener("click", openChangeUsernameModal);
+const changeUsernameCloseX = document.getElementById("change-username-close-x");
+if (changeUsernameCloseX) changeUsernameCloseX.addEventListener("click", closeChangeUsernameModal);
+const changeUsernameCancelBtn = document.getElementById("change-username-cancel-btn");
+if (changeUsernameCancelBtn) changeUsernameCancelBtn.addEventListener("click", closeChangeUsernameModal);
+if (changeUsernameModal) {
+  changeUsernameModal.addEventListener("click", (e) => {
+    if (e.target === changeUsernameModal) closeChangeUsernameModal();
+  });
+}
+if (changeUsernameForm) {
+  changeUsernameForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!session) return;
+    const raw = changeUsernameInput ? changeUsernameInput.value : "";
+    const nextUsername = String(raw || "").trim().replace(/^@+/, "").toLowerCase();
+    if (!nextUsername) {
+      notify("error", "Invalid Username", "Username is required.");
+      return;
+    }
+    if (!/^[a-z0-9._-]{3,30}$/.test(nextUsername)) {
+      notify("error", "Invalid Username", "Username must be 3-30 characters (letters, numbers, ., _, or - only).");
+      return;
+    }
+    const submitBtn = document.getElementById("change-username-submit-btn");
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Saving...";
+    }
+    try {
+      const res = await apiPost({
+        action: "update_profile",
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        fullName: session.fullName || "User",
+        email: session.email || "",
+        username: nextUsername
+      });
+      if (res && res.success) {
+        session.username = (res.data && res.data.username) ? String(res.data.username).toLowerCase() : nextUsername;
+        persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+        persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+        closeChangeUsernameModal();
+        notify("success", "Username Updated", "Your username is now @" + session.username + ".");
+      } else {
+        notify("error", "Update Failed", (res && res.message) || "Could not update username right now.");
+      }
+    } catch (err) {
+      notify("error", "Connection Error", "Unable to update username right now. Please try again.");
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Save Username";
+      }
+    }
+  });
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (profileDetailsModal && !profileDetailsModal.classList.contains("hidden")) {
+      syncProfileIdentityUI();
+      setProfileEditMode(false);
+    }
+    if (changeUsernameModal && !changeUsernameModal.classList.contains("hidden")) {
+      closeChangeUsernameModal();
+    }
+  }
+});
+
 document.getElementById("profile-edit-save-btn").addEventListener("click", async () => {
   if (!session) return;
   const saveBtn = document.getElementById("profile-edit-save-btn");
@@ -6816,7 +6983,8 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
     pendingBackendNotice = "Saved locally while offline. Reconnect to sync email/username changes.";
   }
 
-  saveProfilePrefs(session.userId, { fullName: finalName, phone: newPhone });
+  const prevPrefs = loadProfilePrefs(session.userId);
+  saveProfilePrefs(session.userId, Object.assign({}, prevPrefs, { fullName: finalName, phone: newPhone }));
   session.fullName = finalName;
   session.email = finalEmail;
   persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
@@ -6869,16 +7037,18 @@ function applyTheme(mode) {
   const stateLabel = document.getElementById("theme-toggle-state");
   if (btn) {
     btn.setAttribute("aria-checked", String(isDark));
-    btn.classList.toggle("bg-indigo-600", isDark);
-    btn.classList.toggle("bg-slate-300", !isDark);
-    btn.classList.remove("bg-slate-600");
+    if (knob) {
+      btn.classList.toggle("bg-indigo-600", isDark);
+      btn.classList.toggle("bg-slate-300", !isDark);
+      btn.classList.remove("bg-slate-600");
+    }
   }
   if (knob) {
     knob.classList.toggle("translate-x-6", isDark);
     knob.classList.toggle("translate-x-1", !isDark);
   }
   if (stateLabel) {
-    stateLabel.textContent = isDark ? "On" : "Off";
+    stateLabel.textContent = isDark ? "Dark" : "Light";
   }
 
   safeStorage.set("sheetkeep_theme", currentTheme);
@@ -7601,10 +7771,10 @@ function syncNotificationButtonsUI() {
 
   if (profBtn) {
     const label = subscribed
-      ? "Notifications Enabled"
+      ? "Enabled"
       : denied
-        ? "Notifications Blocked"
-        : "Enable Notifications";
+        ? "Blocked"
+        : "Enable";
     profBtn.setAttribute("aria-pressed", String(subscribed));
     profBtn.classList.toggle("notif-btn-enabled", subscribed);
     profBtn.classList.toggle("notif-btn-blocked", denied);

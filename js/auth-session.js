@@ -18,12 +18,14 @@
     }
     const fullName = String(input.fullName || "").trim().slice(0, 120) || "User";
     const email = String(input.email || "").trim().slice(0, 160);
+    const username = String(input.username || "").trim().replace(/^@+/, "").toLowerCase().slice(0, 30);
     const theme = String(input.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
     const savedAt = Number(input.savedAt) > 0 ? Number(input.savedAt) : Date.now();
     return {
       userId,
       fullName,
       email,
+      username,
       sessionToken,
       theme,
       savedAt
