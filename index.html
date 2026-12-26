@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=77" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=78" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=77" />
+  <link rel="stylesheet" href="./css/style.css?v=78" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -1206,7 +1206,7 @@
           <!-- Upload progress pill -->
           <div id="edit-upload-status" class="hidden self-start items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold keep-meta-chip">
             <svg class="h-3.5 w-3.5 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" stroke-opacity="0.3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
-            <span id="edit-upload-status-text">Uploading to Google Drive...</span>
+            <span id="edit-upload-status-text">Uploading...</span>
           </div>
 
           <!-- Borderless Title -->
@@ -1298,7 +1298,7 @@
           <button type="button" id="sheet-action-image" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3.5 text-left rounded-2xl transition-colors">
             <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
             <span class="text-[16px] font-medium flex-1">Add image</span>
-            <span id="sheet-drive-badge" class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-black/10 opacity-75">Drive</span>
+            <span id="sheet-drive-badge" class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-black/10 opacity-75">Photo</span>
           </button>
           <button type="button" id="sheet-action-recording" class="keep-sheet-row w-full flex items-center gap-5 px-5 py-3.5 text-left rounded-2xl transition-colors">
             <svg class="h-[22px] w-[22px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
@@ -1467,8 +1467,8 @@
         <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 19h7l3-5 3 5h7L12 2z"/></svg>
       </div>
       <div class="space-y-1">
-        <h3 id="drive-connect-title" class="font-display text-lg font-bold text-white">Connect Google Drive</h3>
-        <p class="text-xs text-slate-400 leading-relaxed">Sign in with Google to save note photos and drawings directly into your Google Drive folder.</p>
+        <h3 id="drive-connect-title" class="font-display text-lg font-bold text-white">Cloud Backup</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">Sign in to back up note photos and drawings automatically.</p>
       </div>
       <p id="drive-connect-error" class="hidden text-xs text-rose-400"></p>
       <div class="flex flex-col items-center gap-2.5 pt-1">
@@ -1498,7 +1498,7 @@
     <div class="shrink-0 flex items-center justify-between gap-3 pb-3">
       <p id="lightbox-caption" class="text-sm font-medium text-white truncate"></p>
       <div class="flex items-center gap-2 shrink-0">
-        <a id="lightbox-drive-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25">Open in Drive</a>
+        <a id="lightbox-drive-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25">Open original</a>
         <button type="button" id="lightbox-delete-btn" class="rounded-xl bg-rose-600/80 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500">Remove</button>
         <button type="button" id="lightbox-close-btn" aria-label="Close image preview" class="h-9 w-9 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
@@ -1514,11 +1514,11 @@
   <div id="delete-drive-file-modal" class="hidden fixed inset-0 z-[65] flex items-center justify-center bg-black/75 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="delete-drive-file-title">
     <div class="w-full max-w-sm rounded-3xl bg-[#151B2B] border border-rose-500/35 p-6 shadow-2xl space-y-4">
       <h3 id="delete-drive-file-title" class="font-display text-base font-bold text-white">Remove attachment?</h3>
-      <p id="delete-drive-file-desc" class="text-xs text-slate-300 leading-relaxed">Choose whether to remove this image only from the note, or also delete it permanently from Google Drive.</p>
+      <p id="delete-drive-file-desc" class="text-xs text-slate-300 leading-relaxed">Choose whether to remove this image only from the note, or delete it permanently.</p>
       <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
         <button type="button" id="delete-drive-cancel-btn" class="rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 min-h-[38px]">Cancel</button>
         <button type="button" id="delete-drive-note-only-btn" class="rounded-xl border border-white/[0.14] bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/[0.12] min-h-[38px]">Remove from note</button>
-        <button type="button" id="delete-drive-forever-btn" class="hidden rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500 min-h-[38px]">Delete from Drive</button>
+        <button type="button" id="delete-drive-forever-btn" class="hidden rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500 min-h-[38px]">Delete permanently</button>
       </div>
     </div>
   </div>
@@ -1534,13 +1534,12 @@
       </div>
       <ul class="space-y-2 text-xs text-slate-300 leading-relaxed list-disc list-inside">
         <li>Changes auto-save when you tap the back arrow or the save box icon.</li>
-        <li>Tap <strong class="text-white">+</strong> to take photos, upload images to Google Drive, record voice notes, draw sketches, or add checkboxes.</li>
+        <li>Tap <strong class="text-white">+</strong> to take photos, upload images, record voice notes, draw sketches, or add checkboxes.</li>
         <li>Tap the <strong class="text-white">Palette</strong> icon to change note colors and illustrated backgrounds.</li>
         <li>Tap <strong class="text-white">A</strong> for Bold, Italic, Bullet Lists, and Checkboxes.</li>
         <li>Tap <strong class="text-white">⋮</strong> for Reminder, Find in note, Copy, Send, Labels, and Delete.</li>
       </ul>
-      <div class="pt-2 border-t border-white/[0.08] flex items-center justify-between text-xs">
-        <a href="https://drive.google.com/drive/folders/1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H?usp=drive_link" target="_blank" rel="noopener noreferrer" class="text-indigo-400 hover:text-indigo-300 font-semibold">Open Drive folder</a>
+      <div class="pt-2 border-t border-white/[0.08] flex items-center justify-end text-xs">
         <button type="button" id="help-feedback-ok-btn" class="rounded-xl bg-white/10 px-4 py-1.5 font-semibold text-white hover:bg-white/20">Got it</button>
       </div>
     </div>
@@ -1952,12 +1951,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=77"></script>
-  <script src="./js/pwa.js?v=77"></script>
-  <script src="./js/workspace-utils.js?v=77"></script>
-  <script src="./js/note-backgrounds.js?v=77"></script>
-  <script type="module" src="./js/drive-upload.js?v=77"></script>
-  <script src="./js/script.js?v=77"></script>
+  <script src="./js/auth-session.js?v=78"></script>
+  <script src="./js/pwa.js?v=78"></script>
+  <script src="./js/workspace-utils.js?v=78"></script>
+  <script src="./js/note-backgrounds.js?v=78"></script>
+  <script type="module" src="./js/drive-upload.js?v=78"></script>
+  <script src="./js/script.js?v=78"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

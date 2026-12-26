@@ -107,7 +107,9 @@ function createGasSandbox() {
       Charset: { UTF_8: "utf8" },
       getUuid: () => crypto.randomUUID(),
       computeDigest: (_alg, str) => Array.from(crypto.createHash("sha256").update(String(str)).digest()),
-      formatDate: () => "14-12-2026 07:30:00 PM"
+      formatDate: () => "14-12-2026 07:30:00 PM",
+      base64Decode: (b64) => Array.from(Buffer.from(String(b64), "base64")),
+      newBlob: (bytes, mimeType, name) => ({ bytes, mimeType, name })
     },
     ContentService: {
       MimeType: { JSON: "application/json" },
@@ -132,6 +134,31 @@ function createGasSandbox() {
 
   const logs = [];
   let urlFetchHandler = null;
+  const driveFiles = [];
+  sandbox.DriveApp = {
+    Access: { ANYONE_WITH_LINK: "ANYONE_WITH_LINK" },
+    Permission: { VIEW: "VIEW" },
+    getFolderById: (folderId) => ({
+      createFile: (blob) => {
+        const fileId = "drv_" + (driveFiles.length + 1) + "_abc";
+        const record = {
+          id: fileId,
+          folderId,
+          blob,
+          access: null,
+          permission: null
+        };
+        driveFiles.push(record);
+        return {
+          getId: () => fileId,
+          setSharing: (access, permission) => {
+            record.access = access;
+            record.permission = permission;
+          }
+        };
+      }
+    })
+  };
   sandbox.UrlFetchApp = {
     fetch: (url, opts) => {
       if (typeof urlFetchHandler === "function") {
@@ -171,6 +198,7 @@ function createGasSandbox() {
     sandbox,
     propsStore,
     logs,
+    driveFiles,
     setUrlFetchHandler: (fn) => { urlFetchHandler = fn; }
   };
 }
@@ -1331,5 +1359,115 @@ test("Code.gs enforces required unique Username + Email as one unified account i
   assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues().length, 2); // header + Ravi
 });
 
+test("upload_image authenticates, saves real .jpg to target Drive folder with public view sharing, stores direct URL in Avatar_URL, and never writes Base64 to Sheets", () => {
+  const gas = createGasSandbox();
+  const sampleJpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const sampleDataUri = "data:image/jpeg;base64," + sampleJpegBytes.toString("base64");
 
+  const signup = gas.callPost({
+    action: "signup",
+    fullName: "Asha Mehta",
+    email: "asha@example.com",
+    username: "asha.mehta",
+    password: "password123",
+    pin: "1357"
+  });
+  assert.equal(signup.success, true);
+  assert.equal(signup.data.avatarUrl, "");
 
+  // 1. Unauthorized upload rejected
+  const unauth = gas.callPost({
+    action: "upload_image",
+    userId: signup.data.userId,
+    sessionToken: "wrong-token",
+    imageData: sampleDataUri,
+    fileName: "avatar.png",
+    kind: "avatar"
+  });
+  assert.equal(unauth.success, false);
+  assert.equal(unauth.code, "UNAUTHORIZED");
+  assert.equal(gas.driveFiles.length, 0);
+
+  // 2. Non-image MIME rejected
+  const badMime = gas.callPost({
+    action: "upload_image",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken,
+    imageData: "data:text/html;base64," + Buffer.from("<script>alert(1)</script>").toString("base64"),
+    fileName: "xss.html",
+    kind: "note"
+  });
+  assert.equal(badMime.success, false);
+  assert.equal(gas.driveFiles.length, 0);
+
+  // 3. Valid avatar upload saves .jpg in target Drive folder and updates Users_Data.Avatar_URL
+  const avatarUpload = gas.callPost({
+    action: "upload_image",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken,
+    imageData: sampleDataUri,
+    fileName: "my selfie.png",
+    kind: "avatar"
+  });
+  assert.equal(avatarUpload.success, true);
+  assert.equal(gas.driveFiles.length, 1);
+  const f1 = gas.driveFiles[0];
+  assert.equal(f1.folderId, "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H");
+  assert.equal(f1.blob.mimeType, "image/jpeg");
+  assert.match(f1.blob.name, /\.jpg$/i);
+  assert.equal(f1.access, "ANYONE_WITH_LINK");
+  assert.equal(f1.permission, "VIEW");
+  const expectedAvatarUrl = "https://drive.google.com/thumbnail?id=" + f1.id + "&sz=w1000";
+  assert.equal(avatarUpload.data.url, expectedAvatarUrl);
+  assert.equal(avatarUpload.data.avatarUrl, expectedAvatarUrl);
+
+  // Sheet contains URL and zero Base64
+  const userRows = gas.ss.getSheetByName("Users_Data").getDataRange().getValues();
+  const avatarCol = userRows[0].indexOf("Avatar_URL");
+  assert.ok(avatarCol >= 0);
+  assert.equal(userRows[1][avatarCol], expectedAvatarUrl);
+  assert.equal(JSON.stringify(userRows).includes("base64"), false);
+  assert.equal(JSON.stringify(userRows).includes(sampleJpegBytes.toString("base64")), false);
+
+  // 4. check_session & login return persisted avatarUrl
+  const sessionCheck = gas.callGet({
+    action: "check_session",
+    userId: signup.data.userId,
+    sessionToken: signup.data.sessionToken
+  });
+  assert.equal(sessionCheck.success, true);
+  assert.equal(sessionCheck.data.avatarUrl, expectedAvatarUrl);
+
+  const loginRes = gas.callPost({
+    action: "login",
+    email: "asha.mehta",
+    password: "password123"
+  });
+  assert.equal(loginRes.success, true);
+  assert.equal(loginRes.data.avatarUrl, expectedAvatarUrl);
+
+  // 5. Note photo upload creates real .jpg without overwriting Avatar_URL
+  const noteUpload = gas.callPost({
+    action: "upload_image",
+    userId: signup.data.userId,
+    sessionToken: loginRes.data.sessionToken,
+    imageData: sampleJpegBytes.toString("base64"),
+    fileName: "whiteboard.webp",
+    kind: "note"
+  });
+  assert.equal(noteUpload.success, true);
+  assert.equal(gas.driveFiles.length, 2);
+  assert.equal(gas.driveFiles[1].folderId, "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H");
+  assert.match(gas.driveFiles[1].blob.name, /\.jpg$/i);
+  assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues()[1][avatarCol], expectedAvatarUrl);
+
+  // 6. Health & unknown action stay stealthy
+  const health = gas.callGet({ action: "health" });
+  assert.equal(health.success, true);
+  assert.equal(/apps script|google sheet|drive/i.test(health.message), false);
+
+  const unknown = gas.callPost({ action: "does_not_exist" });
+  assert.equal(unknown.success, false);
+  assert.equal(unknown.code, "UNSUPPORTED_ACTION");
+  assert.equal(/unsupported post action/i.test(unknown.message), false);
+});

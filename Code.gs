@@ -33,6 +33,8 @@ var SCHEMA_CONFIG = {
   TRASH_RETENTION_DAYS: 30,
   LOCK_TIMEOUT_MS: 15000,
   MAX_COLLABORATORS: 25,
+  IMAGE_UPLOAD_FOLDER_ID: "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H",
+  MAX_IMAGE_UPLOAD_BYTES: 4 * 1024 * 1024,
   ALLOWED_COLORS: ["white", "yellow", "mint", "sky", "lavender", "peach"],
   ALLOWED_THEMES: ["dark", "light"],
   SHEETS: {
@@ -45,7 +47,8 @@ var SCHEMA_CONFIG = {
       "PIN_Hash",
       "Session_Token",
       "Created_At",
-      "Theme"
+      "Theme",
+      "Avatar_URL"
     ],
     Notes_Data: [
       "Note_ID",
@@ -169,7 +172,7 @@ function doGet(e) {
       ensureSchema_();
       return jsonResponse_({
         success: true,
-        message: "SheetKeep Apps Script API is online.",
+        message: "SheetKeep API is online.",
         serverTimeIST: getISTNow_()
       });
     }
@@ -196,12 +199,14 @@ function doGet(e) {
 
     return jsonResponse_({
       success: false,
-      message: "Unsupported GET action: " + action
+      code: "UNSUPPORTED_ACTION",
+      message: "This action is temporarily unavailable."
     });
   } catch (err) {
+    Logger.log("doGet error: " + (err && err.message ? err.message : String(err)));
     return jsonResponse_({
       success: false,
-      message: "Server error: " + (err && err.message ? err.message : String(err))
+      message: "Something went wrong. Please try again."
     });
   }
 }
@@ -223,7 +228,7 @@ function doPost(e) {
       case "health":
         return jsonResponse_({
           success: true,
-          message: "SheetKeep Apps Script API is online.",
+          message: "SheetKeep API is online.",
           serverTimeIST: getISTNow_()
         });
       case "fetch":
@@ -252,6 +257,8 @@ function doPost(e) {
         return handleUpdateProfile_(params);
       case "update_pin":
         return handleUpdatePin_(params);
+      case "upload_image":
+        return handleUploadImage_(params);
       case "add":
         return handleAddNote_(params);
       case "edit":
@@ -285,13 +292,15 @@ function doPost(e) {
       default:
         return jsonResponse_({
           success: false,
-          message: "Unsupported POST action: " + action
+          code: "UNSUPPORTED_ACTION",
+          message: "This action is temporarily unavailable."
         });
     }
   } catch (err) {
+    Logger.log("doPost error: " + (err && err.message ? err.message : String(err)));
     return jsonResponse_({
       success: false,
-      message: "Write error: " + (err && err.message ? err.message : String(err))
+      message: "Something went wrong. Please try again."
     });
   } finally {
     if (lockAcquired) {
@@ -847,7 +856,8 @@ function handleSignup_(params) {
     PIN_Hash: hashSecretV2_(pin),
     Session_Token: sessionToken,
     Created_At: createdAt,
-    Theme: theme
+    Theme: theme,
+    Avatar_URL: ""
   });
 
   appendPlainTextRow_(usersSheet, newRow);
@@ -862,7 +872,8 @@ function handleSignup_(params) {
       email: email,
       username: username,
       sessionToken: sessionToken,
-      theme: theme
+      theme: theme,
+      avatarUrl: ""
     }
   });
 }
@@ -908,6 +919,7 @@ function handleLogin_(params) {
       var accountEmail = String(data[r][h.Email] || "").trim().toLowerCase();
       var accountUsername = h.Username !== undefined ? cleanSheetString_(data[r][h.Username]).toLowerCase() : "";
       var theme = h.Theme !== undefined ? normalizeTheme_(data[r][h.Theme]) : "dark";
+      var avatarUrl = h.Avatar_URL !== undefined ? getSafeAvatarUrl_(data[r][h.Avatar_URL]) : "";
       var sessionToken = Utilities.getUuid();
 
       usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(sessionToken);
@@ -926,7 +938,8 @@ function handleLogin_(params) {
           email: accountEmail,
           username: accountUsername,
           sessionToken: sessionToken,
-          theme: theme
+          theme: theme,
+          avatarUrl: avatarUrl
         }
       });
     }
@@ -1190,9 +1203,143 @@ function handleCheckSession_(params) {
       fullName: String(auth.rowData[h.Full_Name] || "").trim(),
       email: String(auth.rowData[h.Email] || "").trim().toLowerCase(),
       username: h.Username !== undefined ? cleanSheetString_(auth.rowData[h.Username]).toLowerCase() : "",
-      theme: h.Theme !== undefined ? normalizeTheme_(auth.rowData[h.Theme]) : "dark"
+      theme: h.Theme !== undefined ? normalizeTheme_(auth.rowData[h.Theme]) : "dark",
+      avatarUrl: h.Avatar_URL !== undefined ? getSafeAvatarUrl_(auth.rowData[h.Avatar_URL]) : ""
     }
   });
+}
+
+function getSafeAvatarUrl_(raw) {
+  var s = cleanSheetString_(raw);
+  if (!s || s.toUpperCase() === SCHEMA_CONFIG.DEFAULT_VALUE) return "";
+  if (/^https:\/\/[^\s]+$/i.test(s) && s.length <= 512) return s;
+  return "";
+}
+
+function sanitizeImageUploadName_(name, kind) {
+  var prefix = kind === "avatar" ? "avatar" : "photo";
+  var raw = String(name || "").trim();
+  raw = raw.replace(/[\r\n\t\\/:*?"<>|]+/g, "_").replace(/\s+/g, "_");
+  raw = raw.replace(/\.[A-Za-z0-9]{1,8}$/, "");
+  raw = raw.replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 60);
+  var stamp = new Date().getTime().toString(36);
+  var rand = Utilities.getUuid().replace(/-/g, "").substring(0, 6);
+  return (raw || prefix) + "_" + stamp + "_" + rand + ".jpg";
+}
+
+function handleUploadImage_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({
+      success: false,
+      code: "UNAUTHORIZED",
+      message: "Please sign in again to continue."
+    });
+  }
+
+  var rawInput = String(params.imageData || "").trim();
+  if (!rawInput) {
+    return jsonResponse_({
+      success: false,
+      message: "Please select a valid image file."
+    });
+  }
+
+  var base64Payload = rawInput;
+  var dataUriMatch = rawInput.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+  if (dataUriMatch) {
+    var mime = String(dataUriMatch[1] || "").trim().toLowerCase();
+    if (
+      mime !== "image/jpeg" &&
+      mime !== "image/jpg" &&
+      mime !== "image/png" &&
+      mime !== "image/webp" &&
+      mime !== "image/gif"
+    ) {
+      return jsonResponse_({
+        success: false,
+        message: "Please select a valid image file."
+      });
+    }
+    base64Payload = dataUriMatch[2];
+  } else if (/^data:/i.test(rawInput)) {
+    return jsonResponse_({
+      success: false,
+      message: "Please select a valid image file."
+    });
+  }
+
+  base64Payload = base64Payload.replace(/\s+/g, "");
+  if (!base64Payload || !/^[A-Za-z0-9+/=]+$/.test(base64Payload)) {
+    return jsonResponse_({
+      success: false,
+      message: "Please select a valid image file."
+    });
+  }
+
+  var estimatedBytes = Math.floor((base64Payload.length * 3) / 4);
+  if (estimatedBytes <= 0 || estimatedBytes > SCHEMA_CONFIG.MAX_IMAGE_UPLOAD_BYTES) {
+    return jsonResponse_({
+      success: false,
+      message: "Image is too large. Please choose a smaller photo."
+    });
+  }
+
+  var kind = String(params.kind || "note").trim().toLowerCase() === "avatar" ? "avatar" : "note";
+  var safeName = sanitizeImageUploadName_(params.fileName, kind);
+
+  try {
+    var bytes = Utilities.base64Decode(base64Payload);
+    if (!bytes || bytes.length === 0 || bytes.length > SCHEMA_CONFIG.MAX_IMAGE_UPLOAD_BYTES) {
+      return jsonResponse_({
+        success: false,
+        message: "Image is too large. Please choose a smaller photo."
+      });
+    }
+
+    var blob = Utilities.newBlob(bytes, "image/jpeg", safeName);
+    var folder = DriveApp.getFolderById(SCHEMA_CONFIG.IMAGE_UPLOAD_FOLDER_ID);
+    var file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+    var fileId = String(file.getId() || "").trim();
+    if (!fileId) {
+      throw new Error("Missing uploaded file ID");
+    }
+
+    var directUrl = "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w1000";
+
+    if (kind === "avatar" && auth.headerMap.Avatar_URL !== undefined) {
+      auth.sheet
+        .getRange(auth.rowIndex, auth.headerMap.Avatar_URL + 1)
+        .setNumberFormat("@")
+        .setValue(directUrl);
+    }
+
+    return jsonResponse_({
+      success: true,
+      message: "Saved successfully!",
+      data: {
+        fileId: fileId,
+        url: directUrl,
+        viewUrl: directUrl,
+        name: safeName,
+        mimeType: "image/jpeg",
+        sizeBytes: bytes.length,
+        avatarUrl: kind === "avatar" ? directUrl : undefined
+      }
+    });
+  } catch (err) {
+    Logger.log("handleUploadImage_ error: " + (err && err.message ? err.message : String(err)));
+    return jsonResponse_({
+      success: false,
+      message: "Something went wrong. Please try again."
+    });
+  }
 }
 
 function handleLogout_(params) {
@@ -1738,7 +1885,8 @@ function handleSyncSubscription_(params) {
   var notesSheet = ss.getSheetByName("Notes_Data");
   var h = getHeaderMap_(notesSheet);
   if (h.Subscription_ID === undefined) {
-    return jsonResponse_({ success: false, message: "Subscription_ID column is missing in Notes_Data." });
+    Logger.log("handleSyncSubscription_: Subscription_ID column missing in Notes_Data.");
+    return jsonResponse_({ success: false, message: "Something went wrong. Please try again." });
   }
   var data = notesSheet.getDataRange().getValues();
   var updatedCount = 0;

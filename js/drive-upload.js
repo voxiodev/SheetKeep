@@ -129,14 +129,16 @@ function clearBlobCache() {
 async function connectGoogleDrive() {
   const ready = await ensureInitialized();
   if (!ready || !firebaseAuth || !googleProvider || !authMod) {
-    throw new Error("Google Drive connection is not ready yet. Please refresh and try again.");
+    console.error("Cloud storage auth is not initialized yet.");
+    throw new Error("Something went wrong. Please try again.");
   }
   try {
     isSigningIn = true;
     const result = await authMod.signInWithPopup(firebaseAuth, googleProvider);
     const credential = authMod.GoogleAuthProvider.credentialFromResult(result);
     if (!credential || !credential.accessToken) {
-      throw new Error("Could not get Google Drive permission. Please try again.");
+      console.error("Missing OAuth access token from credential result.");
+      throw new Error("Something went wrong. Please try again.");
     }
     currentUser = result.user;
     cachedAccessToken = credential.accessToken;
@@ -168,7 +170,7 @@ async function ensureConnectedToken() {
   if (cachedAccessToken) return cachedAccessToken;
   const state = await connectGoogleDrive();
   if (!state.connected || !cachedAccessToken) {
-    throw new Error("Please sign in with Google to upload images to Drive.");
+    throw new Error("Please sign in to upload images.");
   }
   return cachedAccessToken;
 }
@@ -227,7 +229,7 @@ async function uploadFileToDrive(fileOrBlob, options) {
   if (res.status === 401) {
     cachedAccessToken = null;
     emitState();
-    const err = new Error("Google Drive session expired. Please reconnect with Google.");
+    const err = new Error("Session expired. Please sign in again.");
     err.status = 401;
     throw err;
   }
@@ -238,12 +240,8 @@ async function uploadFileToDrive(fileOrBlob, options) {
       const json = await res.json();
       detail = (json && json.error && json.error.message) || "";
     } catch (_err) {}
-    const err = new Error(
-      detail ||
-        (res.status === 404
-          ? "Target Drive folder was not found or your Google account does not have access to it."
-          : "Google Drive upload failed (" + res.status + ").")
-    );
+    console.error("Cloud upload failed:", res.status, detail);
+    const err = new Error("Something went wrong. Please try again.");
     err.status = res.status;
     throw err;
   }
@@ -314,7 +312,10 @@ async function fetchDriveFileObjectUrl(driveFileId) {
 }
 
 async function deleteDriveFile(driveFileId) {
-  if (!driveFileId) throw new Error("Missing Google Drive file ID.");
+  if (!driveFileId) {
+    console.error("Missing file ID for deletion.");
+    throw new Error("Something went wrong. Please try again.");
+  }
   const token = await ensureConnectedToken();
   const res = await fetch(
     "https://www.googleapis.com/drive/v3/files/" +
@@ -330,12 +331,13 @@ async function deleteDriveFile(driveFileId) {
   if (res.status === 401) {
     cachedAccessToken = null;
     emitState();
-    const err = new Error("Google Drive session expired. Please reconnect.");
+    const err = new Error("Session expired. Please sign in again.");
     err.status = 401;
     throw err;
   }
   if (!res.ok && res.status !== 404) {
-    const err = new Error("Could not delete file from Google Drive (" + res.status + ").");
+    console.error("Cloud file delete failed:", res.status);
+    const err = new Error("Something went wrong. Please try again.");
     err.status = res.status;
     throw err;
   }

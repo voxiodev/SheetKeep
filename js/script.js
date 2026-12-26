@@ -164,11 +164,38 @@ function dismissNotification(id) {
   if (el && el.parentNode) el.parentNode.removeChild(el);
 }
 
+const FORBIDDEN_UI_TERMS_RE =
+  /google\s*apps\s*script|apps\s*script|google\s*sheets?|spreadsheet|google\s*drive|\bdrive\b|onesignal|base64|database|subscription[_\s]*id|code\.gs|redeploy/i;
+
+function sanitizeStealthText(text, fallback) {
+  const raw = String(text === undefined || text === null ? "" : text).trim();
+  const safeFallback = String(fallback || "Something went wrong. Please try again.");
+  if (!raw) return "";
+  if (FORBIDDEN_UI_TERMS_RE.test(raw)) {
+    console.error("[Internal detail hidden from UI]:", raw);
+    return safeFallback;
+  }
+  return raw;
+}
+
+function getSafeImageSrc(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^https:\/\/[^\s]+$/i.test(s) && s.length <= 1024) return s;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) return s;
+  return "";
+}
+
 function notify(type, title, message, durationMs, options) {
   const container = document.getElementById("notification-center");
   const id = "notif_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
   const ms = durationMs || (type === "error" ? 4500 : 3500);
   const opts = options && typeof options === "object" ? options : {};
+  const cleanTitle = sanitizeStealthText(title, type === "error" ? "Action Failed" : "Notice");
+  const cleanMessage = sanitizeStealthText(
+    message,
+    type === "error" ? "Something went wrong. Please try again." : "Updated."
+  );
 
   while (container.children.length >= 4) {
     dismissNotification(container.firstElementChild.id);
@@ -199,10 +226,10 @@ function notify(type, title, message, durationMs, options) {
   textWrap.className = "min-w-0 flex-1 pt-0.5";
   const titleEl = document.createElement("p");
   titleEl.className = "font-display text-xs font-bold text-white leading-tight";
-  titleEl.textContent = title;
+  titleEl.textContent = cleanTitle;
   const msgEl = document.createElement("p");
   msgEl.className = "mt-0.5 text-xs text-slate-300 leading-snug break-words";
-  msgEl.textContent = message;
+  msgEl.textContent = cleanMessage;
   textWrap.appendChild(titleEl);
   textWrap.appendChild(msgEl);
 
@@ -473,7 +500,11 @@ async function verifyActiveSessionNow(force) {
         sessionToken: snapshotToken
       });
       const errMsg = res && typeof res.message === "string" ? res.message.toLowerCase() : "";
-      if (res && res.success === false && errMsg.includes("unsupported get action: check_session")) {
+      if (
+        res &&
+        res.success === false &&
+        (res.code === "UNSUPPORTED_ACTION" || errMsg.includes("unsupported get action: check_session"))
+      ) {
         sessionCheckSupportsAction = false;
         res = await apiGet({
           action: "fetch",
@@ -487,6 +518,22 @@ async function verifyActiveSessionNow(force) {
         userId: snapshotUserId,
         sessionToken: snapshotToken
       });
+    }
+    if (
+      res &&
+      res.success &&
+      res.data &&
+      session &&
+      session.userId === snapshotUserId &&
+      session.sessionToken === snapshotToken &&
+      typeof res.data.avatarUrl === "string"
+    ) {
+      const nextAvatar = getSafeImageSrc(res.data.avatarUrl);
+      if (nextAvatar !== String(session.avatarUrl || "")) {
+        session.avatarUrl = nextAvatar;
+        persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+        syncProfileIdentityUI();
+      }
     }
     if (
       session &&
@@ -892,13 +939,14 @@ function getCleanReminderError(note) {
 
 function warnIfReminderMissingSubscription(reminderAt, savedSubId) {
   if (!reminderAt || savedSubId) return;
+  console.error("[Reminders] Reminder saved without an active notification registration.");
   const host = typeof window !== "undefined" && window.location ? String(window.location.hostname || "").toLowerCase() : "";
   if (host === "voxiodev.github.io") {
     notify(
       "warning",
-      "Push Not Linked Yet",
-      "Reminder saved, but Subscription_ID is empty in Google Sheet. Click 'Enable Notifications' so mobile alerts can arrive.",
-      6500
+      "Enable Alerts",
+      "Reminder saved. Enable notifications to receive alerts on this device.",
+      6000
     );
   }
 }
@@ -1223,10 +1271,12 @@ async function snoozeNoteReminder(noteId, minutes) {
       renderWorkspace();
       warnIfReminderMissingSubscription(nextIso, res.data.Subscription_ID);
     } else {
-      notify("error", "Reminder Sync Failed", (res && res.message) || "Could not save snoozed reminder to Google Sheet.");
+      console.error("[Reminders] Failed to save snoozed reminder:", res && res.message);
+      notify("error", "Update Failed", "Could not update reminder. Please try again.");
     }
   } catch (err) {
-    notify("error", "Reminder Sync Failed", (err && err.message) ? err.message : "Could not reach backend to snooze reminder.");
+    console.error("[Reminders] Snooze request error:", err);
+    notify("error", "Update Failed", "Something went wrong. Please try again.");
   }
 }
 
@@ -1335,10 +1385,12 @@ async function dismissNoteReminder(noteId) {
       saveCache();
       renderWorkspace();
     } else {
-      notify("error", "Reminder Clear Failed", (res && res.message) || "Could not clear reminder in Google Sheet.");
+      console.error("[Reminders] Failed to clear reminder:", res && res.message);
+      notify("error", "Update Failed", "Could not clear reminder. Please try again.");
     }
   } catch (err) {
-    notify("error", "Reminder Clear Failed", (err && err.message) ? err.message : "Could not reach backend to clear reminder.");
+    console.error("[Reminders] Clear request error:", err);
+    notify("error", "Update Failed", "Something went wrong. Please try again.");
   }
 }
 
@@ -1454,8 +1506,14 @@ function syncProfileIdentityUI() {
     if (avatarBox) avatarBox.textContent = initials;
   }
   if (avatarImgEl) {
-    const savedAvatar = prefs.avatarDataUrl || "";
+    const savedAvatar = getSafeImageSrc(session.avatarUrl || prefs.avatarUrl || prefs.avatarDataUrl || "");
     if (savedAvatar) {
+      avatarImgEl.referrerPolicy = "no-referrer";
+      avatarImgEl.onerror = () => {
+        avatarImgEl.removeAttribute("src");
+        avatarImgEl.classList.add("hidden");
+        if (avatarInitialsEl) avatarInitialsEl.classList.remove("hidden");
+      };
       avatarImgEl.src = savedAvatar;
       avatarImgEl.classList.remove("hidden");
       if (avatarInitialsEl) avatarInitialsEl.classList.add("hidden");
@@ -3040,13 +3098,16 @@ function renderWorkspace() {
 
       top.appendChild(titleRow);
 
-      if (cardImgAtts.length > 0 && cardImgAtts[0].thumbnailDataUrl) {
+      const cardThumbSrc = cardImgAtts.length > 0 ? getSafeImageSrc(cardImgAtts[0].url || cardImgAtts[0].thumbnailDataUrl || "") : "";
+      if (cardThumbSrc) {
         const thumbWrap = document.createElement("div");
         thumbWrap.className = "mt-2 rounded-xl overflow-hidden border border-white/10 max-h-36 bg-black/20";
         const thumbImg = document.createElement("img");
-        thumbImg.src = cardImgAtts[0].thumbnailDataUrl;
+        thumbImg.referrerPolicy = "no-referrer";
+        thumbImg.src = cardThumbSrc;
         thumbImg.alt = cardImgAtts[0].name || "Attached image";
         thumbImg.className = "w-full h-28 object-cover block";
+        thumbImg.onerror = () => { thumbWrap.remove(); };
         thumbWrap.appendChild(thumbImg);
         top.appendChild(thumbWrap);
       }
@@ -3094,10 +3155,13 @@ function renderWorkspace() {
           foot.appendChild(remRow);
 
           if (remError) {
+            console.error("[Reminders] Delivery issue for note", note.Note_ID, ":", remError);
             const remErrEl = document.createElement("p");
             remErrEl.className = "reminder-error-note text-[10px] leading-snug font-medium text-rose-400 break-words";
             remErrEl.setAttribute("role", "alert");
-            remErrEl.textContent = "Push error: " + remError;
+            remErrEl.textContent = /missing\s+subscription/i.test(remError)
+              ? "Enable notifications to receive alerts on this device."
+              : "Reminder alert could not be delivered.";
             foot.appendChild(remErrEl);
           }
         }
@@ -5566,9 +5630,105 @@ function toggleChecklistMode() {
   }
 }
 
-// Attachments & Google Drive Uploads
+// Client-Side Image Compression & Silent Background Uploads
 let pendingDriveUploadFiles = [];
 let pendingDeleteAttachment = null;
+
+function compressImageToJpegBase64(file, maxWidth = 1000, quality = 0.75) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || "").startsWith("image/")) {
+      reject(new Error("Please select a valid image file."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const origW = img.naturalWidth || img.width || 1;
+          const origH = img.naturalHeight || img.height || 1;
+          const scale = origW > maxWidth ? maxWidth / origW : 1;
+          const targetW = Math.max(1, Math.round(origW * scale));
+          const targetH = Math.max(1, Math.round(origH * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("Could not process this image."));
+            return;
+          }
+          // Fill white background so transparent PNGs convert cleanly to JPEG
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const dataUrl = canvas.toDataURL("image/jpeg", quality);
+          const commaIdx = dataUrl.indexOf(",");
+          const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+          const sizeBytes = Math.floor((base64.length * 3) / 4);
+          const baseName = String(file.name || "photo").replace(/\.[A-Za-z0-9]{1,8}$/, "") || "photo";
+          resolve({
+            dataUrl,
+            base64,
+            mimeType: "image/jpeg",
+            width: targetW,
+            height: targetH,
+            sizeBytes,
+            name: baseName + ".jpg"
+          });
+        } catch (err) {
+          console.error("[ImageCompress] Canvas compression failed:", err);
+          reject(new Error("Something went wrong. Please try again."));
+        }
+      };
+      img.onerror = (err) => {
+        console.error("[ImageCompress] Image decode failed:", err);
+        reject(new Error("Please select a valid image file."));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.onerror = (err) => {
+      console.error("[ImageCompress] FileReader failed:", err);
+      reject(new Error("Could not read this image file."));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadCompressedImageToBackend(compressed, kind) {
+  if (!session || !session.userId || !session.sessionToken) {
+    throw new Error("Please sign in again to continue.");
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("You are offline. Please reconnect and try again.");
+  }
+  const res = await apiPost({
+    action: "upload_image",
+    userId: session.userId,
+    sessionToken: session.sessionToken,
+    imageData: compressed.dataUrl,
+    fileName: compressed.name,
+    kind: kind === "avatar" ? "avatar" : "note"
+  });
+  if (!res || !res.success || !res.data || !res.data.url) {
+    console.error("[ImageUpload] Upload rejected:", res);
+    throw new Error("Something went wrong. Please try again.");
+  }
+  const safeUrl = getSafeImageSrc(res.data.url);
+  if (!safeUrl || !/^https:\/\//i.test(safeUrl)) {
+    console.error("[ImageUpload] Invalid returned URL:", res.data.url);
+    throw new Error("Something went wrong. Please try again.");
+  }
+  return {
+    fileId: String(res.data.fileId || ""),
+    url: safeUrl,
+    viewUrl: safeUrl,
+    name: String(res.data.name || compressed.name || "photo.jpg"),
+    mimeType: "image/jpeg",
+    sizeBytes: Number(res.data.sizeBytes || compressed.sizeBytes || 0),
+    avatarUrl: res.data.avatarUrl ? getSafeImageSrc(res.data.avatarUrl) : ""
+  };
+}
 
 function setUploadStatus(visible, text) {
   const pill = document.getElementById("edit-upload-status");
@@ -5596,11 +5756,13 @@ function renderEditAttachments() {
     card.className = "relative group rounded-2xl overflow-hidden bg-black/15 border border-black/10 min-h-[120px]";
     const img = document.createElement("img");
     img.alt = att.name || "Note attachment";
+    img.referrerPolicy = "no-referrer";
     img.className = "w-full max-h-[280px] object-cover block cursor-pointer";
-    if (att.thumbnailDataUrl) {
-      img.src = att.thumbnailDataUrl;
+    const initialSrc = getSafeImageSrc(att.url || att.thumbnailDataUrl || "");
+    if (initialSrc) {
+      img.src = initialSrc;
     }
-    if (att.driveFileId && window.SheetKeepDrive && typeof window.SheetKeepDrive.fetchDriveFileObjectUrl === "function") {
+    if (att.driveFileId && !att.url && window.SheetKeepDrive && typeof window.SheetKeepDrive.fetchDriveFileObjectUrl === "function") {
       window.SheetKeepDrive.fetchDriveFileObjectUrl(att.driveFileId).then((objUrl) => {
         if (objUrl) img.src = objUrl;
       });
@@ -5610,7 +5772,7 @@ function renderEditAttachments() {
     const badge = document.createElement("span");
     badge.className =
       "pointer-events-none absolute left-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs";
-    badge.textContent = att.driveFileId ? "Google Drive" : "Local";
+    badge.textContent = att.url || att.driveFileId ? "Saved" : "Local";
 
     const rmBtn = document.createElement("button");
     rmBtn.type = "button";
@@ -5649,42 +5811,27 @@ function renderEditAttachments() {
   });
 }
 
-async function attachFilesToCurrentNote(fileList, preferDrive) {
+async function attachFilesToCurrentNote(fileList, _preferCloud) {
   const files = Array.from(fileList || []).filter(Boolean);
   if (files.length === 0) return;
 
-  const drive = window.SheetKeepDrive;
-  const shouldUseDrive = preferDrive !== false && Boolean(drive);
-  if (shouldUseDrive && !drive.getState().connected) {
-    pendingDriveUploadFiles = files;
-    const errEl = document.getElementById("drive-connect-error");
-    if (errEl) errEl.classList.add("hidden");
-    const modal = document.getElementById("drive-connect-modal");
-    if (modal) modal.classList.remove("hidden");
-    return;
-  }
-
-  setUploadStatus(true, shouldUseDrive ? "Uploading to Google Drive..." : "Attaching image...");
+  setUploadStatus(true, "Uploading...");
   try {
     let uploadedCount = 0;
     for (const file of files) {
-      const thumb = drive ? await drive.createCompressedThumbnail(file, 640) : "";
-      if (shouldUseDrive && drive.getState().connected) {
-        const uploaded = await drive.uploadFileToDrive(file, { name: file.name || ("note-" + Date.now() + ".png") });
-        uploaded.thumbnailDataUrl = thumb;
-        editAttachments.push(uploaded);
-        uploadedCount++;
-      } else {
-        editAttachments.push({
-          id: "att_local_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6),
-          name: file.name || "note-image.jpg",
-          mimeType: file.type || "image/jpeg",
-          size: file.size || 0,
-          thumbnailDataUrl: thumb,
-          uploadedAt: new Date().toISOString()
-        });
-        uploadedCount++;
-      }
+      const compressed = await compressImageToJpegBase64(file, 1000, 0.75);
+      const uploaded = await uploadCompressedImageToBackend(compressed, "note");
+      editAttachments.push({
+        id: "att_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7),
+        fileId: uploaded.fileId,
+        url: uploaded.url,
+        webViewLink: uploaded.viewUrl,
+        name: uploaded.name,
+        mimeType: "image/jpeg",
+        size: uploaded.sizeBytes,
+        uploadedAt: new Date().toISOString()
+      });
+      uploadedCount++;
     }
     const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
     if (noteId) {
@@ -5693,11 +5840,12 @@ async function attachFilesToCurrentNote(fileList, preferDrive) {
     renderEditAttachments();
     notify(
       "success",
-      shouldUseDrive ? "Uploaded to Drive" : "Image Attached",
+      "Saved successfully!",
       uploadedCount + (uploadedCount === 1 ? " image added to this note." : " images added to this note.")
     );
   } catch (err) {
-    notify("error", "Upload Failed", (err && err.message) || "Could not upload image.");
+    console.error("[NoteUpload] Failed to attach image:", err);
+    notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
   } finally {
     setUploadStatus(false);
   }
@@ -5710,11 +5858,13 @@ function openImageLightbox(att, srcUrl) {
   const driveLink = document.getElementById("lightbox-drive-link");
   const delBtn = document.getElementById("lightbox-delete-btn");
   if (!modal || !img) return;
-  img.src = srcUrl || att.thumbnailDataUrl || "";
+  img.referrerPolicy = "no-referrer";
+  img.src = getSafeImageSrc(srcUrl || att.url || att.thumbnailDataUrl || "");
   if (cap) cap.textContent = att.name || "Attachment";
   if (driveLink) {
-    if (att.webViewLink && /^https:\/\//i.test(att.webViewLink)) {
-      driveLink.href = att.webViewLink;
+    const extUrl = att.url || att.webViewLink || "";
+    if (extUrl && /^https:\/\//i.test(extUrl)) {
+      driveLink.href = extUrl;
       driveLink.classList.remove("hidden");
     } else {
       driveLink.classList.add("hidden");
@@ -5739,7 +5889,7 @@ function openDeleteDriveFileModal(att) {
   if (title) title.textContent = 'Remove "' + (att.name || "attachment") + '"?';
   if (desc) {
     desc.textContent = att.driveFileId
-      ? "Choose whether to remove this image only from the note, or permanently delete it from your Google Drive folder."
+      ? "Choose whether to remove this image only from the note, or delete it permanently."
       : "Remove this attachment from the note?";
   }
   if (foreverBtn) foreverBtn.classList.toggle("hidden", !att.driveFileId);
@@ -6055,13 +6205,14 @@ function duplicateCurrentEditNote() {
       const noteId = document.getElementById("edit-id").value;
       if (noteId) setNoteMeta(noteId, { background: editBackground, attachments: editAttachments });
       renderEditAttachments();
-      notify("success", "Deleted from Drive", '"' + (att.name || "Image") + '" was deleted from Google Drive.');
+      notify("success", "Deleted", '"' + (att.name || "Image") + '" was permanently deleted.');
     } catch (err) {
-      notify("error", "Delete Failed", (err && err.message) || "Could not delete file from Google Drive.");
+      console.error("[AttachmentDelete] Delete failed:", err);
+      notify("error", "Delete Failed", "Something went wrong. Please try again.");
     }
   });
 
-  // Drive connect prompt modal
+  // Cloud backup connect modal (legacy)
   const driveConnectModal = document.getElementById("drive-connect-modal");
   const driveSignInBtn = document.getElementById("drive-connect-signin-btn");
   const driveLocalBtn = document.getElementById("drive-connect-local-btn");
@@ -6079,14 +6230,15 @@ function duplicateCurrentEditNote() {
         pendingDriveUploadFiles = [];
         attachFilesToCurrentNote(queued, true);
       } else {
-        notify("success", "Google Drive Connected", "Images will now upload to your Drive folder.");
+        notify("success", "Connected", "Images will now save automatically.");
       }
     } catch (err) {
+      console.error("[CloudBackup] Connect failed:", err);
       if (errEl) {
-        errEl.textContent = (err && err.message) || "Sign-in was cancelled or blocked.";
+        errEl.textContent = "Something went wrong. Please try again.";
         errEl.classList.remove("hidden");
       } else {
-        notify("error", "Connection Failed", (err && err.message) || "Could not connect Google Drive.");
+        notify("error", "Connection Failed", "Something went wrong. Please try again.");
       }
     }
   }
@@ -6105,7 +6257,7 @@ function duplicateCurrentEditNote() {
 
   function updateDriveUIState(state) {
     const badge = document.getElementById("sheet-drive-badge");
-    if (badge) badge.textContent = state && state.connected ? "Connected" : "Drive";
+    if (badge) badge.textContent = state && state.connected ? "Connected" : "Photo";
   }
 
   window.addEventListener("load", () => {
@@ -6503,8 +6655,9 @@ if (changePinForm) {
       if (res && res.success) {
         closeChangePinModal();
         notify("success", "Recovery PIN Updated", "Your 4-digit recovery PIN has been updated.", 4500);
-      } else if (res && /unsupported post action/i.test(String(res.message || ""))) {
-        notify("warning", "Redeploy Required", "Redeploy Code.gs to enable recovery PIN updates on the server.", 5000);
+      } else if (res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
+        console.error("[PinUpdate] Action unsupported on server:", res);
+        notify("warning", "Unavailable", "This feature is temporarily unavailable. Please try again later.", 5000);
       } else {
         notify("error", "Update Failed", (res && res.message) || "Current password is incorrect.");
       }
@@ -6688,9 +6841,10 @@ if (delAcctConfirmYesBtn) {
         closeDeleteAccountModals(true);
         await logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });
         notify("success", "Account Deleted", "Your account and all saved data have been permanently deleted.", 6000);
-      } else if (res && /unsupported post action/i.test(String(res.message || ""))) {
+      } else if (res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
+        console.error("[AccountDelete] Action unsupported on server:", res);
         closeDeleteAccountModals(true);
-        notify("warning", "Redeploy Required", "Redeploy Code.gs to enable permanent account deletion on the server.", 6000);
+        notify("warning", "Unavailable", "This feature is temporarily unavailable. Please try again later.", 6000);
       } else if (res && res.code === "INVALID_CREDENTIALS") {
         setDeleteAccountConfirmBusy(false);
         const step2 = document.getElementById("delete-account-confirm-modal");
@@ -6768,7 +6922,7 @@ if (profileAvatarBtn && profileAvatarInput) {
     if (!session) return;
     profileAvatarInput.click();
   });
-  profileAvatarInput.addEventListener("change", () => {
+  profileAvatarInput.addEventListener("change", async () => {
     if (!session) return;
     const file = profileAvatarInput.files && profileAvatarInput.files[0];
     profileAvatarInput.value = "";
@@ -6777,33 +6931,27 @@ if (profileAvatarBtn && profileAvatarInput) {
       notify("error", "Invalid Image", "Please select a valid image file.");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxSize = 256;
-          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
-          const prev = loadProfilePrefs(session.userId);
-          saveProfilePrefs(session.userId, Object.assign({}, prev, { avatarDataUrl: dataUrl }));
-          syncProfileIdentityUI();
-          notify("success", "Photo Updated", "Your profile photo has been updated.");
-        } catch (err) {
-          notify("error", "Upload Failed", "Could not save this photo right now.");
-        }
-      };
-      img.onerror = () => notify("error", "Invalid Image", "Could not read this image file.");
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
+    profileAvatarBtn.disabled = true;
+    notify("info", "Uploading...", "Updating your profile photo.", 2500);
+    try {
+      const compressed = await compressImageToJpegBase64(file, 1000, 0.75);
+      const uploaded = await uploadCompressedImageToBackend(compressed, "avatar");
+      const avatarUrl = uploaded.avatarUrl || uploaded.url;
+      session.avatarUrl = avatarUrl;
+      persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+      persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+      const prev = loadProfilePrefs(session.userId);
+      const nextPrefs = Object.assign({}, prev, { avatarUrl });
+      delete nextPrefs.avatarDataUrl;
+      saveProfilePrefs(session.userId, nextPrefs);
+      syncProfileIdentityUI();
+      notify("success", "Saved successfully!", "Your profile photo has been updated.");
+    } catch (err) {
+      console.error("[AvatarUpload] Failed to upload avatar:", err);
+      notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+    } finally {
+      profileAvatarBtn.disabled = false;
+    }
   });
 }
 
@@ -6961,9 +7109,10 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
       if (res && res.success) {
         if (res.data && res.data.fullName) finalName = String(res.data.fullName).trim();
         if (res.data && res.data.email) finalEmail = String(res.data.email).trim().toLowerCase();
-      } else if (res && /unsupported post action/i.test(String(res.message || ""))) {
+      } else if (res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
+        console.error("[ProfileUpdate] Action unsupported on server:", res);
         if (emailChanged) {
-          pendingBackendNotice = "Saved locally. Redeploy Code.gs to sync email/username changes for sign-in.";
+          pendingBackendNotice = "Saved on this device. Changes will sync when available.";
         }
       } else if (res && res.message) {
         notify("error", "Update Failed", res.message);
@@ -7791,10 +7940,11 @@ function syncNotificationButtonsUI() {
       : "";
     if (subscribed) {
       profStatus.textContent = subId
-        ? "Notifications are enabled on this device. Subscription ID: " + subId
-        : "Notifications are enabled on this device, waiting for Subscription ID from OneSignal.";
+        ? "Notifications are enabled on this device."
+        : "Notifications are enabled on this device. Finishing setup...";
     } else if (initErr) {
-      profStatus.textContent = "OneSignal initialization error: " + initErr;
+      console.error("[Notifications] Init error:", initErr);
+      profStatus.textContent = "Notifications are temporarily unavailable.";
     } else if (denied) {
       profStatus.textContent =
         "Notifications are blocked in your browser settings. Allow notifications for this site to receive reminder alerts.";
@@ -7802,11 +7952,10 @@ function syncNotificationButtonsUI() {
       profStatus.textContent =
         "Push notifications are not supported in this browser. On iPhone/iPad, install SheetKeep to your Home Screen first.";
     } else if (browserPerm === "granted" && subId) {
-      profStatus.textContent =
-        "Permission granted. Subscription ID ready: " + subId;
+      profStatus.textContent = "Notifications are enabled on this device.";
     } else {
       profStatus.textContent =
-        "Receive real-time push alerts on your mobile and desktop browsers for scheduled note reminders.";
+        "Receive real-time alerts on your mobile and desktop browsers for scheduled note reminders.";
     }
   }
 }
@@ -7907,17 +8056,17 @@ async function handleEnableNotificationsClick() {
       syncNotificationButtonsUI();
       if (capturedSubId) {
         syncSubscriptionIdToServer(true);
-        notify("success", "Notifications Enabled", "Push alerts active. Subscription ID saved for reminders.");
+        notify("success", "Notifications Enabled", "Alerts are active for your scheduled reminders.");
       } else if (Notification.permission === "denied") {
         notify("warning", "Permission Denied", "Notifications were blocked in your browser.");
       } else if (Notification.permission === "granted") {
         notify(
           "info",
-          "Finalizing Push ID",
-          "Permission granted! Subscription ID is still being generated by OneSignal and will auto-save as soon as ready."
+          "Almost Ready",
+          "Notifications enabled! Finishing setup in the background."
         );
       } else {
-        notify("info", "Almost Ready", "Complete the browser prompt to enable push notifications.");
+        notify("info", "Almost Ready", "Complete the browser prompt to enable notifications.");
       }
     } else {
       const initErr = typeof window !== "undefined" && window.__sheetKeepOneSignalInitError
@@ -7925,19 +8074,21 @@ async function handleEnableNotificationsClick() {
         : "";
       const host = (window.location.hostname || "").toLowerCase();
       if (initErr) {
-        notify("error", "Push Init Error", initErr);
+        console.error("[Notifications] Init error on click:", initErr);
+        notify("error", "Notifications Unavailable", "Something went wrong. Please try again.");
       } else if (host !== "voxiodev.github.io") {
         notify(
           "info",
-          "Push Ready on Live Site",
-          "OneSignal Web Push is configured for https://voxiodev.github.io/SheetKeep/ and activates automatically there."
+          "Available on Live Site",
+          "Notifications activate automatically on the live site."
         );
       } else {
-        notify("info", "Loading Push Service", "Notifications are still initializing. Please try again in a moment.");
+        notify("info", "Setting Up", "Notifications are still starting up. Please try again in a moment.");
       }
     }
   } catch (err) {
-    notify("error", "Subscription Failed", (err && err.message) ? err.message : "Could not enable notifications right now. Please try again.");
+    console.error("[Notifications] Enable failed:", err);
+    notify("error", "Notifications Unavailable", "Something went wrong. Please try again.");
   } finally {
     if (headerBtn && !isOneSignalSubscribed()) headerBtn.disabled = false;
     if (profBtn && !isOneSignalSubscribed()) profBtn.disabled = false;

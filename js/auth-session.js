@@ -20,6 +20,8 @@
     const email = String(input.email || "").trim().slice(0, 160);
     const username = String(input.username || "").trim().replace(/^@+/, "").toLowerCase().slice(0, 30);
     const theme = String(input.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+    const rawAvatar = String(input.avatarUrl || "").trim();
+    const avatarUrl = /^https:\/\/[^\s]+$/i.test(rawAvatar) && rawAvatar.length <= 512 ? rawAvatar : "";
     const savedAt = Number(input.savedAt) > 0 ? Number(input.savedAt) : Date.now();
     return {
       userId,
@@ -28,6 +30,7 @@
       username,
       sessionToken,
       theme,
+      avatarUrl,
       savedAt
     };
   }
