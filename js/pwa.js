@@ -29,6 +29,7 @@
       matches("(display-mode: standalone)") ||
       matches("(display-mode: fullscreen)") ||
       matches("(display-mode: minimal-ui)") ||
+      matches("(display-mode: window-controls-overlay)") ||
       iosStandalone ||
       twaReferrer
     );
@@ -233,8 +234,25 @@
       window.__deferredPWAInstallPrompt = null;
     }
 
+    const INSTALLED_STORAGE_KEY = "sheetkeep_pwa_installed";
+    const readInstalledFlag = () => {
+      try {
+        return typeof localStorage !== "undefined" && localStorage.getItem(INSTALLED_STORAGE_KEY) === "1";
+      } catch (_) {
+        return false;
+      }
+    };
+    const writeInstalledFlag = (val) => {
+      try {
+        if (typeof localStorage === "undefined") return;
+        if (val) localStorage.setItem(INSTALLED_STORAGE_KEY, "1");
+        else localStorage.removeItem(INSTALLED_STORAGE_KEY);
+      } catch (_) {}
+    };
+
     let isSignedIn = Boolean(opts.isSignedIn);
-    let isInstalled = isStandaloneMode(window);
+    let isInstalled = isStandaloneMode(window) || readInstalledFlag();
+    if (isStandaloneMode(window)) writeInstalledFlag(true);
     let swRegistration = null;
     const platform = detectPlatform();
 
@@ -301,7 +319,10 @@
         isSignedIn = nextSignedIn;
       }
       const standalone = isStandaloneMode(window);
-      if (standalone) isInstalled = true;
+      if (standalone && !isInstalled) {
+        isInstalled = true;
+        writeInstalledFlag(true);
+      }
 
       const visible = shouldShowInstallButton({
         isSignedIn,
@@ -311,6 +332,8 @@
 
       if (installBtn) {
         installBtn.classList.toggle("hidden", !visible);
+        installBtn.classList.toggle("inline-flex", visible);
+        installBtn.setAttribute("aria-hidden", String(!visible));
       }
       if (!visible) {
         closeInstallModal();
@@ -321,29 +344,55 @@
     window.addEventListener("beforeinstallprompt", (event) => {
       event.preventDefault();
       deferredPrompt = event;
+      if (!isStandaloneMode(window)) {
+        isInstalled = false;
+        writeInstalledFlag(false);
+      }
       syncVisibility();
     });
 
     window.addEventListener("appinstalled", () => {
       isInstalled = true;
+      writeInstalledFlag(true);
       deferredPrompt = null;
       syncVisibility();
       onNotify("success", "App Installed", "SheetKeep has been added to your home screen.");
     });
 
+    if (typeof navigator !== "undefined" && typeof navigator.getInstalledRelatedApps === "function") {
+      navigator.getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            isInstalled = true;
+            writeInstalledFlag(true);
+            syncVisibility();
+          }
+        })
+        .catch(() => {});
+    }
+
     try {
-      const mq = window.matchMedia("(display-mode: standalone)");
+      const mqList = [
+        "(display-mode: standalone)",
+        "(display-mode: fullscreen)",
+        "(display-mode: minimal-ui)",
+        "(display-mode: window-controls-overlay)"
+      ];
       const handleModeChange = (e) => {
-        if (e.matches) {
+        if (e.matches || isStandaloneMode(window)) {
           isInstalled = true;
+          writeInstalledFlag(true);
           syncVisibility();
         }
       };
-      if (typeof mq.addEventListener === "function") {
-        mq.addEventListener("change", handleModeChange);
-      } else if (typeof mq.addListener === "function") {
-        mq.addListener(handleModeChange);
-      }
+      mqList.forEach((query) => {
+        const mq = window.matchMedia(query);
+        if (typeof mq.addEventListener === "function") {
+          mq.addEventListener("change", handleModeChange);
+        } else if (typeof mq.addListener === "function") {
+          mq.addListener(handleModeChange);
+        }
+      });
     } catch (_) {
       // Ignore if matchMedia change listener is unavailable
     }
@@ -364,6 +413,7 @@
             const choice = await promptEvent.userChoice;
             if (choice && choice.outcome === "accepted") {
               isInstalled = true;
+              writeInstalledFlag(true);
               syncVisibility();
             }
           } catch (_) {

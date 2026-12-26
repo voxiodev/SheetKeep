@@ -3972,7 +3972,7 @@ function syncEditChipBar() {
     if (remNorm && !editModalIsCollab) {
       const isDue = isNoteReminderDue(remNorm);
       remBtn.className =
-        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold reminder-badge hover:brightness-95 transition-all " +
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold reminder-badge whitespace-nowrap shrink-0 hover:brightness-95 transition-all " +
         (isDue ? "reminder-badge-overdue" : "");
       remBtn.innerHTML =
         '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span></span>';
@@ -3996,7 +3996,7 @@ function syncEditChipBar() {
     tags.forEach((tag) => {
       const chip = document.createElement("button");
       chip.type = "button";
-      chip.className = "keep-meta-chip rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:brightness-95 transition-all";
+      chip.className = "keep-meta-chip rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 hover:brightness-95 transition-all";
       chip.textContent = tag;
       chip.addEventListener("click", () => openLabelsModal());
       labelsWrap.appendChild(chip);

@@ -34,6 +34,15 @@ test("isStandaloneMode detects standalone display-mode, iOS standalone, and TWA 
 
   assert.equal(
     pwa.isStandaloneMode({
+      matchMedia: (q) => ({ matches: q === "(display-mode: window-controls-overlay)" }),
+      navigator: {},
+      document: { referrer: "" }
+    }),
+    true
+  );
+
+  assert.equal(
+    pwa.isStandaloneMode({
       matchMedia: () => ({ matches: false }),
       navigator: { standalone: false },
       document: { referrer: "https://google.com" }
