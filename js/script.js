@@ -3298,75 +3298,7 @@ function renderWorkspace() {
           tagsWrap.appendChild(tagBtn);
         });
 
-        const metaRow = document.createElement("div");
-        metaRow.className = "flex items-center justify-between gap-1.5 sm:gap-2 min-w-0";
-
-        const rawTime = String(note.Updated_At || "");
-        const shortDate = rawTime.split(/[ T]/)[0] || rawTime;
-        const timeEl = document.createElement("span");
-        timeEl.className = "font-mono tabular-nums text-[10px] text-slate-500 truncate";
-        const deskTime = document.createElement("span");
-        deskTime.className = "hidden sm:inline";
-        deskTime.textContent = rawTime;
-        const mobTime = document.createElement("span");
-        mobTime.className = "sm:hidden";
-        mobTime.textContent = shortDate;
-        timeEl.appendChild(deskTime);
-        timeEl.appendChild(mobTime);
-
-        const actions = document.createElement("div");
-        actions.className = "flex items-center gap-0 sm:gap-0.5 shrink-0";
-
-        const shareBtn = document.createElement("button");
-        shareBtn.type = "button";
-        shareBtn.setAttribute("aria-label", "Share " + (note.Title || "note"));
-        shareBtn.title = isActivelyShared ? "Shared · Manage access" : "Share";
-        shareBtn.className = "rounded-lg p-1 sm:p-1.5 transition-colors " +
-          (isActivelyShared
-            ? "text-sky-400 bg-sky-500/15 hover:bg-sky-500/25"
-            : "text-slate-400 hover:bg-sky-500/20 hover:text-sky-300");
-        shareBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>';
-        shareBtn.addEventListener("click", () => openShareModal(note));
-
-        const editBtn = document.createElement("button");
-        editBtn.type = "button";
-        editBtn.setAttribute("aria-label", "Edit " + (note.Title || "note"));
-        editBtn.title = "Edit";
-        editBtn.className = "rounded-lg p-1 sm:p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-colors";
-        editBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
-        editBtn.addEventListener("click", () => openEditModal(note, { mode: "edit" }));
-
-        const trashBtn = document.createElement("button");
-        trashBtn.type = "button";
-        trashBtn.setAttribute("aria-label", "Move " + (note.Title || "note") + " to Recycle Bin");
-        trashBtn.title = "Move to Recycle Bin";
-        trashBtn.className = "rounded-lg p-1 sm:p-1.5 text-red-400 hover:bg-red-500/20 hover:text-red-300 transition-colors";
-        trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
-        trashBtn.addEventListener("click", () => openDeleteNoteModal(note));
-
-        const remindBtn = document.createElement("button");
-        remindBtn.type = "button";
-        const hasRem = Boolean(getNoteReminderAt(note));
-        remindBtn.setAttribute("aria-label", (hasRem ? "Edit reminder for " : "Set reminder for ") + (note.Title || "note"));
-        remindBtn.title = hasRem ? "Edit reminder" : "Add reminder";
-        remindBtn.className = "rounded-lg p-1 sm:p-1.5 transition-colors " +
-          (hasRem
-            ? "note-remind-btn-active hover:brightness-110"
-            : "text-slate-400 hover:bg-indigo-500/20 hover:text-indigo-300");
-        remindBtn.innerHTML = '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="' + (hasRem ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
-        remindBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          openEditModal(note, { mode: "edit", openReminder: true });
-        });
-
-        actions.appendChild(remindBtn);
-        actions.appendChild(shareBtn);
-        actions.appendChild(editBtn);
-        actions.appendChild(trashBtn);
-        metaRow.appendChild(timeEl);
-        metaRow.appendChild(actions);
         foot.appendChild(tagsWrap);
-        foot.appendChild(metaRow);
         inner.appendChild(top);
         inner.appendChild(foot);
       } else {
