@@ -1539,19 +1539,90 @@ function syncProfileIdentityUI() {
   if (phoneField) phoneField.value = phoneVal;
 }
 
+const PROFILE_SUBPAGE_TITLES = {
+  "profile-details-modal": "Change Personal Details",
+  "change-pass-modal": "Change Password",
+  "change-username-modal": "Change Username",
+  "change-pin-modal": "Change PIN",
+  "delete-account-modal": "Delete Account",
+  "delete-account-confirm-modal": "Confirm Delete Account"
+};
+let activeProfileSubpage = "";
+
+function showProfileSubpage(panelId, customTitle) {
+  const overview = document.getElementById("profile-overview-panel");
+  const subpage = document.getElementById("profile-subpage-panel");
+  const titleEl = document.getElementById("profile-subpage-title");
+  Object.keys(PROFILE_SUBPAGE_TITLES).forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("hidden", id !== panelId);
+  });
+  activeProfileSubpage = panelId || "";
+  if (overview) overview.classList.toggle("hidden", Boolean(panelId));
+  if (subpage) {
+    const wasHidden = subpage.classList.contains("hidden");
+    subpage.classList.toggle("hidden", !panelId);
+    if (panelId && wasHidden) {
+      subpage.classList.remove("profile-subpage-enter");
+      void subpage.offsetWidth;
+      subpage.classList.add("profile-subpage-enter");
+    } else if (!panelId) {
+      subpage.classList.remove("profile-subpage-enter");
+    }
+  }
+  if (titleEl && panelId) {
+    titleEl.textContent = customTitle || PROFILE_SUBPAGE_TITLES[panelId] || "Account & Security";
+  }
+  if (panelId) {
+    const mainEl = document.querySelector("#app-screen main");
+    if (mainEl && typeof mainEl.scrollTo === "function") {
+      try {
+        mainEl.scrollTo({ top: 0, behavior: "instant" });
+      } catch (_) {
+        mainEl.scrollTop = 0;
+      }
+    }
+  }
+}
+
+function closeAllProfileSubpages(options) {
+  const opts = options || {};
+  if (typeof deleteAccountInFlight !== "undefined" && deleteAccountInFlight && !opts.force) {
+    return false;
+  }
+  if (activeProfileSubpage === "profile-details-modal" && typeof syncProfileIdentityUI === "function") {
+    syncProfileIdentityUI();
+  }
+  isEditingProfile = false;
+  const editBtn = document.getElementById("profile-edit-btn");
+  if (editBtn) editBtn.setAttribute("aria-pressed", "false");
+  if (!opts.skipClearDelete) {
+    if (typeof setDeleteAccountConfirmBusy === "function") setDeleteAccountConfirmBusy(false);
+    if (typeof clearDeleteAccountInputs === "function") clearDeleteAccountInputs();
+  }
+  showProfileSubpage("");
+  return true;
+}
+
 function setProfileEditMode(editing) {
   isEditingProfile = Boolean(editing);
-  const detailsModal = document.getElementById("profile-details-modal");
   const nameField = document.getElementById("profile-field-name");
   const editBtn = document.getElementById("profile-edit-btn");
 
-  if (detailsModal) {
-    detailsModal.classList.toggle("hidden", !isEditingProfile);
+  if (isEditingProfile) {
+    showProfileSubpage("profile-details-modal");
+  } else if (activeProfileSubpage === "profile-details-modal") {
+    showProfileSubpage("");
+  } else {
+    const detailsPanel = document.getElementById("profile-details-modal");
+    if (detailsPanel) detailsPanel.classList.add("hidden");
   }
   if (editBtn) editBtn.setAttribute("aria-pressed", String(isEditingProfile));
   if (isEditingProfile && nameField) {
-    nameField.focus();
-    nameField.select();
+    try {
+      nameField.focus();
+      nameField.select();
+    } catch (_) {}
   }
 }
 
@@ -1787,12 +1858,16 @@ function setWorkspaceTab(tab) {
     const wasHidden = profileView.classList.contains("hidden");
     profileView.classList.toggle("hidden", !isProfile);
     if (isProfile) {
+      if (wasHidden) {
+        closeAllProfileSubpages({ force: true });
+      }
       if (wasHidden || !profileView.classList.contains("profile-view-enter")) {
         profileView.classList.remove("profile-view-enter");
         void profileView.offsetWidth;
         profileView.classList.add("profile-view-enter");
       }
     } else {
+      closeAllProfileSubpages({ force: true });
       profileView.classList.remove("profile-view-enter");
     }
   }
@@ -1985,10 +2060,8 @@ async function logoutUser(options) {
   closeShareModal();
   closeEmptyBinModal();
   closeDeleteNoteModal();
-  closeChangePassModal();
-  closeChangePinModal();
-  closeDeleteAccountModals();
-  setProfileEditMode(false);
+  closeAllProfileSubpages({ force: true });
+  if (typeof closeProfileAvatarSheet === "function") closeProfileAvatarSheet();
 
   const badgeOut = document.getElementById("brand-badge-loggedout");
   const pillOut = document.getElementById("header-loggedout-pill");
@@ -6492,27 +6565,49 @@ function updateChangePassStrengthUI(password) {
   label.className = "font-semibold " + theme.text;
 }
 
+function ensureSessionForProfileModal() {
+  if (session && session.userId) return true;
+  if (window.SheetKeepAuth && typeof window.SheetKeepAuth.loadPersistedSession === "function") {
+    const recovered = window.SheetKeepAuth.loadPersistedSession(safeStorage);
+    if (recovered && recovered.userId) {
+      session = recovered;
+      return true;
+    }
+  }
+  notify("warning", "Sign In Required", "Please sign in again to manage your account settings.");
+  return false;
+}
+
 function openChangePassModal() {
-  document.getElementById("change-pass-pin").value = "";
-  document.getElementById("change-pass-new").value = "";
+  if (!ensureSessionForProfileModal()) return;
+  const panel = document.getElementById("change-pass-modal");
+  if (!panel) return;
+  const pinEl = document.getElementById("change-pass-pin");
+  const newEl = document.getElementById("change-pass-new");
   const confirmEl = document.getElementById("change-pass-confirm");
+  if (pinEl) pinEl.value = "";
+  if (newEl) newEl.value = "";
   if (confirmEl) confirmEl.value = "";
   setPasswordFieldVisibility("change-pass-new", "toggle-change-pass-new-btn", "change-pass-new-eye-icon", false, "new password");
   setPasswordFieldVisibility("change-pass-confirm", "toggle-change-pass-confirm-btn", "change-pass-confirm-eye-icon", false, "confirm password");
   updateChangePassStrengthUI("");
-  document.getElementById("change-pass-modal").classList.remove("hidden");
-  document.getElementById("change-pass-pin").focus();
+  showProfileSubpage("change-pass-modal");
+  if (pinEl) {
+    try { pinEl.focus(); } catch (_) {}
+  }
 }
 function closeChangePassModal() {
-  const modal = document.getElementById("change-pass-modal");
-  if (modal) modal.classList.add("hidden");
+  if (activeProfileSubpage === "change-pass-modal") {
+    showProfileSubpage("");
+  } else {
+    const panel = document.getElementById("change-pass-modal");
+    if (panel) panel.classList.add("hidden");
+  }
 }
-document.getElementById("profile-change-pass-btn").addEventListener("click", openChangePassModal);
-document.getElementById("change-pass-cancel-btn").addEventListener("click", closeChangePassModal);
-document.getElementById("change-pass-close-x").addEventListener("click", closeChangePassModal);
-document.getElementById("change-pass-modal").addEventListener("click", (e) => {
-  if (e.target === document.getElementById("change-pass-modal")) closeChangePassModal();
-});
+const profileChangePassBtnEl = document.getElementById("profile-change-pass-btn");
+if (profileChangePassBtnEl) profileChangePassBtnEl.addEventListener("click", openChangePassModal);
+const changePassCancelBtnEl = document.getElementById("change-pass-cancel-btn");
+if (changePassCancelBtnEl) changePassCancelBtnEl.addEventListener("click", closeChangePassModal);
 
 const changePassNewInput = document.getElementById("change-pass-new");
 if (changePassNewInput) {
@@ -6593,16 +6688,28 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
 
 // Change Recovery PIN Modal (Apps Script update_pin verified by Current Password)
 function openChangePinModal() {
-  document.getElementById("change-pin-password").value = "";
-  document.getElementById("change-pin-new").value = "";
-  document.getElementById("change-pin-confirm").value = "";
+  if (!ensureSessionForProfileModal()) return;
+  const panel = document.getElementById("change-pin-modal");
+  if (!panel) return;
+  const passEl = document.getElementById("change-pin-password");
+  const newEl = document.getElementById("change-pin-new");
+  const confirmEl = document.getElementById("change-pin-confirm");
+  if (passEl) passEl.value = "";
+  if (newEl) newEl.value = "";
+  if (confirmEl) confirmEl.value = "";
   setPasswordFieldVisibility("change-pin-password", "toggle-change-pin-password-btn", "change-pin-password-eye-icon", false, "current password");
-  document.getElementById("change-pin-modal").classList.remove("hidden");
-  document.getElementById("change-pin-password").focus();
+  showProfileSubpage("change-pin-modal");
+  if (passEl) {
+    try { passEl.focus(); } catch (_) {}
+  }
 }
 function closeChangePinModal() {
-  const modal = document.getElementById("change-pin-modal");
-  if (modal) modal.classList.add("hidden");
+  if (activeProfileSubpage === "change-pin-modal") {
+    showProfileSubpage("");
+  } else {
+    const panel = document.getElementById("change-pin-modal");
+    if (panel) panel.classList.add("hidden");
+  }
 }
 const toggleChangePinPassBtn = document.getElementById("toggle-change-pin-password-btn");
 if (toggleChangePinPassBtn) {
@@ -6621,14 +6728,6 @@ const profileChangePinBtn = document.getElementById("profile-change-pin-btn");
 if (profileChangePinBtn) profileChangePinBtn.addEventListener("click", openChangePinModal);
 const changePinCancelBtn = document.getElementById("change-pin-cancel-btn");
 if (changePinCancelBtn) changePinCancelBtn.addEventListener("click", closeChangePinModal);
-const changePinCloseX = document.getElementById("change-pin-close-x");
-if (changePinCloseX) changePinCloseX.addEventListener("click", closeChangePinModal);
-const changePinModal = document.getElementById("change-pin-modal");
-if (changePinModal) {
-  changePinModal.addEventListener("click", (e) => {
-    if (e.target === changePinModal) closeChangePinModal();
-  });
-}
 
 const changePinForm = document.getElementById("change-pin-form");
 if (changePinForm) {
@@ -6698,76 +6797,63 @@ function setDeleteAccountConfirmBusy(busy) {
   deleteAccountInFlight = Boolean(busy);
   const yesBtn = document.getElementById("del-acct-confirm-yes-btn");
   const cancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
-  const closeX = document.getElementById("del-acct-confirm-close-x");
+  const backBtn = document.getElementById("profile-subpage-back-btn");
   const spinner = document.getElementById("del-acct-spinner");
   const label = document.getElementById("del-acct-confirm-label");
   if (yesBtn) yesBtn.disabled = deleteAccountInFlight;
   if (cancelBtn) cancelBtn.disabled = deleteAccountInFlight;
-  if (closeX) closeX.disabled = deleteAccountInFlight;
+  if (backBtn) backBtn.disabled = deleteAccountInFlight;
   if (spinner) spinner.classList.toggle("hidden", !deleteAccountInFlight);
   if (label) label.textContent = deleteAccountInFlight ? "Deleting..." : "Yes, Delete";
 }
 
 function openDeleteAccountModal() {
-  if (!session) return;
+  if (!ensureSessionForProfileModal()) return;
   clearDeleteAccountInputs();
-  const modal = document.getElementById("delete-account-modal");
-  if (modal) modal.classList.remove("hidden");
+  showProfileSubpage("delete-account-modal");
   const emailEl = document.getElementById("del-acct-email");
-  if (emailEl) emailEl.focus();
+  if (emailEl) {
+    try { emailEl.focus(); } catch (_) {}
+  }
 }
 
 function closeDeleteAccountModals(force) {
   if (deleteAccountInFlight && !force) return;
-  const step1 = document.getElementById("delete-account-modal");
-  const step2 = document.getElementById("delete-account-confirm-modal");
-  if (step1) step1.classList.add("hidden");
-  if (step2) step2.classList.add("hidden");
+  const wasDeleteSubpage =
+    activeProfileSubpage === "delete-account-modal" ||
+    activeProfileSubpage === "delete-account-confirm-modal";
   setDeleteAccountConfirmBusy(false);
   clearDeleteAccountInputs();
+  if (wasDeleteSubpage) {
+    showProfileSubpage("");
+  } else {
+    const step1 = document.getElementById("delete-account-modal");
+    const step2 = document.getElementById("delete-account-confirm-modal");
+    if (step1) step1.classList.add("hidden");
+    if (step2) step2.classList.add("hidden");
+  }
 }
 
 function openDeleteAccountConfirmModal(creds) {
   pendingDeleteAccountCreds = creds;
-  const step1 = document.getElementById("delete-account-modal");
-  const step2 = document.getElementById("delete-account-confirm-modal");
   const emailDisplay = document.getElementById("del-acct-confirm-email");
   if (emailDisplay) emailDisplay.textContent = creds.email;
-  if (step1) step1.classList.add("hidden");
   setDeleteAccountConfirmBusy(false);
-  if (step2) step2.classList.remove("hidden");
+  showProfileSubpage("delete-account-confirm-modal", "Confirm Delete Account");
   const cancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
-  if (cancelBtn) cancelBtn.focus();
+  if (cancelBtn) {
+    try { cancelBtn.focus(); } catch (_) {}
+  }
 }
 
 const profileDeleteAccountBtn = document.getElementById("profile-delete-account-btn");
 if (profileDeleteAccountBtn) profileDeleteAccountBtn.addEventListener("click", openDeleteAccountModal);
 
-const delAcctCloseX = document.getElementById("del-acct-close-x");
-if (delAcctCloseX) delAcctCloseX.addEventListener("click", () => closeDeleteAccountModals());
-
 const delAcctCancelBtn = document.getElementById("del-acct-cancel-btn");
 if (delAcctCancelBtn) delAcctCancelBtn.addEventListener("click", () => closeDeleteAccountModals());
 
-const delAcctModal = document.getElementById("delete-account-modal");
-if (delAcctModal) {
-  delAcctModal.addEventListener("click", (e) => {
-    if (e.target === delAcctModal) closeDeleteAccountModals();
-  });
-}
-
-const delAcctConfirmCloseX = document.getElementById("del-acct-confirm-close-x");
-if (delAcctConfirmCloseX) delAcctConfirmCloseX.addEventListener("click", () => closeDeleteAccountModals());
-
 const delAcctConfirmCancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
 if (delAcctConfirmCancelBtn) delAcctConfirmCancelBtn.addEventListener("click", () => closeDeleteAccountModals());
-
-const delAcctConfirmModal = document.getElementById("delete-account-confirm-modal");
-if (delAcctConfirmModal) {
-  delAcctConfirmModal.addEventListener("click", (e) => {
-    if (e.target === delAcctConfirmModal) closeDeleteAccountModals();
-  });
-}
 
 const toggleDelAcctPasswordBtn = document.getElementById("toggle-del-acct-password-btn");
 if (toggleDelAcctPasswordBtn) {
@@ -6856,10 +6942,7 @@ if (delAcctConfirmYesBtn) {
         notify("warning", "Unavailable", "This feature is temporarily unavailable. Please try again later.", 6000);
       } else if (res && res.code === "INVALID_CREDENTIALS") {
         setDeleteAccountConfirmBusy(false);
-        const step2 = document.getElementById("delete-account-confirm-modal");
-        const step1 = document.getElementById("delete-account-modal");
-        if (step2) step2.classList.add("hidden");
-        if (step1) step1.classList.remove("hidden");
+        showProfileSubpage("delete-account-modal", "Delete Account");
         pendingDeleteAccountCreds = null;
         const passEl = document.getElementById("del-acct-password");
         const pinEl = document.getElementById("del-acct-pin");
@@ -6918,75 +7001,166 @@ if (profileCopyEmailBtn) {
   });
 }
 
-// Profile Navigation, Avatar Upload, Personal Details Modal & Change Username Modal
+// Profile Navigation, Inline Sub-Page Back Button, Avatar Upload & Account Forms
 const profileBackBtn = document.getElementById("profile-back-btn");
 if (profileBackBtn) {
   profileBackBtn.addEventListener("click", () => setWorkspaceTab("notes"));
 }
 
-const profileAvatarBtn = document.getElementById("profile-avatar-btn");
-const profileAvatarInput = document.getElementById("profile-avatar-input");
-if (profileAvatarBtn && profileAvatarInput) {
-  profileAvatarBtn.addEventListener("click", () => {
-    if (!session) return;
-    profileAvatarInput.click();
-  });
-  profileAvatarInput.addEventListener("change", async () => {
-    if (!session) return;
-    const file = profileAvatarInput.files && profileAvatarInput.files[0];
-    profileAvatarInput.value = "";
-    if (!file) return;
-    if (!file.type || !file.type.startsWith("image/")) {
-      notify("error", "Invalid Image", "Please select a valid image file.");
-      return;
-    }
-    profileAvatarBtn.disabled = true;
-    notify("info", "Uploading...", "Updating your profile photo.", 2500);
-    try {
-      const compressed = await compressImageToJpegBase64(file, 1000, 0.75);
-      const uploaded = await uploadCompressedImageToBackend(compressed, "avatar");
-      const avatarUrl = uploaded.avatarUrl || uploaded.url;
-      session.avatarUrl = avatarUrl;
-      persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
-      persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
-      const prev = loadProfilePrefs(session.userId);
-      const nextPrefs = Object.assign({}, prev, { avatarUrl });
-      delete nextPrefs.avatarDataUrl;
-      saveProfilePrefs(session.userId, nextPrefs);
-      syncProfileIdentityUI();
-      notify("success", "Saved successfully!", "Your profile photo has been updated.");
-    } catch (err) {
-      console.error("[AvatarUpload] Failed to upload avatar:", err);
-      notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
-    } finally {
-      profileAvatarBtn.disabled = false;
-    }
+const profileSubpageBackBtn = document.getElementById("profile-subpage-back-btn");
+if (profileSubpageBackBtn) {
+  profileSubpageBackBtn.addEventListener("click", () => {
+    closeAllProfileSubpages();
   });
 }
 
-document.getElementById("profile-edit-btn").addEventListener("click", () => {
-  if (!session) return;
-  syncProfileIdentityUI();
-  setProfileEditMode(true);
-});
-document.getElementById("profile-edit-cancel-btn").addEventListener("click", () => {
-  syncProfileIdentityUI();
-  setProfileEditMode(false);
-});
-const profileDetailsCloseX = document.getElementById("profile-details-close-x");
-if (profileDetailsCloseX) {
-  profileDetailsCloseX.addEventListener("click", () => {
+const profileAvatarBtn = document.getElementById("profile-avatar-btn");
+const profileAvatarInput = document.getElementById("profile-avatar-input");
+const profileAvatarCameraInput = document.getElementById("profile-avatar-camera-input");
+const profileAvatarSheet = document.getElementById("profile-avatar-sheet");
+const avatarSheetCloseBtn = document.getElementById("avatar-sheet-close-btn");
+const avatarSheetDeleteBtn = document.getElementById("avatar-sheet-delete-btn");
+const avatarSheetCameraBtn = document.getElementById("avatar-sheet-camera-btn");
+const avatarSheetGalleryBtn = document.getElementById("avatar-sheet-gallery-btn");
+
+function hasCurrentProfileAvatar() {
+  if (!session || !session.userId) return false;
+  const prefs = loadProfilePrefs(session.userId);
+  return Boolean(getSafeImageSrc(session.avatarUrl || prefs.avatarUrl || prefs.avatarDataUrl || ""));
+}
+
+function openProfileAvatarSheet() {
+  if (!ensureSessionForProfileModal() || !profileAvatarSheet) return;
+  if (avatarSheetDeleteBtn) {
+    avatarSheetDeleteBtn.disabled = !hasCurrentProfileAvatar();
+    avatarSheetDeleteBtn.title = avatarSheetDeleteBtn.disabled ? "No profile photo" : "Remove profile picture";
+  }
+  profileAvatarSheet.classList.remove("hidden");
+  if (avatarSheetCloseBtn) {
+    try { avatarSheetCloseBtn.focus(); } catch (_) {}
+  }
+}
+
+function closeProfileAvatarSheet() {
+  if (profileAvatarSheet) profileAvatarSheet.classList.add("hidden");
+}
+
+async function handleAvatarFileSelected(file) {
+  if (!session || !file) return;
+  if (!file.type || !file.type.startsWith("image/")) {
+    notify("error", "Invalid Image", "Please select a valid image file.");
+    return;
+  }
+  if (profileAvatarBtn) profileAvatarBtn.disabled = true;
+  notify("info", "Uploading...", "Updating your profile photo.", 2500);
+  try {
+    const compressed = await compressImageToJpegBase64(file, 1000, 0.75);
+    const uploaded = await uploadCompressedImageToBackend(compressed, "avatar");
+    const avatarUrl = uploaded.avatarUrl || uploaded.url;
+    session.avatarUrl = avatarUrl;
+    persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+    persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+    const prev = loadProfilePrefs(session.userId);
+    const nextPrefs = Object.assign({}, prev, { avatarUrl });
+    delete nextPrefs.avatarDataUrl;
+    saveProfilePrefs(session.userId, nextPrefs);
     syncProfileIdentityUI();
-    setProfileEditMode(false);
+    notify("success", "Saved successfully!", "Your profile photo has been updated.");
+  } catch (err) {
+    console.error("[AvatarUpload] Failed to upload avatar:", err);
+    notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+  } finally {
+    if (profileAvatarBtn) profileAvatarBtn.disabled = false;
+  }
+}
+
+async function handleRemoveProfileAvatar() {
+  if (!ensureSessionForProfileModal()) return;
+  if (!hasCurrentProfileAvatar()) {
+    closeProfileAvatarSheet();
+    return;
+  }
+  if (avatarSheetDeleteBtn) avatarSheetDeleteBtn.disabled = true;
+  session.avatarUrl = "";
+  persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+  persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+  const prev = loadProfilePrefs(session.userId);
+  const nextPrefs = Object.assign({}, prev);
+  delete nextPrefs.avatarUrl;
+  delete nextPrefs.avatarDataUrl;
+  saveProfilePrefs(session.userId, nextPrefs);
+  syncProfileIdentityUI();
+  closeProfileAvatarSheet();
+  notify("success", "Removed", "Profile photo removed.");
+  try {
+    await apiPost({
+      action: "remove_avatar",
+      userId: session.userId,
+      sessionToken: session.sessionToken
+    });
+  } catch (err) {
+    console.error("[AvatarRemove] Background sync failed:", err);
+  }
+}
+
+if (profileAvatarBtn) {
+  profileAvatarBtn.addEventListener("click", () => {
+    openProfileAvatarSheet();
   });
 }
-const profileDetailsModal = document.getElementById("profile-details-modal");
-if (profileDetailsModal) {
-  profileDetailsModal.addEventListener("click", (e) => {
-    if (e.target === profileDetailsModal) {
-      syncProfileIdentityUI();
-      setProfileEditMode(false);
-    }
+if (avatarSheetCloseBtn) {
+  avatarSheetCloseBtn.addEventListener("click", closeProfileAvatarSheet);
+}
+if (profileAvatarSheet) {
+  profileAvatarSheet.addEventListener("click", (e) => {
+    if (e.target === profileAvatarSheet) closeProfileAvatarSheet();
+  });
+}
+if (avatarSheetCameraBtn) {
+  avatarSheetCameraBtn.addEventListener("click", () => {
+    if (!ensureSessionForProfileModal()) return;
+    closeProfileAvatarSheet();
+    if (profileAvatarCameraInput) profileAvatarCameraInput.click();
+    else if (profileAvatarInput) profileAvatarInput.click();
+  });
+}
+if (avatarSheetGalleryBtn) {
+  avatarSheetGalleryBtn.addEventListener("click", () => {
+    if (!ensureSessionForProfileModal()) return;
+    closeProfileAvatarSheet();
+    if (profileAvatarInput) profileAvatarInput.click();
+  });
+}
+if (avatarSheetDeleteBtn) {
+  avatarSheetDeleteBtn.addEventListener("click", handleRemoveProfileAvatar);
+}
+if (profileAvatarInput) {
+  profileAvatarInput.addEventListener("change", () => {
+    const file = profileAvatarInput.files && profileAvatarInput.files[0];
+    profileAvatarInput.value = "";
+    if (file) handleAvatarFileSelected(file);
+  });
+}
+if (profileAvatarCameraInput) {
+  profileAvatarCameraInput.addEventListener("change", () => {
+    const file = profileAvatarCameraInput.files && profileAvatarCameraInput.files[0];
+    profileAvatarCameraInput.value = "";
+    if (file) handleAvatarFileSelected(file);
+  });
+}
+
+function openProfileDetailsModal() {
+  if (!ensureSessionForProfileModal()) return;
+  syncProfileIdentityUI();
+  setProfileEditMode(true);
+}
+const profileEditBtnEl = document.getElementById("profile-edit-btn");
+if (profileEditBtnEl) profileEditBtnEl.addEventListener("click", openProfileDetailsModal);
+const profileEditCancelBtnEl = document.getElementById("profile-edit-cancel-btn");
+if (profileEditCancelBtnEl) {
+  profileEditCancelBtnEl.addEventListener("click", () => {
+    syncProfileIdentityUI();
+    setProfileEditMode(false);
   });
 }
 
@@ -6994,28 +7168,27 @@ const changeUsernameModal = document.getElementById("change-username-modal");
 const changeUsernameInput = document.getElementById("change-username-input");
 const changeUsernameForm = document.getElementById("change-username-form");
 function openChangeUsernameModal() {
-  if (!session || !changeUsernameModal) return;
+  if (!ensureSessionForProfileModal() || !changeUsernameModal) return;
   if (changeUsernameInput) changeUsernameInput.value = session.username || "";
-  changeUsernameModal.classList.remove("hidden");
+  showProfileSubpage("change-username-modal");
   if (changeUsernameInput) {
-    changeUsernameInput.focus();
-    changeUsernameInput.select();
+    try {
+      changeUsernameInput.focus();
+      changeUsernameInput.select();
+    } catch (_) {}
   }
 }
 function closeChangeUsernameModal() {
-  if (changeUsernameModal) changeUsernameModal.classList.add("hidden");
+  if (activeProfileSubpage === "change-username-modal") {
+    showProfileSubpage("");
+  } else if (changeUsernameModal) {
+    changeUsernameModal.classList.add("hidden");
+  }
 }
 const profileChangeUsernameBtn = document.getElementById("profile-change-username-btn");
 if (profileChangeUsernameBtn) profileChangeUsernameBtn.addEventListener("click", openChangeUsernameModal);
-const changeUsernameCloseX = document.getElementById("change-username-close-x");
-if (changeUsernameCloseX) changeUsernameCloseX.addEventListener("click", closeChangeUsernameModal);
 const changeUsernameCancelBtn = document.getElementById("change-username-cancel-btn");
 if (changeUsernameCancelBtn) changeUsernameCancelBtn.addEventListener("click", closeChangeUsernameModal);
-if (changeUsernameModal) {
-  changeUsernameModal.addEventListener("click", (e) => {
-    if (e.target === changeUsernameModal) closeChangeUsernameModal();
-  });
-}
 if (changeUsernameForm) {
   changeUsernameForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -7065,14 +7238,13 @@ if (changeUsernameForm) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    if (profileDetailsModal && !profileDetailsModal.classList.contains("hidden")) {
-      syncProfileIdentityUI();
-      setProfileEditMode(false);
-    }
-    if (changeUsernameModal && !changeUsernameModal.classList.contains("hidden")) {
-      closeChangeUsernameModal();
-    }
+  if (e.key !== "Escape") return;
+  if (profileAvatarSheet && !profileAvatarSheet.classList.contains("hidden")) {
+    closeProfileAvatarSheet();
+    return;
+  }
+  if (activeProfileSubpage) {
+    closeAllProfileSubpages();
   }
 });
 
@@ -7545,9 +7717,7 @@ window.addEventListener("keydown", (e) => {
     closeShareModal();
     closeEmptyBinModal();
     closeDeleteNoteModal();
-    closeChangePassModal();
-    closeChangePinModal();
-    closeDeleteAccountModals();
+    closeAllProfileSubpages();
   }
 });
 

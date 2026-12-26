@@ -1470,4 +1470,14 @@ test("upload_image authenticates, saves real .jpg to target Drive folder with pu
   assert.equal(unknown.success, false);
   assert.equal(unknown.code, "UNSUPPORTED_ACTION");
   assert.equal(/unsupported post action/i.test(unknown.message), false);
+
+  // 7. remove_avatar clears Avatar_URL cleanly
+  const removed = gas.callPost({
+    action: "remove_avatar",
+    userId: signup.data.userId,
+    sessionToken: loginRes.data.sessionToken
+  });
+  assert.equal(removed.success, true);
+  assert.equal(removed.data.avatarUrl, "");
+  assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues()[1][avatarCol], "");
 });

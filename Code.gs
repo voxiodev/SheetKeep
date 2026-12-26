@@ -259,6 +259,8 @@ function doPost(e) {
         return handleUpdatePin_(params);
       case "upload_image":
         return handleUploadImage_(params);
+      case "remove_avatar":
+        return handleRemoveAvatar_(params);
       case "add":
         return handleAddNote_(params);
       case "edit":
@@ -1340,6 +1342,32 @@ function handleUploadImage_(params) {
       message: "Something went wrong. Please try again."
     });
   }
+}
+
+function handleRemoveAvatar_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+
+  if (auth.headerMap.Avatar_URL !== undefined) {
+    auth.sheet
+      .getRange(auth.rowIndex, auth.headerMap.Avatar_URL + 1)
+      .setNumberFormat("@")
+      .setValue("");
+  }
+
+  return jsonResponse_({
+    success: true,
+    message: "Profile photo removed.",
+    data: {
+      avatarUrl: ""
+    }
+  });
 }
 
 function handleLogout_(params) {
