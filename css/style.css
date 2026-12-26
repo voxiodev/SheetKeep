@@ -858,7 +858,6 @@ html.light-mode .note-card:hover {
   min-width: 18px;
 }
 
-html.light-mode #profile-drive-section,
 html.light-mode #profile-notifications-section {
   background-color: #ffffff !important;
   border-color: rgba(15, 23, 42, 0.1) !important;

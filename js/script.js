@@ -5932,13 +5932,11 @@ function duplicateCurrentEditNote() {
     }
   });
 
-  // Drive connect prompt modal & Profile Drive section
+  // Drive connect prompt modal
   const driveConnectModal = document.getElementById("drive-connect-modal");
   const driveSignInBtn = document.getElementById("drive-connect-signin-btn");
   const driveLocalBtn = document.getElementById("drive-connect-local-btn");
   const driveCancelBtn = document.getElementById("drive-connect-cancel-btn");
-  const profConnectBtn = document.getElementById("profile-drive-connect-btn");
-  const profDisconnectBtn = document.getElementById("profile-drive-disconnect-btn");
 
   async function handleGoogleDriveConnect() {
     const errEl = document.getElementById("drive-connect-error");
@@ -5965,13 +5963,6 @@ function duplicateCurrentEditNote() {
   }
 
   if (driveSignInBtn) driveSignInBtn.addEventListener("click", handleGoogleDriveConnect);
-  if (profConnectBtn) profConnectBtn.addEventListener("click", handleGoogleDriveConnect);
-  if (profDisconnectBtn) profDisconnectBtn.addEventListener("click", async () => {
-    if (window.SheetKeepDrive) {
-      await window.SheetKeepDrive.disconnectGoogleDrive();
-      notify("info", "Disconnected", "Google Drive has been disconnected.");
-    }
-  });
   if (driveLocalBtn) driveLocalBtn.addEventListener("click", () => {
     if (driveConnectModal) driveConnectModal.classList.add("hidden");
     const queued = pendingDriveUploadFiles.slice();
@@ -5984,15 +5975,7 @@ function duplicateCurrentEditNote() {
   });
 
   function updateDriveUIState(state) {
-    const statusText = document.getElementById("profile-drive-status");
     const badge = document.getElementById("sheet-drive-badge");
-    if (statusText) {
-      statusText.textContent = state && state.connected
-        ? "Connected as " + (state.email || state.displayName || "Google account") + " — uploading directly to your Drive folder."
-        : "Not connected — sign in with Google to upload note photos and drawings directly to your Drive folder.";
-    }
-    if (profConnectBtn) profConnectBtn.classList.toggle("hidden", Boolean(state && state.connected));
-    if (profDisconnectBtn) profDisconnectBtn.classList.toggle("hidden", !(state && state.connected));
     if (badge) badge.textContent = state && state.connected ? "Connected" : "Drive";
   }
 
