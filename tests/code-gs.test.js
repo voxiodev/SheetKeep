@@ -130,6 +130,24 @@ function createGasSandbox() {
     decodeURIComponent
   };
 
+  const logs = [];
+  let urlFetchHandler = null;
+  sandbox.UrlFetchApp = {
+    fetch: (url, opts) => {
+      if (typeof urlFetchHandler === "function") {
+        return urlFetchHandler(url, opts);
+      }
+      throw new Error("UrlFetchApp mock not configured");
+    }
+  };
+  sandbox.Logger = {
+    log: (msg) => logs.push(String(msg))
+  };
+  sandbox.console = {
+    log: (msg) => logs.push(String(msg)),
+    error: (msg) => logs.push("ERROR:" + String(msg))
+  };
+
   const code = fs.readFileSync(path.join(__dirname, "..", "Code.gs"), "utf8");
   vm.runInNewContext(code, sandbox, { filename: "Code.gs" });
 
@@ -146,7 +164,15 @@ function createGasSandbox() {
     return JSON.parse(out.getContent());
   }
 
-  return { callPost, callGet, ss };
+  return {
+    callPost,
+    callGet,
+    ss,
+    sandbox,
+    propsStore,
+    logs,
+    setUrlFetchHandler: (fn) => { urlFetchHandler = fn; }
+  };
 }
 
 test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?share= fetch, collaborator access, and delete cleanup", () => {
@@ -915,5 +941,209 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
   assert.equal(fetchRes.purgedCount, 1);
   assert.equal(gas.ss.getSheetByName("Shared_Notes").getDataRange().getValues().length, 1); // header only
 });
+
+test("Code.gs parses reminder times strictly in IST and preserves Subscription_ID across add/edit/reminder/sync_subscription", () => {
+  const gas = createGasSandbox();
+  const signup = gas.callPost({
+    action: "signup",
+    fullName: "IST User",
+    email: "ist@example.com",
+    password: "password123",
+    pin: "1234"
+  });
+  assert.equal(signup.success, true);
+  const { userId, sessionToken } = signup.data;
+
+  // Naive YYYY-MM-DDTHH:mm must be interpreted as IST (+05:30): 20:30 IST === 15:00 UTC
+  assert.equal(gas.sandbox.normalizeReminderAt_("2026-12-26T20:30"), "2026-12-26T15:00:00.000Z");
+  assert.equal(gas.sandbox.normalizeReminderAt_("2026-12-26 20:30:00"), "2026-12-26T15:00:00.000Z");
+  assert.equal(gas.sandbox.normalizeReminderAt_("26-12-2026 08:30:00 PM"), "2026-12-26T15:00:00.000Z");
+  assert.equal(gas.sandbox.normalizeReminderAt_("2026-12-26T15:00:00.000Z"), "2026-12-26T15:00:00.000Z");
+
+  // Add note with naive IST time & Subscription_ID
+  const addRes = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken,
+    title: "IST Medicine",
+    content: "Take tablet",
+    reminderAt: "2026-12-26T20:30",
+    subscriptionId: "sub-mobile-001"
+  });
+  assert.equal(addRes.success, true);
+  assert.equal(addRes.data.Reminder_At, "2026-12-26T15:00:00.000Z");
+  assert.equal(addRes.data.Subscription_ID, "sub-mobile-001");
+  assert.equal(addRes.data.Reminder_Sent, "No");
+  assert.equal(addRes.data.subscriptionSaved, true);
+  const noteId = addRes.data.Note_ID;
+
+  // Editing from another device with empty subscriptionId MUST preserve existing sub-mobile-001
+  const editRes = gas.callPost({
+    action: "edit",
+    userId,
+    sessionToken,
+    noteId,
+    title: "IST Medicine Updated",
+    subscriptionId: ""
+  });
+  assert.equal(editRes.success, true);
+  assert.equal(editRes.data.Subscription_ID, "sub-mobile-001");
+
+  // Reminder action saves new Subscription_ID and resets Reminder_Sent/Reminder_Error
+  const remRes = gas.callPost({
+    action: "reminder",
+    userId,
+    sessionToken,
+    noteId,
+    reminderAt: "2026-12-26T21:00",
+    subscriptionId: "sub-mobile-002"
+  });
+  assert.equal(remRes.success, true);
+  assert.equal(remRes.data.Reminder_At, "2026-12-26T15:30:00.000Z");
+  assert.equal(remRes.data.Subscription_ID, "sub-mobile-002");
+  assert.equal(remRes.data.Reminder_Sent, "No");
+  assert.equal(remRes.data.Reminder_Error, "");
+
+  // Add second note without Subscription_ID and sync it via sync_subscription
+  const noSubNote = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken,
+    title: "Later Reminder",
+    content: "Check email",
+    reminderAt: "2020-01-01T10:00",
+    subscriptionId: ""
+  });
+  assert.equal(noSubNote.data.Subscription_ID, "");
+  assert.equal(noSubNote.data.subscriptionSaved, false);
+
+  const syncRes = gas.callPost({
+    action: "sync_subscription",
+    userId,
+    sessionToken,
+    subscriptionId: "sub-mobile-003"
+  });
+  assert.equal(syncRes.success, true);
+  assert.equal(syncRes.data.updatedCount, 2);
+
+  const fetched = gas.callGet({ action: "fetch", userId, sessionToken });
+  assert.equal(fetched.success, true);
+  const syncedRow = fetched.data.find((n) => n.Note_ID === noSubNote.data.Note_ID);
+  assert.equal(syncedRow.Subscription_ID, "sub-mobile-003");
+});
+
+test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Script Properties key, and surfaces real errors", () => {
+  const gas = createGasSandbox();
+  const signup = gas.callPost({
+    action: "signup",
+    fullName: "Push User",
+    email: "push@example.com",
+    password: "password123",
+    pin: "1234"
+  });
+  const { userId, sessionToken } = signup.data;
+
+  // Due note missing Subscription_ID
+  const missingSubNote = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken,
+    title: "No Sub",
+    content: "Missing device ID",
+    reminderAt: "2020-01-01T10:00",
+    subscriptionId: ""
+  });
+
+  // Due note with valid Subscription_ID
+  const validNote = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken,
+    title: "Meeting",
+    content: "Standup in 5m",
+    reminderAt: "2020-01-01T10:00",
+    subscriptionId: "sub-valid-999"
+  });
+
+  // 1. Missing ONESIGNAL_REST_API_KEY must surface real error & keep Reminder_Sent = "No"
+  const noKeySummary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(noKeySummary.ok, false);
+  assert.equal(noKeySummary.missingSubId, 1);
+  assert.equal(noKeySummary.failed, 1);
+
+  let fetched = gas.callGet({ action: "fetch", userId, sessionToken });
+  let nMissing = fetched.data.find((n) => n.Note_ID === missingSubNote.data.Note_ID);
+  let nValid = fetched.data.find((n) => n.Note_ID === validNote.data.Note_ID);
+  assert.match(nMissing.Reminder_Error, /Missing Subscription_ID/);
+  assert.equal(nMissing.Reminder_Sent, "No");
+  assert.match(nValid.Reminder_Error, /ONESIGNAL_REST_API_KEY/);
+  assert.equal(nValid.Reminder_Sent, "No");
+
+  // 2. Configure API key in Script Properties, simulate OneSignal HTTP 200 with errors[]
+  gas.propsStore.set("ONESIGNAL_REST_API_KEY", "test-rest-key-123");
+  const captured = [];
+  gas.setUrlFetchHandler((url, opts) => {
+    captured.push({ url, opts, payload: JSON.parse(opts.payload) });
+    return {
+      getResponseCode: () => 200,
+      getContentText: () => JSON.stringify({ id: "", errors: ["All included players are not subscribed"] })
+    };
+  });
+
+  const softErrSummary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(softErrSummary.ok, false);
+  assert.equal(softErrSummary.failed, 1);
+  assert.equal(captured[0].url, "https://api.onesignal.com/notifications");
+  assert.equal(captured[0].opts.headers.Authorization, "Key test-rest-key-123");
+  assert.equal(captured[0].payload.target_channel, "push");
+  assert.deepEqual(captured[0].payload.include_subscription_ids, ["sub-valid-999"]);
+
+  fetched = gas.callGet({ action: "fetch", userId, sessionToken });
+  nValid = fetched.data.find((n) => n.Note_ID === validNote.data.Note_ID);
+  assert.equal(nValid.Reminder_Sent, "Failed");
+  assert.match(nValid.Reminder_Error, /not subscribed/);
+
+  // 3. Re-saving reminder resets Reminder_Sent -> "No" & clears Reminder_Error; valid OneSignal response marks "Yes"
+  gas.callPost({
+    action: "reminder",
+    userId,
+    sessionToken,
+    noteId: validNote.data.Note_ID,
+    reminderAt: "2020-01-01T10:05",
+    subscriptionId: "sub-valid-999"
+  });
+  gas.setUrlFetchHandler(() => ({
+    getResponseCode: () => 200,
+    getContentText: () => JSON.stringify({ id: "notif-uuid-abc", recipients: 1 })
+  }));
+
+  const okSummary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(okSummary.sent, 1);
+  fetched = gas.callGet({ action: "fetch", userId, sessionToken });
+  nValid = fetched.data.find((n) => n.Note_ID === validNote.data.Note_ID);
+  assert.equal(nValid.Reminder_Sent, "Yes");
+  assert.equal(nValid.Reminder_Error, "");
+
+  // 4. Direct thrown exception is NOT swallowed
+  const errResult = gas.sandbox.sendOneSignalPush_(
+    "app-123",
+    "test-rest-key-123",
+    "sub-valid-999",
+    "Title",
+    "Body"
+  );
+  assert.equal(errResult.ok, true);
+  gas.setUrlFetchHandler(() => { throw new Error("DNS failure"); });
+  const throwResult = gas.sandbox.sendOneSignalPush_(
+    "app-123",
+    "test-rest-key-123",
+    "sub-valid-999",
+    "Title",
+    "Body"
+  );
+  assert.equal(throwResult.ok, false);
+  assert.match(throwResult.error, /DNS failure/);
+});
+
 
 

@@ -400,7 +400,11 @@ test("reminder helpers normalize, format, check due status, and merge overrides 
 
   const iso = normalizeReminderAt("2026-12-26T09:30:00.000Z");
   assert.equal(iso, "2026-12-26T09:30:00.000Z");
-  assert.match(toDateTimeLocalValue(iso), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  // Naive datetime-local strings must be interpreted strictly as IST (+05:30)
+  assert.equal(normalizeReminderAt("2026-12-26T20:30"), "2026-12-26T15:00:00.000Z");
+  assert.equal(normalizeReminderAt("26-12-2026 08:30:00 PM"), "2026-12-26T15:00:00.000Z");
+  assert.equal(toDateTimeLocalValue("2026-12-26T15:00:00.000Z"), "2026-12-26T20:30");
+  assert.equal(toDateTimeLocalValue(iso), "2026-12-26T15:00");
   assert.equal(toDateTimeLocalValue("invalid"), "");
 
   const pastMs = new Date("2026-12-25T10:00:00.000Z").getTime();
@@ -416,7 +420,7 @@ test("reminder helpers normalize, format, check due status, and merge overrides 
   assert.equal(computeSnoozedReminderAt("bad", pastMs), "");
 
   assert.equal(formatReminderLabel("", pastMs), "");
-  assert.ok(formatReminderLabel(iso, pastMs).length > 0);
+  assert.ok(formatReminderLabel(iso, pastMs).includes("IST"));
   assert.ok(formatReminderLabel(iso, futureMs).startsWith("Due · "));
 
   const merged = mergeReminderOverrides(
@@ -663,6 +667,14 @@ test("computeNotesListSignature and computeSharesSignature are order-stable and 
   assert.notEqual(
     computeNotesListSignature([n1, n2]),
     computeNotesListSignature([Object.assign({}, n1, { Content: "One updated" }), n2])
+  );
+  assert.notEqual(
+    computeNotesListSignature([n1, n2]),
+    computeNotesListSignature([Object.assign({}, n1, { Reminder_Error: "OneSignal HTTP 401" }), n2])
+  );
+  assert.notEqual(
+    computeNotesListSignature([n1, n2]),
+    computeNotesListSignature([Object.assign({}, n1, { Reminder_Sent: "Yes" }), n2])
   );
 
   const ownedA = [{ noteId: "N1", publicEnabled: true, publicPermission: "view", publicToken: "abc", version: 2, collaborators: [{ email: "b@x.com", permission: "edit" }, { email: "a@x.com", permission: "view" }] }];

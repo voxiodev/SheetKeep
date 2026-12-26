@@ -61,8 +61,9 @@ var SCHEMA_CONFIG = {
       "Pinned",
       "Reminder_At",
       "Subscription_ID",
-    "Reminder_Sent"
-  ],
+      "Reminder_Sent",
+      "Reminder_Error"
+    ],
     User_Sessions: [
       "Token",
       "User_ID",
@@ -266,6 +267,8 @@ function doPost(e) {
         return handlePinNote_(params);
       case "reminder":
         return handleReminderNote_(params);
+      case "sync_subscription":
+        return handleSyncSubscription_(params);
       case "update_share":
         return handleUpdateShare_(params);
       case "add_collaborator":
@@ -566,6 +569,52 @@ function parseISTToMillis_(istString) {
   return Date.UTC(year, month - 1, day, hours, minutes, seconds) - istOffsetMs;
 }
 
+function formatISTFromMillis_(ms) {
+  if (typeof ms !== "number" || isNaN(ms)) return "";
+  return Utilities.formatDate(
+    new Date(ms),
+    SCHEMA_CONFIG.TIMEZONE,
+    SCHEMA_CONFIG.DATE_FORMAT
+  );
+}
+
+function cleanSheetString_(value) {
+  if (value === null || value === undefined) return "";
+  var s = String(value).trim();
+  if (!s || s.toUpperCase() === SCHEMA_CONFIG.DEFAULT_VALUE) return "";
+  return s;
+}
+
+function parseReminderToISTMillis_(value) {
+  if (value === null || value === undefined) return null;
+  if (Object.prototype.toString.call(value) === "[object Date]") {
+    var dateMs = value.getTime();
+    return isNaN(dateMs) ? null : dateMs;
+  }
+  var s = String(value).trim();
+  if (!s || s.toUpperCase() === SCHEMA_CONFIG.DEFAULT_VALUE) return null;
+
+  var istFormattedMs = parseISTToMillis_(s);
+  if (istFormattedMs !== null) return istFormattedMs;
+
+  // Treat naive date-time strings (YYYY-MM-DDTHH:mm or YYYY-MM-DD HH:mm[:ss]) as IST (Asia/Kolkata, UTC+05:30)
+  var naiveMatch = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(s);
+  if (naiveMatch) {
+    var year = parseInt(naiveMatch[1], 10);
+    var month = parseInt(naiveMatch[2], 10);
+    var day = parseInt(naiveMatch[3], 10);
+    var hours = parseInt(naiveMatch[4], 10);
+    var minutes = parseInt(naiveMatch[5], 10);
+    var seconds = naiveMatch[6] ? parseInt(naiveMatch[6], 10) : 0;
+    var millis = naiveMatch[7] ? parseInt((naiveMatch[7] + "000").slice(0, 3), 10) : 0;
+    var istOffsetMs = 5.5 * 60 * 60 * 1000;
+    return Date.UTC(year, month - 1, day, hours, minutes, seconds, millis) - istOffsetMs;
+  }
+
+  var parsed = new Date(s);
+  return isNaN(parsed.getTime()) ? null : parsed.getTime();
+}
+
 function normalizeTheme_(theme) {
   var t = String(theme || "").trim().toLowerCase();
   return SCHEMA_CONFIG.ALLOWED_THEMES.indexOf(t) !== -1 ? t : "dark";
@@ -672,12 +721,9 @@ function normalizePinned_(value) {
 }
 
 function normalizeReminderAt_(value) {
-  if (value === null || value === undefined) return "";
-  var s = String(value).trim();
-  if (!s || s.toUpperCase() === "N/A") return "";
-  var d = new Date(s);
-  if (isNaN(d.getTime())) return "";
-  return d.toISOString();
+  var ms = parseReminderToISTMillis_(value);
+  if (ms === null) return "";
+  return new Date(ms).toISOString();
 }
 
 function appendPlainTextRow_(sheet, rowArray) {
@@ -1297,7 +1343,10 @@ function handleFetchNotes_(params) {
         Trashed_At: String(data[r][h.Trashed_At] || SCHEMA_CONFIG.DEFAULT_VALUE),
         Sort_Order: isNaN(sortNum) ? r : sortNum,
         Pinned: isPinned,
-        Reminder_At: h.Reminder_At !== undefined ? normalizeReminderAt_(data[r][h.Reminder_At]) : ""
+        Reminder_At: h.Reminder_At !== undefined ? normalizeReminderAt_(data[r][h.Reminder_At]) : "",
+        Subscription_ID: h.Subscription_ID !== undefined ? cleanSheetString_(data[r][h.Subscription_ID]) : "",
+        Reminder_Sent: h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "",
+        Reminder_Error: h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : ""
       });
     }
 
@@ -1354,6 +1403,7 @@ function handleAddNote_(params) {
   var noteId = "NOTE_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
   var istNow = getISTNow_();
   var finalTitle = title || "Untitled Note";
+  var cleanSubId = String(params.subscriptionId || "").trim();
 
   var newRow = buildRowFromObject_(h, {
     Note_ID: noteId,
@@ -1367,10 +1417,11 @@ function handleAddNote_(params) {
     Status: "Active",
     Trashed_At: SCHEMA_CONFIG.DEFAULT_VALUE,
     Sort_Order: "0",
-   Pinned: pinned ? "true" : "false",
+    Pinned: pinned ? "true" : "false",
     Reminder_At: reminderAt || SCHEMA_CONFIG.DEFAULT_VALUE,
-    Subscription_ID: String(params.subscriptionId || data.subscriptionId || "").trim() || SCHEMA_CONFIG.DEFAULT_VALUE,
-    Reminder_Sent: ""
+    Subscription_ID: cleanSubId || SCHEMA_CONFIG.DEFAULT_VALUE,
+    Reminder_Sent: "No",
+    Reminder_Error: SCHEMA_CONFIG.DEFAULT_VALUE
   });
 
   appendPlainTextRow_(notesSheet, newRow);
@@ -1390,7 +1441,11 @@ function handleAddNote_(params) {
       Trashed_At: SCHEMA_CONFIG.DEFAULT_VALUE,
       Sort_Order: 0,
       Pinned: pinned,
-      Reminder_At: reminderAt
+      Reminder_At: reminderAt,
+      Subscription_ID: cleanSubId,
+      Reminder_Sent: "No",
+      Reminder_Error: "",
+      subscriptionSaved: Boolean(cleanSubId)
     }
   });
 }
@@ -1441,19 +1496,39 @@ function handleEditNote_(params) {
         notesSheet.getRange(r + 1, h.Pinned + 1).setNumberFormat("@").setValue(nextPinnedVal);
         data[r][h.Pinned] = nextPinnedVal;
       }
+      var prevReminder = h.Reminder_At !== undefined ? normalizeReminderAt_(data[r][h.Reminder_At]) : "";
+      var prevSent = h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "";
+      var nextReminderVal = prevReminder;
+      var reminderModified = false;
+
       if (params.reminderAt !== undefined && h.Reminder_At !== undefined) {
         var nextReminder = normalizeReminderAt_(params.reminderAt);
         var storedReminder = nextReminder || SCHEMA_CONFIG.DEFAULT_VALUE;
         notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(storedReminder);
         data[r][h.Reminder_At] = storedReminder;
+        nextReminderVal = nextReminder;
+        reminderModified = (nextReminder !== prevReminder) || !nextReminder || prevSent === "Failed";
       }
-      if (params.subscriptionId !== undefined && h.Subscription_ID !== undefined) {
-  var nextSubId = String(params.subscriptionId || "").trim() || SCHEMA_CONFIG.DEFAULT_VALUE;
-  notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(nextSubId);
-}
-if (params.reminderAt !== undefined && h.Reminder_Sent !== undefined) {
-  notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("");
-}
+
+      var cleanSubId = String(params.subscriptionId || "").trim();
+      var currentSubId = h.Subscription_ID !== undefined ? cleanSheetString_(data[r][h.Subscription_ID]) : "";
+      var subIdUpdated = false;
+      if (cleanSubId && h.Subscription_ID !== undefined) {
+        notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
+        data[r][h.Subscription_ID] = cleanSubId;
+        subIdUpdated = (cleanSubId !== currentSubId);
+        currentSubId = cleanSubId;
+      }
+
+      if ((reminderModified || (subIdUpdated && prevSent === "Failed")) && h.Reminder_Sent !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
+        data[r][h.Reminder_Sent] = "No";
+      }
+      if ((reminderModified || (subIdUpdated && prevSent === "Failed")) && h.Reminder_Error !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+        data[r][h.Reminder_Error] = SCHEMA_CONFIG.DEFAULT_VALUE;
+      }
+
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
 
       var updatedNoteObj = {
@@ -1469,7 +1544,11 @@ if (params.reminderAt !== undefined && h.Reminder_Sent !== undefined) {
         Trashed_At: String(data[r][h.Trashed_At]),
         Sort_Order: parseInt(data[r][h.Sort_Order], 10) || 0,
         Pinned: h.Pinned !== undefined ? normalizePinned_(data[r][h.Pinned]) : false,
-        Reminder_At: h.Reminder_At !== undefined ? normalizeReminderAt_(data[r][h.Reminder_At]) : ""
+        Reminder_At: nextReminderVal,
+        Subscription_ID: currentSubId,
+        Reminder_Sent: h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "",
+        Reminder_Error: h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "",
+        subscriptionSaved: Boolean(currentSubId)
       };
 
       syncShareNoteSnapshot_(ss, noteId, userId, updatedNoteObj, istNow);
@@ -1545,17 +1624,35 @@ function handleReminderNote_(params) {
         return jsonResponse_({ success: false, message: "Forbidden: Access denied." });
       }
       var nextReminder = normalizeReminderAt_(params.reminderAt);
+      var cleanSubId = String(params.subscriptionId || "").trim();
+      var currentSubId = h.Subscription_ID !== undefined ? cleanSheetString_(data[r][h.Subscription_ID]) : "";
+      var finalSubId = cleanSubId || currentSubId;
       var istNow = getISTNow_();
+
       if (h.Reminder_At !== undefined) {
         notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(nextReminder || SCHEMA_CONFIG.DEFAULT_VALUE);
       }
+      if (cleanSubId && h.Subscription_ID !== undefined) {
+        notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
+      }
+      if (h.Reminder_Sent !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
+      }
+      if (h.Reminder_Error !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+      }
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
+
       return jsonResponse_({
         success: true,
         message: nextReminder ? "Reminder saved." : "Reminder cleared.",
         data: {
           Note_ID: noteId,
           Reminder_At: nextReminder,
+          Subscription_ID: finalSubId,
+          Reminder_Sent: "No",
+          Reminder_Error: "",
+          subscriptionSaved: Boolean(finalSubId),
           Updated_At: istNow
         }
       });
@@ -1563,6 +1660,57 @@ function handleReminderNote_(params) {
   }
 
   return jsonResponse_({ success: false, message: "Note not found." });
+}
+
+function handleSyncSubscription_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var cleanSubId = String(params.subscriptionId || "").trim();
+
+  if (!validateSession_(ss, userId, sessionToken)) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!cleanSubId) {
+    return jsonResponse_({ success: false, message: "Subscription ID is required." });
+  }
+
+  var notesSheet = ss.getSheetByName("Notes_Data");
+  var h = getHeaderMap_(notesSheet);
+  if (h.Subscription_ID === undefined) {
+    return jsonResponse_({ success: false, message: "Subscription_ID column is missing in Notes_Data." });
+  }
+  var data = notesSheet.getDataRange().getValues();
+  var updatedCount = 0;
+
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][h.User_ID]).trim() !== userId) continue;
+    if (String(data[r][h.Status] || "Active").trim() !== "Active") continue;
+    var hasReminder = h.Reminder_At !== undefined && Boolean(normalizeReminderAt_(data[r][h.Reminder_At]));
+    if (!hasReminder) continue;
+
+    var existingSubId = cleanSheetString_(data[r][h.Subscription_ID]);
+    var sentVal = h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "";
+    if (existingSubId !== cleanSubId) {
+      notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
+      updatedCount++;
+      if (sentVal === "Failed" && h.Reminder_Sent !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
+      }
+      if (h.Reminder_Error !== undefined && (sentVal === "Failed" || cleanSheetString_(data[r][h.Reminder_Error]).indexOf("Missing Subscription_ID") !== -1)) {
+        notesSheet.getRange(r + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+      }
+    }
+  }
+
+  return jsonResponse_({
+    success: true,
+    message: "Subscription ID synced to active reminders.",
+    data: {
+      Subscription_ID: cleanSubId,
+      updatedCount: updatedCount
+    }
+  });
 }
 
 function handleTrashNote_(params) {
@@ -1591,6 +1739,12 @@ function handleTrashNote_(params) {
       }
       if (h.Reminder_At !== undefined) {
         notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+      }
+      if (h.Reminder_Sent !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
+      }
+      if (h.Reminder_Error !== undefined) {
+        notesSheet.getRange(r + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
       }
       notesSheet.getRange(r + 1, h.Trashed_At + 1).setNumberFormat("@").setValue(istNow);
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
@@ -2617,70 +2771,210 @@ function jsonResponse_(payload) {
 }
 
 /* ============================================================================
- * 9. ONESIGNAL AUTO REMINDER NOTIFICATION SYSTEM
+ * 9. ONESIGNAL AUTO REMINDER NOTIFICATION SYSTEM (IST + v16 REST API)
  * ============================================================================ */
 
+function getOneSignalConfig_() {
+  var props = null;
+  try {
+    props = PropertiesService.getScriptProperties();
+  } catch (e) {}
+  var propAppId = props ? cleanSheetString_(props.getProperty("ONESIGNAL_APP_ID")) : "";
+  var restApiKey = props ? cleanSheetString_(props.getProperty("ONESIGNAL_REST_API_KEY")) : "";
+  return {
+    appId: propAppId || "a3352f2b-4b7c-4881-9e04-8408185d504c",
+    restApiKey: restApiKey
+  };
+}
+
+function logReminderDiagnostic_(level, message, details) {
+  var line = "[SheetKeep Reminder] " + message + (details ? " | " + JSON.stringify(details) : "");
+  try {
+    if (level === "error" && typeof console !== "undefined" && console.error) {
+      console.error(line);
+    } else if (typeof console !== "undefined" && console.log) {
+      console.log(line);
+    }
+  } catch (e) {}
+  try {
+    if (typeof Logger !== "undefined" && Logger.log) {
+      Logger.log(line);
+    }
+  } catch (e) {}
+}
+
 function checkAndSendOneSignalReminders() {
-  var appId = "a3352f2b-4b7c-4881-9e04-8408185d504c";
-  var restApiKey = "os_v2_app_um2s6k2lpreidhqeqqebqxkqjserwbpc5xuuhlnbktpoofec3an3swsyr6dg2muoue4bjpgp4xseyzowxpl3ois3a6uavadqnqns25q"; // <-- अपनी कॉपी की हुई API Key यहाँ डालें
+  ensureSchema_();
+
+  var cfg = getOneSignalConfig_();
+  var appId = cfg.appId;
+  var restApiKey = cfg.restApiKey;
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName("Notes_Data");
-  if (!sheet) return;
+  var summary = {
+    ok: true,
+    checked: 0,
+    sent: 0,
+    failed: 0,
+    missingSubId: 0,
+    nowIST: formatISTFromMillis_(Date.now()),
+    errors: []
+  };
+
+  if (!sheet) {
+    var noSheetMsg = "Notes_Data sheet not found.";
+    logReminderDiagnostic_("error", noSheetMsg, summary);
+    summary.ok = false;
+    summary.errors.push(noSheetMsg);
+    return summary;
+  }
 
   var data = sheet.getDataRange().getValues();
-  if (data.length < 2) return;
+  if (data.length < 2) return summary;
 
-  var headers = data[0];
-  var titleCol = headers.indexOf("Title");
-  var contentCol = headers.indexOf("Content");
-  var statusCol = headers.indexOf("Status");
-  var reminderCol = headers.indexOf("Reminder_At");
-  var subIdCol = headers.indexOf("Subscription_ID");
-  var sentCol = headers.indexOf("Reminder_Sent");
+  var h = getHeaderMap_(sheet);
+  if (h.Reminder_At === undefined || h.Subscription_ID === undefined || h.Reminder_Sent === undefined) {
+    var missingColsMsg = "Required columns missing in Notes_Data (Reminder_At, Subscription_ID, Reminder_Sent).";
+    logReminderDiagnostic_("error", missingColsMsg, summary);
+    summary.ok = false;
+    summary.errors.push(missingColsMsg);
+    return summary;
+  }
 
-  if (reminderCol === -1 || subIdCol === -1 || sentCol === -1) return;
-
-  var now = new Date();
+  var nowMs = Date.now();
+  summary.nowIST = formatISTFromMillis_(nowMs);
 
   for (var i = 1; i < data.length; i++) {
     var row = data[i];
-    var status = String(row[statusCol] || "");
-    var reminderAtStr = String(row[reminderCol] || "");
-    var subId = String(row[subIdCol] || "").trim();
-    var alreadySent = String(row[sentCol] || "").trim();
+    var status = h.Status !== undefined ? String(row[h.Status] || "").trim() : "Active";
+    if (status !== "Active") continue;
 
-    if (status === "Active" && reminderAtStr && reminderAtStr !== "N/A" && subId && subId !== "N/A" && alreadySent !== "Yes") {
-      var reminderDate = new Date(reminderAtStr);
-      
-      // अगर रिमाइंडर का समय आ गया है या निकल चुका है
-      if (!isNaN(reminderDate.getTime()) && now >= reminderDate) {
-        var noteTitle = (titleCol !== -1 && row[titleCol] && row[titleCol] !== "N/A") ? String(row[titleCol]) : "SheetKeep Reminder";
-        var noteBody = (contentCol !== -1 && row[contentCol] && row[contentCol] !== "N/A") ? String(row[contentCol]) : "आपका रिमाइंडर समय पूरा हो गया है!";
+    var reminderMs = parseReminderToISTMillis_(row[h.Reminder_At]);
+    if (reminderMs === null) continue;
 
-        var sentSuccess = sendOneSignalPush_(appId, restApiKey, subId, noteTitle, noteBody);
-        if (sentSuccess) {
-          sheet.getRange(i + 1, sentCol + 1).setValue("Yes");
-        }
+    var alreadySent = cleanSheetString_(row[h.Reminder_Sent]);
+    if (alreadySent === "Yes" || alreadySent === "Failed") continue;
+
+    summary.checked++;
+    if (nowMs < reminderMs) continue;
+
+    var noteId = h.Note_ID !== undefined ? cleanSheetString_(row[h.Note_ID]) : ("ROW_" + (i + 1));
+    var reminderIST = formatISTFromMillis_(reminderMs);
+    var subId = cleanSheetString_(row[h.Subscription_ID]);
+
+    if (!subId) {
+      var missingSubMsg = "Missing Subscription_ID in Google Sheet — enable notifications on your device and re-save the reminder.";
+      summary.missingSubId++;
+      summary.errors.push({ noteId: noteId, row: i + 1, reminderIST: reminderIST, error: missingSubMsg });
+      if (h.Reminder_Error !== undefined) {
+        sheet.getRange(i + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(missingSubMsg);
       }
+      sheet.getRange(i + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
+      logReminderDiagnostic_("error", missingSubMsg, { noteId: noteId, row: i + 1, nowIST: summary.nowIST, reminderIST: reminderIST });
+      continue;
+    }
+
+    if (!restApiKey) {
+      var missingKeyMsg = "Missing ONESIGNAL_REST_API_KEY in Apps Script Project Settings -> Script Properties.";
+      summary.ok = false;
+      summary.failed++;
+      summary.errors.push({ noteId: noteId, row: i + 1, reminderIST: reminderIST, error: missingKeyMsg });
+      if (h.Reminder_Error !== undefined) {
+        sheet.getRange(i + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(missingKeyMsg);
+      }
+      // Keep Reminder_Sent as "No" so adding the Script Property allows automatic retry on next trigger run
+      sheet.getRange(i + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
+      logReminderDiagnostic_("error", missingKeyMsg, { noteId: noteId, row: i + 1, nowIST: summary.nowIST, reminderIST: reminderIST });
+      continue;
+    }
+
+    var noteTitle = (h.Title !== undefined && cleanSheetString_(row[h.Title])) || "SheetKeep Reminder";
+    var noteBody = (h.Content !== undefined && cleanSheetString_(row[h.Content])) || "Aapka reminder time ho gaya hai!";
+
+    var result = sendOneSignalPush_(appId, restApiKey, subId, noteTitle, noteBody);
+    if (result.ok) {
+      sheet.getRange(i + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("Yes");
+      if (h.Reminder_Error !== undefined) {
+        sheet.getRange(i + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+      }
+      summary.sent++;
+      logReminderDiagnostic_("info", "Notification sent successfully", {
+        noteId: noteId,
+        row: i + 1,
+        notificationId: result.notificationId,
+        subId: subId,
+        nowIST: summary.nowIST,
+        reminderIST: reminderIST
+      });
+    } else {
+      sheet.getRange(i + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("Failed");
+      if (h.Reminder_Error !== undefined) {
+        sheet.getRange(i + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(result.error);
+      }
+      summary.ok = false;
+      summary.failed++;
+      summary.errors.push({
+        noteId: noteId,
+        row: i + 1,
+        subId: subId,
+        statusCode: result.statusCode,
+        reminderIST: reminderIST,
+        error: result.error
+      });
+      logReminderDiagnostic_("error", "Notification FAILED", {
+        noteId: noteId,
+        row: i + 1,
+        subId: subId,
+        statusCode: result.statusCode,
+        nowIST: summary.nowIST,
+        reminderIST: reminderIST,
+        error: result.error,
+        responseBody: result.responseBody
+      });
     }
   }
+
+  return summary;
 }
 
 function sendOneSignalPush_(appId, restApiKey, subscriptionId, heading, content) {
-  var url = "https://onesignal.com";
+  var cleanKey = cleanSheetString_(restApiKey);
+  var cleanSubId = cleanSheetString_(subscriptionId);
+  if (!cleanKey) {
+    return {
+      ok: false,
+      statusCode: 0,
+      notificationId: "",
+      error: "Missing ONESIGNAL_REST_API_KEY in Apps Script Project Settings -> Script Properties.",
+      responseBody: ""
+    };
+  }
+  if (!cleanSubId) {
+    return {
+      ok: false,
+      statusCode: 0,
+      notificationId: "",
+      error: "Missing Subscription_ID.",
+      responseBody: ""
+    };
+  }
+
+  var url = "https://api.onesignal.com/notifications";
   var payload = {
     app_id: appId,
-    include_subscription_ids: [subscriptionId],
-    headings: { "en": heading },
-    contents: { "en": content }
+    target_channel: "push",
+    include_subscription_ids: [cleanSubId],
+    headings: { en: heading },
+    contents: { en: content }
   };
 
   var options = {
     method: "post",
     contentType: "application/json",
     headers: {
-      "Authorization": "Key " + restApiKey
+      "Authorization": "Key " + cleanKey,
+      "Accept": "application/json"
     },
     payload: JSON.stringify(payload),
     muteHttpExceptions: true
@@ -2689,8 +2983,68 @@ function sendOneSignalPush_(appId, restApiKey, subscriptionId, heading, content)
   try {
     var response = UrlFetchApp.fetch(url, options);
     var code = response.getResponseCode();
-    return (code === 200 || code === 201);
+    var bodyText = "";
+    try {
+      bodyText = String(response.getContentText() || "");
+    } catch (readErr) {
+      bodyText = "";
+    }
+
+    var parsed = null;
+    try {
+      parsed = bodyText ? JSON.parse(bodyText) : null;
+    } catch (jsonErr) {
+      parsed = null;
+    }
+
+    if (code < 200 || code >= 300) {
+      var httpErrDetail = parsed && parsed.errors
+        ? JSON.stringify(parsed.errors)
+        : bodyText.slice(0, 300);
+      return {
+        ok: false,
+        statusCode: code,
+        notificationId: "",
+        error: "OneSignal HTTP " + code + ": " + (httpErrDetail || "Empty error response"),
+        responseBody: bodyText.slice(0, 500)
+      };
+    }
+
+    if (parsed && parsed.errors && (Array.isArray(parsed.errors) ? parsed.errors.length > 0 : Boolean(parsed.errors))) {
+      return {
+        ok: false,
+        statusCode: code,
+        notificationId: parsed.id ? String(parsed.id) : "",
+        error: "OneSignal rejected notification: " + JSON.stringify(parsed.errors),
+        responseBody: bodyText.slice(0, 500)
+      };
+    }
+
+    var notificationId = parsed && parsed.id ? String(parsed.id).trim() : "";
+    if (!notificationId) {
+      return {
+        ok: false,
+        statusCode: code,
+        notificationId: "",
+        error: "OneSignal returned no notification id (check if Subscription_ID is active/subscribed): " + bodyText.slice(0, 300),
+        responseBody: bodyText.slice(0, 500)
+      };
+    }
+
+    return {
+      ok: true,
+      statusCode: code,
+      notificationId: notificationId,
+      error: "",
+      responseBody: bodyText.slice(0, 500)
+    };
   } catch (e) {
-    return false;
+    return {
+      ok: false,
+      statusCode: 0,
+      notificationId: "",
+      error: "UrlFetchApp error: " + (e && e.message ? e.message : String(e)),
+      responseBody: ""
+    };
   }
 }

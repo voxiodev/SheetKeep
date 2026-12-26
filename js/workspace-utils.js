@@ -477,30 +477,60 @@
     return { score: 4, label: "Strong", level: "strong", percent: 100 };
   }
 
-  function normalizeReminderAt(value) {
-    if (value === null || value === undefined) return "";
+  const IST_TIMEZONE = "Asia/Kolkata";
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+  function parseReminderToMillis(value) {
+    if (value === null || value === undefined) return null;
+    if (value instanceof Date) {
+      const ms = value.getTime();
+      return Number.isNaN(ms) ? null : ms;
+    }
     const str = String(value).trim();
-    if (!str || str.toUpperCase() === "N/A") return "";
+    if (!str || str.toUpperCase() === "N/A") return null;
+
+    // Interpret naive YYYY-MM-DDTHH:mm or YYYY-MM-DD HH:mm[:ss] strictly as IST (+05:30)
+    // before falling back to parseISTToMillis (which calls Date.parse).
+    const naiveMatch = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(str);
+    if (naiveMatch) {
+      const year = parseInt(naiveMatch[1], 10);
+      const month = parseInt(naiveMatch[2], 10);
+      const day = parseInt(naiveMatch[3], 10);
+      const hours = parseInt(naiveMatch[4], 10);
+      const minutes = parseInt(naiveMatch[5], 10);
+      const seconds = naiveMatch[6] ? parseInt(naiveMatch[6], 10) : 0;
+      const millis = naiveMatch[7] ? parseInt((naiveMatch[7] + "000").slice(0, 3), 10) : 0;
+      return Date.UTC(year, month - 1, day, hours, minutes, seconds, millis) - IST_OFFSET_MS;
+    }
+
+    const istFormattedMs = parseISTToMillis(str);
+    if (istFormattedMs !== null) return istFormattedMs;
+
     const parsed = new Date(str);
-    if (Number.isNaN(parsed.getTime())) return "";
-    return parsed.toISOString();
+    return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+  }
+
+  function normalizeReminderAt(value) {
+    const ms = parseReminderToMillis(value);
+    if (ms === null) return "";
+    return new Date(ms).toISOString();
   }
 
   function toDateTimeLocalValue(isoString) {
-    const normalized = normalizeReminderAt(isoString);
-    if (!normalized) return "";
-    const d = new Date(normalized);
+    const ms = parseReminderToMillis(isoString);
+    if (ms === null) return "";
+    const istDate = new Date(ms + IST_OFFSET_MS);
     const pad = function (n) { return String(n).padStart(2, "0"); };
     return (
-      d.getFullYear() +
+      istDate.getUTCFullYear() +
       "-" +
-      pad(d.getMonth() + 1) +
+      pad(istDate.getUTCMonth() + 1) +
       "-" +
-      pad(d.getDate()) +
+      pad(istDate.getUTCDate()) +
       "T" +
-      pad(d.getHours()) +
+      pad(istDate.getUTCHours()) +
       ":" +
-      pad(d.getMinutes())
+      pad(istDate.getUTCMinutes())
     );
   }
 
@@ -521,35 +551,62 @@
   function formatReminderLabel(isoString, nowMs) {
     const normalized = normalizeReminderAt(isoString);
     if (!normalized) return "";
-    const target = new Date(normalized);
-    const now = new Date(typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now());
-    const startOfDay = function (d) {
-      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const targetMs = new Date(normalized).getTime();
+    const target = new Date(targetMs);
+    const currentMs = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    const targetIST = new Date(targetMs + IST_OFFSET_MS);
+    const nowIST = new Date(currentMs + IST_OFFSET_MS);
+    const startOfISTDay = function (d) {
+      return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
     };
-    const dayDiff = Math.round((startOfDay(target) - startOfDay(now)) / 86400000);
-    const timeStr = target.toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit"
-    });
+    const dayDiff = Math.round((startOfISTDay(targetIST) - startOfISTDay(nowIST)) / 86400000);
+    let timeStr = "";
+    try {
+      timeStr = target.toLocaleTimeString("en-IN", {
+        timeZone: IST_TIMEZONE,
+        hour: "numeric",
+        minute: "2-digit"
+      });
+    } catch (_err) {
+      const h24 = targetIST.getUTCHours();
+      const mins = String(targetIST.getUTCMinutes()).padStart(2, "0");
+      const h12 = h24 % 12 || 12;
+      timeStr = h12 + ":" + mins + " " + (h24 >= 12 ? "PM" : "AM");
+    }
     let dateLabel = "";
     if (dayDiff === 0) {
-      dateLabel = "Today, " + timeStr;
+      dateLabel = "Today, " + timeStr + " IST";
     } else if (dayDiff === 1) {
-      dateLabel = "Tomorrow, " + timeStr;
+      dateLabel = "Tomorrow, " + timeStr + " IST";
     } else if (dayDiff === -1) {
-      dateLabel = "Yesterday, " + timeStr;
-    } else if (target.getFullYear() === now.getFullYear()) {
-      dateLabel =
-        target.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
-        ", " +
-        timeStr;
+      dateLabel = "Yesterday, " + timeStr + " IST";
+    } else if (targetIST.getUTCFullYear() === nowIST.getUTCFullYear()) {
+      let shortDate = "";
+      try {
+        shortDate = target.toLocaleDateString("en-IN", {
+          timeZone: IST_TIMEZONE,
+          month: "short",
+          day: "numeric"
+        });
+      } catch (_err) {
+        shortDate = targetIST.getUTCDate() + "/" + (targetIST.getUTCMonth() + 1);
+      }
+      dateLabel = shortDate + ", " + timeStr + " IST";
     } else {
-      dateLabel =
-        target.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) +
-        ", " +
-        timeStr;
+      let fullDate = "";
+      try {
+        fullDate = target.toLocaleDateString("en-IN", {
+          timeZone: IST_TIMEZONE,
+          month: "short",
+          day: "numeric",
+          year: "numeric"
+        });
+      } catch (_err) {
+        fullDate = targetIST.getUTCDate() + "/" + (targetIST.getUTCMonth() + 1) + "/" + targetIST.getUTCFullYear();
+      }
+      dateLabel = fullDate + ", " + timeStr + " IST";
     }
-    return target.getTime() <= now.getTime() ? "Due · " + dateLabel : dateLabel;
+    return targetMs <= currentMs ? "Due · " + dateLabel : dateLabel;
   }
 
   function mergeReminderOverrides(notes, reminderOverrides) {
@@ -570,7 +627,6 @@
 
   const TRASH_RETENTION_DAYS = 30;
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
   function parseISTToMillis(value) {
     const str = String(value || "").trim();
@@ -972,7 +1028,10 @@
           n.Trashed_At || "",
           n.Sort_Order !== undefined && n.Sort_Order !== null ? n.Sort_Order : "",
           isNotePinned(n) ? "1" : "0",
-          normalizeReminderAt(n.Reminder_At)
+          normalizeReminderAt(n.Reminder_At),
+          n.Reminder_Sent || "",
+          n.Reminder_Error || "",
+          n.Subscription_ID && String(n.Subscription_ID).toUpperCase() !== "N/A" ? "1" : "0"
         ].join("\x1f");
       })
       .sort()

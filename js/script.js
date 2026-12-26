@@ -861,8 +861,33 @@ function getNoteReminderAt(note) {
   }
   const s = String(note.Reminder_At || "").trim();
   if (!s || s.toUpperCase() === "N/A") return "";
+  const naive = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (naive) {
+    const ms = Date.UTC(+naive[1], +naive[2] - 1, +naive[3], +naive[4], +naive[5], naive[6] ? +naive[6] : 0) - 5.5 * 3600000;
+    return new Date(ms).toISOString();
+  }
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
+function getCleanReminderError(note) {
+  if (!note || typeof note !== "object") return "";
+  const s = String(note.Reminder_Error || "").trim();
+  if (!s || s.toUpperCase() === "N/A") return "";
+  return s;
+}
+
+function warnIfReminderMissingSubscription(reminderAt, savedSubId) {
+  if (!reminderAt || savedSubId) return;
+  const host = typeof window !== "undefined" && window.location ? String(window.location.hostname || "").toLowerCase() : "";
+  if (host === "voxiodev.github.io") {
+    notify(
+      "warning",
+      "Push Not Linked Yet",
+      "Reminder saved, but Subscription_ID is empty in Google Sheet. Click 'Enable Notifications' so mobile alerts can arrive.",
+      6500
+    );
+  }
 }
 
 function loadReminderOverrides(userId) {
@@ -969,22 +994,24 @@ function toDateTimeLocalStr(isoString) {
 }
 
 function computeReminderPresetISO(preset) {
-  const now = new Date();
-  const target = new Date(now.getTime());
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const nowMs = Date.now();
+  const nowIST = new Date(nowMs + istOffsetMs);
   if (preset === "1h") {
-    target.setMinutes(target.getMinutes() + 60, 0, 0);
+    const target = new Date(nowMs + 60 * 60 * 1000);
+    target.setUTCSeconds(0, 0);
+    return target.toISOString();
   } else if (preset === "tonight") {
-    target.setHours(20, 0, 0, 0);
-    if (target.getTime() <= now.getTime()) {
-      target.setDate(target.getDate() + 1);
+    let targetMs = Date.UTC(nowIST.getUTCFullYear(), nowIST.getUTCMonth(), nowIST.getUTCDate(), 20, 0, 0) - istOffsetMs;
+    if (targetMs <= nowMs) {
+      targetMs += 24 * 60 * 60 * 1000;
     }
+    return new Date(targetMs).toISOString();
   } else if (preset === "tomorrow") {
-    target.setDate(target.getDate() + 1);
-    target.setHours(9, 0, 0, 0);
-  } else {
-    return "";
+    const targetMs = Date.UTC(nowIST.getUTCFullYear(), nowIST.getUTCMonth(), nowIST.getUTCDate() + 1, 9, 0, 0) - istOffsetMs;
+    return new Date(targetMs).toISOString();
   }
-  return target.toISOString();
+  return "";
 }
 
 function requestReminderNotificationPermission() {
@@ -1168,8 +1195,25 @@ async function snoozeNoteReminder(noteId, minutes) {
     });
     if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
       clearReminderOverride(targetId);
+      notes = notes.map((n) =>
+        n.Note_ID === targetId
+          ? Object.assign({}, n, {
+              Reminder_At: getNoteReminderAt(res.data),
+              Subscription_ID: res.data.Subscription_ID !== undefined ? res.data.Subscription_ID : n.Subscription_ID,
+              Reminder_Sent: res.data.Reminder_Sent !== undefined ? res.data.Reminder_Sent : "No",
+              Reminder_Error: res.data.Reminder_Error !== undefined ? res.data.Reminder_Error : ""
+            })
+          : n
+      );
+      saveCache();
+      renderWorkspace();
+      warnIfReminderMissingSubscription(nextIso, res.data.Subscription_ID);
+    } else {
+      notify("error", "Reminder Sync Failed", (res && res.message) || "Could not save snoozed reminder to Google Sheet.");
     }
-  } catch (e) {}
+  } catch (err) {
+    notify("error", "Reminder Sync Failed", (err && err.message) ? err.message : "Could not reach backend to snooze reminder.");
+  }
 }
 
 function checkDueReminders() {
@@ -1269,8 +1313,19 @@ async function dismissNoteReminder(noteId) {
     });
     if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
       clearReminderOverride(targetId);
+      notes = notes.map((n) =>
+        n.Note_ID === targetId
+          ? Object.assign({}, n, { Reminder_At: "", Reminder_Sent: "No", Reminder_Error: "" })
+          : n
+      );
+      saveCache();
+      renderWorkspace();
+    } else {
+      notify("error", "Reminder Clear Failed", (res && res.message) || "Could not clear reminder in Google Sheet.");
     }
-  } catch (e) {}
+  } catch (err) {
+    notify("error", "Reminder Clear Failed", (err && err.message) ? err.message : "Could not reach backend to clear reminder.");
+  }
 }
 
 function saveCache() {
@@ -1974,6 +2029,9 @@ function syncCreateNoteToServer(tempId, notePayload) {
 
         saveCache();
         renderWorkspace();
+        if (!followUpEdit && getNoteReminderAt(res.data)) {
+          warnIfReminderMissingSubscription(getNoteReminderAt(res.data), res.data.Subscription_ID);
+        }
 
         if (followUpEdit && session) {
           apiPost({
@@ -1988,7 +2046,13 @@ function syncCreateNoteToServer(tempId, notePayload) {
             pinned: String(Boolean(followUpEdit.Pinned)),
             reminderAt: getNoteReminderAt(followUpEdit),
             subscriptionId: getOneSignalSubscriptionId()
-          }).catch(() => {});
+          }).then((editRes) => {
+            if (!editRes || !editRes.success) {
+              notify("error", "Update Failed", (editRes && editRes.message) || "Follow-up reminder edit failed.");
+            }
+          }).catch((editErr) => {
+            notify("error", "Update Failed", (editErr && editErr.message) ? editErr.message : "Follow-up reminder edit failed.");
+          });
         } else if (followUpPin !== null && session) {
           apiPost({
             action: "pin",
@@ -2804,6 +2868,9 @@ function renderWorkspace() {
         pinned ? "1" : "0",
         cardReminderAt,
         isCardReminderDue ? "1" : "0",
+        getCleanReminderError(note),
+        String(note.Reminder_Sent || ""),
+        note.Subscription_ID && String(note.Subscription_ID).toUpperCase() !== "N/A" ? "1" : "0",
         isActivelyShared ? "1" : "0",
         thumbSig,
         showDragHandle ? "1" : "0",
@@ -2952,14 +3019,16 @@ function renderWorkspace() {
         const reminderAt = getNoteReminderAt(note);
         if (reminderAt) {
           const isDue = isNoteReminderDue(reminderAt);
+          const remError = getCleanReminderError(note);
+          const remSent = String(note.Reminder_Sent || "").trim();
           const remRow = document.createElement("div");
           remRow.className = "flex items-center gap-1 min-w-0";
           const remChip = document.createElement("button");
           remChip.type = "button";
           remChip.className = "reminder-badge inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold truncate max-w-full transition-colors " + (isDue ? "reminder-badge-overdue" : "");
-          remChip.title = "Edit reminder (" + formatReminderLabelText(reminderAt) + ")";
+          remChip.title = "Edit reminder (" + formatReminderLabelText(reminderAt) + ")" + (remSent === "Yes" ? " · Push sent" : remSent === "Failed" ? " · Push failed" : "");
           remChip.innerHTML = '<svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="truncate"></span>';
-          remChip.querySelector("span").textContent = formatReminderLabelText(reminderAt);
+          remChip.querySelector("span").textContent = formatReminderLabelText(reminderAt) + (remSent === "Yes" ? " · Sent" : "");
           remChip.addEventListener("click", (e) => {
             e.stopPropagation();
             openEditModal(note, { mode: "edit", openReminder: true });
@@ -2977,6 +3046,14 @@ function renderWorkspace() {
           remRow.appendChild(remChip);
           remRow.appendChild(remDismiss);
           foot.appendChild(remRow);
+
+          if (remError) {
+            const remErrEl = document.createElement("p");
+            remErrEl.className = "reminder-error-note text-[10px] leading-snug font-medium text-rose-400 break-words";
+            remErrEl.setAttribute("role", "alert");
+            remErrEl.textContent = "Push error: " + remError;
+            foot.appendChild(remErrEl);
+          }
         }
 
         const tagsWrap = document.createElement("div");
@@ -7251,11 +7328,14 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
         n.Note_ID === noteId && n.Updated_At === istNow ? updated : n
       );
       saveCache(); renderWorkspace();
+      if (nextReminderAt) {
+        warnIfReminderMissingSubscription(nextReminderAt, updated.Subscription_ID);
+      }
     } else {
-      notify("error", "Update Failed", res.message || "Could not update note.");
+      notify("error", "Update Failed", (res && res.message) || "Could not update note.");
     }
   } catch (err) {
-    notify("error", "Update Failed", "Unable to save changes right now.");
+    notify("error", "Update Failed", (err && err.message) ? err.message : "Unable to save changes right now.");
   }
 }
 
@@ -7360,8 +7440,8 @@ function syncNotificationButtonsUI() {
     const subId = getOneSignalSubscriptionId();
     if (subscribed) {
       profStatus.textContent = subId
-        ? "Notifications are enabled on this device. Scheduled reminders will automatically attach your push subscription."
-        : "Notifications are enabled on this device.";
+        ? "Notifications are enabled on this device. Subscription ID: " + subId
+        : "Notifications are enabled on this device, waiting for Subscription ID from OneSignal.";
     } else if (denied) {
       profStatus.textContent =
         "Notifications are blocked in your browser settings. Allow notifications for this site to receive reminder alerts.";
@@ -7372,6 +7452,28 @@ function syncNotificationButtonsUI() {
       profStatus.textContent =
         "Receive real-time push alerts on your mobile and desktop browsers for scheduled note reminders.";
     }
+  }
+}
+
+let lastSyncedOneSignalSubId = "";
+async function syncSubscriptionIdToServer() {
+  const subId = getOneSignalSubscriptionId();
+  if (!subId || !session || !session.userId || !session.sessionToken) return;
+  if (navigator.onLine === false || subId === lastSyncedOneSignalSubId) return;
+  try {
+    const res = await apiPost({
+      action: "sync_subscription",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      subscriptionId: subId
+    });
+    if (res && res.success) {
+      lastSyncedOneSignalSubId = subId;
+    } else if (res && res.message) {
+      console.warn("[SheetKeep] Failed to sync Subscription_ID:", res.message);
+    }
+  } catch (err) {
+    console.warn("[SheetKeep] Failed to sync Subscription_ID:", err && err.message ? err.message : err);
   }
 }
 
@@ -7421,6 +7523,7 @@ async function handleEnableNotificationsClick() {
       }
       syncNotificationButtonsUI();
       if (isOneSignalSubscribed()) {
+        syncSubscriptionIdToServer();
         notify("success", "Notifications Enabled", "You will now receive push alerts for your note reminders.");
       } else if (Notification.permission === "denied") {
         notify("warning", "Permission Denied", "Notifications were blocked in your browser.");
@@ -7439,8 +7542,8 @@ async function handleEnableNotificationsClick() {
         notify("info", "Loading Push Service", "Notifications are still initializing. Please try again in a moment.");
       }
     }
-  } catch (_err) {
-    notify("error", "Subscription Failed", "Could not enable notifications right now. Please try again.");
+  } catch (err) {
+    notify("error", "Subscription Failed", (err && err.message) ? err.message : "Could not enable notifications right now. Please try again.");
   } finally {
     if (headerBtn && !isOneSignalSubscribed()) headerBtn.disabled = false;
     if (profBtn && !isOneSignalSubscribed()) profBtn.disabled = false;
@@ -7449,15 +7552,19 @@ async function handleEnableNotificationsClick() {
 }
 
 function attachOneSignalListeners(OneSignal) {
+  const onSubChange = () => {
+    syncNotificationButtonsUI();
+    syncSubscriptionIdToServer();
+  };
   try {
     if (OneSignal && OneSignal.User && OneSignal.User.PushSubscription && typeof OneSignal.User.PushSubscription.addEventListener === "function") {
-      OneSignal.User.PushSubscription.addEventListener("change", syncNotificationButtonsUI);
+      OneSignal.User.PushSubscription.addEventListener("change", onSubChange);
     }
     if (OneSignal && OneSignal.Notifications && typeof OneSignal.Notifications.addEventListener === "function") {
-      OneSignal.Notifications.addEventListener("permissionChange", syncNotificationButtonsUI);
+      OneSignal.Notifications.addEventListener("permissionChange", onSubChange);
     }
   } catch (_err) {}
-  syncNotificationButtonsUI();
+  onSubChange();
 }
 
 (function initOneSignalNotificationsUI() {
