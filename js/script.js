@@ -3155,7 +3155,16 @@ function renderWorkspace() {
           foot.appendChild(remRow);
 
           if (remError) {
-            console.error("[Reminders] Delivery issue for note", note.Note_ID, ":", remError);
+            if (typeof window !== "undefined") {
+              window.__loggedReminderErrors = window.__loggedReminderErrors || new Set();
+              const errLogKey = String(note.Note_ID || "") + "|" + remError;
+              if (!window.__loggedReminderErrors.has(errLogKey)) {
+                window.__loggedReminderErrors.add(errLogKey);
+                if (typeof console !== "undefined" && typeof console.debug === "function") {
+                  console.debug("[Reminders] Delivery issue for note", note.Note_ID, ":", remError);
+                }
+              }
+            }
             const remErrEl = document.createElement("p");
             remErrEl.className = "reminder-error-note text-[10px] leading-snug font-medium text-rose-400 break-words";
             remErrEl.setAttribute("role", "alert");
@@ -7943,7 +7952,12 @@ function syncNotificationButtonsUI() {
         ? "Notifications are enabled on this device."
         : "Notifications are enabled on this device. Finishing setup...";
     } else if (initErr) {
-      console.error("[Notifications] Init error:", initErr);
+      if (typeof window !== "undefined" && window.__lastLoggedNotifInitErr !== initErr) {
+        window.__lastLoggedNotifInitErr = initErr;
+        if (typeof console !== "undefined" && typeof console.debug === "function") {
+          console.debug("[Notifications] Init notice:", initErr);
+        }
+      }
       profStatus.textContent = "Notifications are temporarily unavailable.";
     } else if (denied) {
       profStatus.textContent =

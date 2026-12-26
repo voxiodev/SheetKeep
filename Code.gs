@@ -1899,13 +1899,18 @@ function handleSyncSubscription_(params) {
 
     var existingSubId = cleanSheetString_(data[r][h.Subscription_ID]);
     var sentVal = h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "";
-    if (existingSubId !== cleanSubId) {
-      notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
+    var errVal = h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "";
+    var needsSubUpdate = existingSubId !== cleanSubId;
+    var hasStaleMissingSubErr = errVal.indexOf("Missing Subscription_ID") !== -1;
+    if (needsSubUpdate || hasStaleMissingSubErr) {
+      if (needsSubUpdate) {
+        notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
+      }
       updatedCount++;
       if (sentVal === "Failed" && h.Reminder_Sent !== undefined) {
         notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
       }
-      if (h.Reminder_Error !== undefined && (sentVal === "Failed" || cleanSheetString_(data[r][h.Reminder_Error]).indexOf("Missing Subscription_ID") !== -1)) {
+      if (h.Reminder_Error !== undefined && (sentVal === "Failed" || hasStaleMissingSubErr)) {
         notesSheet.getRange(r + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
       }
     }

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v78";
+const CACHE_VERSION = "v79";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -15,7 +15,7 @@ const RELATIVE_SHELL_ASSETS = [
   "./js/workspace-utils.js?v=78",
   "./js/note-backgrounds.js?v=78",
   "./js/drive-upload.js?v=78",
-  "./js/script.js?v=78",
+  "./js/script.js?v=79",
   "./apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
